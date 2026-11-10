@@ -1,11 +1,41 @@
-import { queries } from '@mivra/database';
+import { queries, type MessageAddressRow } from '@mivra/database';
 import type { ReceiveQueueMessage } from '@mivra/domain';
+import { parseEmailAddress } from '@mivra/mail';
 import { StorageKeys, getR2ObjectText, putR2Object } from '@mivra/storage';
 
 export interface Env {
   DB: D1Database;
   MAIL_STORAGE: R2Bucket;
   ENVIRONMENT: string;
+}
+
+interface MimePart {
+  headers: string;
+  body: string;
+  contentType: string;
+  parts?: MimePart[];
+  isAlternative?: boolean;
+}
+
+interface MimeMultipart extends MimePart {
+  parts: MimePart[];
+  isAlternative: boolean;
+}
+
+interface ParsedAttachment {
+  filename: string;
+  contentType: string;
+  contentId: string | null;
+  isInline: boolean;
+  content: Uint8Array;
+}
+
+interface ParsedMessage {
+  messageIdHeader: string | null;
+  attachments: ParsedAttachment[];
+  subject: string | null;
+  bodyText: string | null;
+  bodyHtml: string | null;
 }
 
 export default {
@@ -16,47 +46,231 @@ export default {
   ): Promise<void> {
     for (const msg of batch.messages) {
       const { messageId, tenantId, r2RawKey } = msg.body;
-
       try {
-        // Mark message status as parsing
+        console.log(JSON.stringify({ event: 'parse_started', messageId }));
         await queries.updateMessageParseStatus(env.DB, messageId, 'parsing');
-
-        // Fetch raw email from R2
         const rawEml = await getR2ObjectText(env.MAIL_STORAGE, r2RawKey);
-        if (!rawEml) {
+        if (rawEml === null) {
           throw new Error(`Raw EML not found at key: ${r2RawKey}`);
         }
-
-        // Basic MIME header/body extraction (Phase 1 skeleton)
-        const headerEndIdx = rawEml.indexOf('\r\n\r\n');
-        const headersSection = headerEndIdx !== -1 ? rawEml.slice(0, headerEndIdx) : rawEml.slice(0, rawEml.indexOf('\n\n'));
-        const bodySection = headerEndIdx !== -1 ? rawEml.slice(headerEndIdx + 4) : rawEml.slice(rawEml.indexOf('\n\n') + 2);
-
-        // Extract subject if available
-        const subjectMatch = headersSection.match(/^subject:\s*(.+)$/im);
-        const subject = subjectMatch ? subjectMatch[1].trim() : 'No Subject';
-
-        // Save extracted body text & HTML to R2
-        const bodyTxtKey = StorageKeys.messageBodyText(tenantId, messageId);
-        const bodyHtmlKey = StorageKeys.messageBodyHtml(tenantId, messageId);
-
-        await Promise.all([
-          putR2Object(env.MAIL_STORAGE, bodyTxtKey, bodySection, { contentType: 'text/plain; charset=utf-8' }),
-          putR2Object(env.MAIL_STORAGE, bodyHtmlKey, `<pre>${escapeHtml(bodySection)}</pre>`, { contentType: 'text/html; charset=utf-8' }),
-        ]);
-
-        // Commit parsed metadata and mark message status as ready
-        await queries.updateMessageParseStatus(env.DB, messageId, 'ready', subject, rawEml.length);
-
+        const parseResult = await parseMimeMessage(rawEml);
+        if (parseResult.bodyText !== null) {
+          await putR2Object(env.MAIL_STORAGE, StorageKeys.messageBodyText(tenantId, messageId),
+            parseResult.bodyText, { contentType: 'text/plain; charset=utf-8' });
+        }
+        if (parseResult.bodyHtml !== null) {
+          await putR2Object(env.MAIL_STORAGE, StorageKeys.messageBodyHtml(tenantId, messageId),
+            parseResult.bodyHtml, { contentType: 'text/html; charset=utf-8' });
+        }
+        await commitMessageMetadata(env, messageId, tenantId, r2RawKey, rawEml, parseResult);
+        await queries.updateMessageParseStatus(env.DB, messageId, 'ready',
+          parseResult.subject ?? undefined, new TextEncoder().encode(rawEml).byteLength);
+        console.log(JSON.stringify({ event: 'parse_completed', messageId }));
         msg.ack();
       } catch (error) {
-        console.error(`Failed to parse message ${messageId}:`, error);
-        await queries.updateMessageParseStatus(env.DB, messageId, 'parse_failed');
+        console.error(JSON.stringify({ event: 'parse_failed', messageId,
+          error: error instanceof Error ? error.message : String(error) }));
+        try {
+          await queries.updateMessageParseStatus(env.DB, messageId, 'parse_failed');
+        } catch (statusError) {
+          console.error(JSON.stringify({ event: 'parse_status_update_failed', messageId,
+            error: statusError instanceof Error ? statusError.message : String(statusError) }));
+        }
         msg.retry();
       }
     }
   },
 };
+
+async function parseMimeMessage(rawEml: string): Promise<ParsedMessage> {
+  const root = parseMimeParts(rawEml);
+  if (!root) throw new Error('Failed to parse MIME structure');
+  const result: ParsedMessage = {
+    messageIdHeader: extractHeaderValue(root.headers, 'message-id'),
+    subject: extractHeaderValue(root.headers, 'subject'),
+    attachments: [],
+    bodyText: null,
+    bodyHtml: null,
+  };
+  function visit(part: MimePart): void {
+    const disposition = extractHeaderValue(part.headers, 'content-disposition') ?? '';
+    const filename = extractFilename(disposition) ?? extractParameter(
+      extractHeaderValue(part.headers, 'content-type') ?? '', 'name');
+    if (/^attachment(?:\s*;|\s*$)/i.test(disposition) || filename !== null) {
+      const decoded = parseTransferEncoding(
+        extractHeaderValue(part.headers, 'content-transfer-encoding') ?? '', part.body);
+      result.attachments.push({
+        filename: filename ?? 'attachment',
+        contentType: part.contentType,
+        contentId: extractHeaderValue(part.headers, 'content-id'),
+        isInline: /^inline(?:\s*;|\s*$)/i.test(disposition),
+        content: transferBytes(part.headers, decoded),
+      });
+      return;
+    }
+    if (part.parts) {
+      // Keep both alternative representations; HTML is the display preference.
+      for (const child of part.parts) visit(child);
+      return;
+    }
+    if (part.contentType !== 'text/plain' && part.contentType !== 'text/html') return;
+    const decoded = parseTransferEncoding(
+      extractHeaderValue(part.headers, 'content-transfer-encoding') ?? '', part.body);
+    const charset = extractParameter(extractHeaderValue(part.headers, 'content-type') ?? '', 'charset') ?? 'utf-8';
+    const text = new TextDecoder(charset).decode(transferBytes(part.headers, decoded));
+    if (part.contentType === 'text/plain') result.bodyText ??= text;
+    else result.bodyHtml ??= text;
+  }
+  visit(root);
+  if (result.bodyHtml === null && result.bodyText !== null) {
+    result.bodyHtml = `<pre>${escapeHtml(result.bodyText)}</pre>`;
+  }
+  return result;
+}
+
+function splitHeaders(rawEml: string): { headers: string; body: string } {
+  const separator = /\r?\n\r?\n/.exec(rawEml);
+  return separator
+    ? { headers: rawEml.slice(0, separator.index), body: rawEml.slice(separator.index + separator[0].length) }
+    : { headers: '', body: rawEml };
+}
+
+function parseMimeParts(rawEml: string): MimePart | MimeMultipart | null {
+  const { headers, body } = splitHeaders(rawEml);
+  const contentType = (extractHeaderValue(headers, 'content-type') ?? 'text/plain')
+    .split(';')[0].trim().toLowerCase();
+  if (contentType.startsWith('multipart/')) {
+    return { headers, body, ...splitMultipart(headers, body) };
+  }
+  return { headers, body, contentType };
+}
+
+function splitMultipart(headers: string, body: string): {
+  contentType: string; parts: MimePart[]; isAlternative: boolean;
+} {
+  const header = extractHeaderValue(headers, 'content-type') ?? '';
+  const contentType = header.split(';')[0].trim().toLowerCase();
+  const boundary = extractParameter(header, 'boundary');
+  if (!boundary) throw new Error('Multipart boundary is missing');
+  const parts: MimePart[] = [];
+  // Match complete delimiter lines literally, preserving content and ignoring the preamble/epilogue.
+  let start: number | null = null;
+  let offset = 0;
+  let closed = false;
+  for (const line of body.split('\n')) {
+    const delimiter = line.replace(/\r$/, '').replace(/[\t ]+$/, '');
+    if (delimiter === `--${boundary}` || delimiter === `--${boundary}--`) {
+      if (start !== null) {
+        const rawPart = body.slice(start, offset).replace(/\r?\n$/, '');
+        const part = parseMimeParts(rawPart);
+        if (part) parts.push(part);
+      }
+      if (delimiter === `--${boundary}--`) { closed = true; break; }
+      start = offset + line.length + 1;
+    }
+    offset += line.length + 1;
+  }
+  if (!closed) throw new Error('Multipart closing boundary is missing');
+  return { contentType, parts, isAlternative: contentType === 'multipart/alternative' };
+}
+
+function extractHeaderValue(headers: string, name: string): string | null {
+  const unfolded = headers.replace(/\r?\n[\t ]+/g, ' ');
+  const values = unfolded.split(/\r?\n/).filter(line => {
+    const colon = line.indexOf(':');
+    return colon >= 0 && line.slice(0, colon).toLowerCase() === name.toLowerCase();
+  }).map(line => line.slice(line.indexOf(':') + 1).trim());
+  return values.length ? values.join(', ') : null;
+}
+
+function extractParameter(header: string, name: string): string | null {
+  const match = header.match(new RegExp(`(?:^|;)\\s*${name}\\s*=\\s*(?:"((?:\\\\.|[^"\\\\])*)"|([^;\\s]+))`, 'i'));
+  return match ? (match[1]?.replace(/\\(.)/g, '$1') ?? match[2]) : null;
+}
+
+/** Transfer decoding returns a byte string for encoded payloads, preserving binary attachments. */
+function parseTransferEncoding(header: string, body: string): string {
+  switch (header.trim().toLowerCase()) {
+    case 'base64': return atob(body.replace(/\s/g, ''));
+    case 'quoted-printable': return body.replace(/=\r?\n/g, '')
+      .replace(/=([a-f\d]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+    default: return body;
+  }
+}
+
+function transferBytes(headers: string, decoded: string): Uint8Array {
+  const encoding = extractHeaderValue(headers, 'content-transfer-encoding')?.toLowerCase();
+  return encoding === 'base64' || encoding === 'quoted-printable'
+    ? Uint8Array.from(decoded, char => char.charCodeAt(0))
+    : new TextEncoder().encode(decoded);
+}
+
+function extractFilename(disposition: string): string | null {
+  const extended = extractParameter(disposition, 'filename\\*');
+  const encoded = extended?.match(/^([^']*)'[^']*'(.*)$/);
+  if (encoded) {
+    try {
+      const bytes = Uint8Array.from(encoded[2].replace(/%([a-f\d]{2})/gi,
+        (_, hex: string) => String.fromCharCode(parseInt(hex, 16))), char => char.charCodeAt(0));
+      return new TextDecoder(encoded[1] || 'utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
+    } catch {
+      // Malformed extended parameters fall back to the standard filename.
+    }
+  }
+  return extractParameter(disposition, 'filename');
+}
+
+async function commitMessageMetadata(
+  env: Env, messageId: string, tenantId: string, r2RawKey: string,
+  rawEml: string, parseResult: ParsedMessage
+): Promise<void> {
+  // Receiver normally creates the row first. Preserve it on parser retries.
+  await env.DB.prepare(`INSERT INTO messages
+    (id, tenant_id, r2_raw_key, message_id_header, subject, size_bytes, parse_status, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET message_id_header = excluded.message_id_header,
+      subject = excluded.subject, size_bytes = excluded.size_bytes, parse_status = excluded.parse_status`)
+    .bind(messageId, tenantId, r2RawKey, parseResult.messageIdHeader, parseResult.subject,
+      new TextEncoder().encode(rawEml).byteLength, 'parsing', new Date().toISOString()).run();
+
+  // Replace extracted metadata on retries rather than accumulating duplicate rows.
+  await env.DB.prepare('DELETE FROM message_addresses WHERE message_id = ?').bind(messageId).run();
+  for (const address of parseMessageAddresses(rawEml, messageId)) {
+    await queries.insertMessageAddress(env.DB, address);
+  }
+  await env.DB.prepare('DELETE FROM attachments WHERE message_id = ?').bind(messageId).run();
+  for (const [index, attachment] of parseResult.attachments.entries()) {
+    const id = crypto.randomUUID();
+    const key = StorageKeys.attachment(tenantId, messageId, String(index));
+    await putR2Object(env.MAIL_STORAGE, key, attachment.content, { contentType: attachment.contentType });
+    await queries.insertAttachment(env.DB, {
+      id, message_id: messageId, r2_key: key, filename: attachment.filename,
+      content_type: attachment.contentType, size_bytes: attachment.content.byteLength,
+      content_id: attachment.contentId, is_inline: attachment.isInline ? 1 : 0,
+      created_at: new Date().toISOString(),
+    });
+  }
+}
+
+function parseMessageAddresses(rawEml: string, messageId = ''): MessageAddressRow[] {
+  const { headers } = splitHeaders(rawEml);
+  const addresses: MessageAddressRow[] = [];
+  const fields = ['from', 'to', 'cc', 'bcc', 'reply_to'] as const;
+  for (const type of fields) {
+    const value = extractHeaderValue(headers, type === 'reply_to' ? 'reply-to' : type);
+    if (!value) continue;
+    // Commas inside quoted display names or angle addresses are not separators.
+    const entries = value.match(/(?:"(?:\\.|[^"\\])*"|<[^>]*>|[^,"<])+/g) ?? [];
+    for (const entry of entries) {
+      const parsed = parseEmailAddress(entry);
+      if (parsed) addresses.push({
+        id: crypto.randomUUID(), message_id: messageId, type,
+        address: parsed.address, display_name: parsed.displayName,
+      });
+    }
+  }
+  return addresses;
+}
 
 function escapeHtml(str: string): string {
   return str

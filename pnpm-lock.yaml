@@ -86,6 +86,9 @@ importers:
       '@mivra/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@mivra/mail':
+        specifier: workspace:*
+        version: link:../../packages/mail
       '@mivra/storage':
         specifier: workspace:*
         version: link:../../packages/storage

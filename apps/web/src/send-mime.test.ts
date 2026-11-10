@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import { buildOutboundMime } from './send-mime.js';
+
+describe('outbound MIME construction', () => {
+  it('preserves prebuilt MIME byte for byte', () => {
+    const raw = 'From: sender@example.com\r\nTo: user@example.com\r\n\r\nbody\r\n';
+    expect(buildOutboundMime({ raw }, 'sender@example.com')).toBe(raw);
+  });
+
+  it('encodes UTF-8 plain text and subject and generates required headers', () => {
+    const mime = buildOutboundMime({ to: ['user@example.com'], subject: 'こんにちは', text: '本文\n二行目' }, 'sender@example.com');
+    const [headers, encoded] = mime.split('\r\n\r\n');
+    expect(headers).toContain('From: sender@example.com');
+    expect(headers).toContain('Subject: =?UTF-8?B?44GT44KT44Gr44Gh44Gv?=');
+    expect(headers).toMatch(/Message-ID: <[^>]+@example\.com>/);
+    expect(headers).toContain('Content-Type: text/plain; charset=UTF-8');
+    expect(headers).toContain('Content-Transfer-Encoding: base64');
+    expect(Buffer.from(encoded.trim(), 'base64').toString('utf8')).toBe('本文\r\n二行目');
+  });
+
+  it('builds alternative parts with folded base64, optional recipients and custom headers', () => {
+    const mime = buildOutboundMime({ to: ['user@example.com'], cc: ['cc@example.com'], bcc: ['bcc@example.com'],
+      text: 'a'.repeat(150), html: '<p>HTML</p>', headers: { 'X-Tracking-ID': 'tracking-id' } }, 'sender@example.com');
+    const boundary = mime.match(/boundary="([^"]+)"/)?.[1];
+    expect(boundary).toBeTruthy();
+    expect(mime).toContain('Cc: cc@example.com\r\nBcc: bcc@example.com');
+    expect(mime).toContain('X-Tracking-ID: tracking-id');
+    const parts = mime.split(`--${boundary}`);
+    expect(parts).toHaveLength(4);
+    expect(parts[1]).toContain('Content-Type: text/plain; charset=UTF-8');
+    expect(parts[2]).toContain('Content-Type: text/html; charset=UTF-8');
+    expect(parts[1].split('\r\n\r\n')[1].trim().split('\r\n').every(line => line.length <= 76)).toBe(true);
+    expect(Buffer.from(parts[2].split('\r\n\r\n')[1].trim(), 'base64').toString()).toBe('<p>HTML</p>');
+  });
+
+  it('accepts the legacy compose fields', () => {
+    const mime = buildOutboundMime({ recipients: { to: ['user@example.com'], subject: 'Legacy', text: 'Plain' },
+      content: '<p>HTML</p>' }, 'sender@example.com');
+    expect(mime).toContain('Subject: Legacy');
+    expect(mime).toContain('Content-Type: multipart/alternative;');
+  });
+
+  it.each([
+    { to: ['user@example.com\r\nBcc: injected@example.com'] },
+    { to: ['user@example.com'], subject: 'hello\nInjected: true' },
+    { to: ['user@example.com'], headers: { From: 'spoof@example.com' } },
+    { to: ['user@example.com'], headers: { 'X-Test': 'hello\r\nInjected: true' } },
+    { to: [] },
+    { raw: '' },
+  ])('rejects invalid MIME input before persistence: %j', body => {
+    expect(() => buildOutboundMime(body, 'sender@example.com')).toThrow();
+  });
+});

@@ -2,8 +2,9 @@ import { jsonResponse, successResponse, paginateResults, formatErrorResponse } f
 import { queries } from '@mivra/database';
 import { generateUuidV7, NotFoundError, ForbiddenError, ValidationError } from '@mivra/domain';
 import { canReadMailbox, canSendMailbox, serializeSessionCookie } from '@mivra/auth';
-import { StorageKeys, getR2ObjectText } from '@mivra/storage';
+import { StorageKeys, getR2ObjectText, putR2Object } from '@mivra/storage';
 import { requireAuth } from './middleware/auth.js';
+import { buildOutboundMime } from './send-mime.js';
 
 export interface Env {
   DB: D1Database;
@@ -126,11 +127,15 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 6. Send email request: POST /api/v1/messages/send
     if (path === '/api/v1/messages/send' && method === 'POST') {
       const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
-      const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      const payload: unknown = await request.json().catch(() => null);
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw new ValidationError('body', 'Request body must be a JSON object');
+      }
+      const body = payload as Record<string, unknown>;
 
-      const mailboxId = body.mailboxId as string;
-      if (!mailboxId) {
-        throw new ValidationError('Missing required field: mailboxId');
+      const mailboxId = body.mailboxId;
+      if (typeof mailboxId !== 'string' || !mailboxId.trim()) {
+        throw new ValidationError('mailboxId', 'Missing required field: mailboxId');
       }
 
       const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
@@ -144,8 +149,20 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       }
 
       const sendJobId = generateUuidV7();
-      const clientRequestId = (body.clientRequestId as string) ?? null;
+      if (body.clientRequestId !== undefined && typeof body.clientRequestId !== 'string') {
+        throw new ValidationError('clientRequestId', 'clientRequestId must be a string');
+      }
+      const clientRequestId = body.clientRequestId ?? null;
       const now = new Date().toISOString();
+      const rawMime = buildOutboundMime(body, mailbox.address);
+
+      // A queued job must always have its MIME available to the sender.
+      await putR2Object(
+        env.MAIL_STORAGE,
+        StorageKeys.outboundRawMessage(mailbox.tenant_id, sendJobId),
+        rawMime,
+        { contentType: 'message/rfc822' }
+      );
 
       await queries.insertSendJob(env.DB, {
         id: sendJobId,
@@ -160,13 +177,20 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         updated_at: now,
       });
 
-      await env.SEND_QUEUE.send({
-        sendJobId,
-        tenantId: mailbox.tenant_id,
-        mailboxId: mailbox.id,
-        clientRequestId,
-        queuedAt: now,
-      });
+      try {
+        await env.SEND_QUEUE.send({
+          sendJobId,
+          tenantId: mailbox.tenant_id,
+          mailboxId: mailbox.id,
+          clientRequestId,
+          queuedAt: now,
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Unknown queue error';
+        console.error({ event: 'send_enqueue_failed', sendJobId, error: message });
+        await queries.updateSendJobStatus(env.DB, sendJobId, 'failed', null, message);
+        throw error;
+      }
 
       return jsonResponse(
         {

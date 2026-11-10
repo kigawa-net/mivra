@@ -22,7 +22,41 @@ export interface QueryResult<T> {
   error?: string;
 }
 
-export const queries = {
+/**
+ * Type definition for the queries object.
+ */
+export type Queries = {
+  findTenantById: (db: D1Database, id: string) => Promise<TenantRow | null>;
+  insertTenant: (db: D1Database, tenant: TenantRow) => Promise<void>;
+  findUserByOidc: (db: D1Database, oidcIssuer: string, oidcSubject: string) => Promise<UserRow | null>;
+  findUserById: (db: D1Database, id: string) => Promise<UserRow | null>;
+  insertUser: (db: D1Database, user: UserRow) => Promise<void>;
+  findDomainByName: (db: D1Database, domain: string) => Promise<DomainRow | null>;
+  findMailboxByAddress: (db: D1Database, address: string) => Promise<MailboxRow | null>;
+  findMailboxById: (db: D1Database, id: string) => Promise<MailboxRow | null>;
+  getMailboxesForUser: (db: D1Database, userId: string) => Promise<(MailboxRow & { member_role: MailboxMemberRow['role'] })[]>;
+  verifyUserMailboxAccess: (db: D1Database, userId: string, mailboxId: string) => Promise<MailboxMemberRow['role'] | null>;
+  listMailboxMessages: (db: D1Database, mailboxId: string, folder: string, limit?: number, beforeCreatedAt?: string) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status'] })[]>;
+  getMessageDetails: (db: D1Database, messageId: string) => Promise<{ message: MessageRow; addresses: MessageAddressRow[]; attachments: AttachmentRow[] } | null>;
+  insertMessage: (db: D1Database, message: MessageRow) => Promise<void>;
+  insertMailboxMessage: (db: D1Database, mailboxMessage: MailboxMessageRow) => Promise<void>;
+  updateMessageParseStatus: (db: D1Database, messageId: string, status: MessageRow['parse_status'], subject?: string, sizeBytes?: number) => Promise<void>;
+  findSendJobById: (db: D1Database, jobId: string) => Promise<SendJobRow | null>;
+  findSendJobByClientRequestId: (db: D1Database, mailboxId: string, clientRequestId: string) => Promise<SendJobRow | null>;
+  insertSendJob: (db: D1Database, job: SendJobRow) => Promise<void>;
+  updateSendJobStatus: (db: D1Database, jobId: string, status: SendJobRow['status'], sesMessageId?: string | null, errorMessage?: string | null) => Promise<void>;
+  insertDeliveryEvent: (db: D1Database, event: DeliveryEventRow) => Promise<void>;
+  countMailboxMessages: (db: D1Database, mailboxId: string, folder: string) => Promise<number>;
+  updateMailboxMessage: (db: D1Database, mailboxMessageId: string, updates: { is_read?: boolean; is_starred?: boolean; folder?: string; deleted_at?: string | null }) => Promise<void>;
+  findMessageById: (db: D1Database, messageId: string, tenantId: string) => Promise<MessageRow | null>;
+  findMessageAddresses: (db: D1Database, messageId: string) => Promise<MessageAddressRow[]>;
+  findMessageAttachments: (db: D1Database, messageId: string) => Promise<AttachmentRow[]>;
+  deleteMessage: (db: D1Database, tenantId: string, messageId: string) => Promise<void>;
+  insertMessageAddress: (db: D1Database, address: MessageAddressRow) => Promise<void>;
+  insertAttachment: (db: D1Database, attachment: AttachmentRow) => Promise<void>;
+};
+
+export const queries: Queries = {
   // Tenant queries
   async findTenantById(db: D1Database, id: string): Promise<TenantRow | null> {
     return await db.prepare('SELECT * FROM tenants WHERE id = ?').bind(id).first<TenantRow>();
@@ -302,6 +336,136 @@ export const queries = {
         'INSERT INTO delivery_events (id, send_job_id, type, payload_json, occurred_at, created_at) VALUES (?, ?, ?, ?, ?, ?)'
       )
       .bind(event.id, event.send_job_id, event.type, event.payload_json, event.occurred_at, event.created_at)
+      .run();
+  },
+
+  // MailboxMessage queries (additional)
+  async countMailboxMessages(
+    db: D1Database,
+    mailboxId: string,
+    folder: string
+  ): Promise<number> {
+    const res = await db
+      .prepare('SELECT COUNT(*) as count FROM mailbox_messages WHERE mailbox_id = ? AND folder = ? AND deleted_at IS NULL')
+      .bind(mailboxId, folder)
+      .first<{ count: number }>();
+    return res?.count ?? 0;
+  },
+
+  async updateMailboxMessage(
+    db: D1Database,
+    mailboxMessageId: string,
+    updates: {
+      is_read?: boolean;
+      is_starred?: boolean;
+      folder?: string;
+      deleted_at?: string | null;
+    }
+  ): Promise<void> {
+    const updatesClause: string[] = [];
+    const bindParams: (string | number | null)[] = [];
+
+    if (updates.is_read !== undefined) {
+      updatesClause.push('is_read = ?');
+      bindParams.push(updates.is_read ? 1 : 0);
+    }
+    if (updates.is_starred !== undefined) {
+      updatesClause.push('is_starred = ?');
+      bindParams.push(updates.is_starred ? 1 : 0);
+    }
+    if (updates.folder !== undefined) {
+      updatesClause.push('folder = ?');
+      bindParams.push(updates.folder);
+    }
+    if (updates.deleted_at !== undefined) {
+      updatesClause.push('deleted_at = ?');
+      bindParams.push(updates.deleted_at);
+    }
+
+    if (updatesClause.length === 0) {
+      return;
+    }
+
+    const sql = `UPDATE mailbox_messages SET ${updatesClause.join(', ')} WHERE id = ?`;
+    bindParams.push(mailboxMessageId);
+
+    await db.prepare(sql).bind(...bindParams).run();
+  },
+
+  // Message queries (additional)
+  async findMessageById(
+    db: D1Database,
+    messageId: string,
+    tenantId: string
+  ): Promise<MessageRow | null> {
+    return await db
+      .prepare(
+        'SELECT * FROM messages WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL'
+      )
+      .bind(messageId, tenantId)
+      .first<MessageRow>();
+  },
+
+  async findMessageAddresses(
+    db: D1Database,
+    messageId: string
+  ): Promise<MessageAddressRow[]> {
+    const result = await db.prepare('SELECT * FROM message_addresses WHERE message_id = ?').bind(messageId).all<MessageAddressRow>();
+    return result.results;
+  },
+
+  async findMessageAttachments(
+    db: D1Database,
+    messageId: string
+  ): Promise<AttachmentRow[]> {
+    const result = await db.prepare('SELECT * FROM attachments WHERE message_id = ?').bind(messageId).all<AttachmentRow>();
+    return result.results;
+  },
+
+  async deleteMessage(
+    db: D1Database,
+    tenantId: string,
+    messageId: string
+  ): Promise<void> {
+    await db
+      .prepare('DELETE FROM messages WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL')
+      .bind(messageId, tenantId)
+      .run();
+  },
+
+  // MessageAddress queries
+  async insertMessageAddress(db: D1Database, address: MessageAddressRow): Promise<void> {
+    await db
+      .prepare(
+        'INSERT INTO message_addresses (id, message_id, type, address, display_name) VALUES (?, ?, ?, ?, ?)'
+      )
+      .bind(
+        address.id,
+        address.message_id,
+        address.type,
+        address.address,
+        address.display_name
+      )
+      .run();
+  },
+
+  // Attachment queries
+  async insertAttachment(db: D1Database, attachment: AttachmentRow): Promise<void> {
+    await db
+      .prepare(
+        'INSERT INTO attachments (id, message_id, r2_key, filename, content_type, size_bytes, content_id, is_inline, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      )
+      .bind(
+        attachment.id,
+        attachment.message_id,
+        attachment.r2_key,
+        attachment.filename,
+        attachment.content_type,
+        attachment.size_bytes,
+        attachment.content_id,
+        attachment.is_inline,
+        attachment.created_at
+      )
       .run();
   },
 };
