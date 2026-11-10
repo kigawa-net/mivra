@@ -72,6 +72,15 @@ importers:
         specifier: workspace:*
         version: link:../../packages/storage
 
+  apps/ses-events:
+    dependencies:
+      '@mivra/database':
+        specifier: workspace:*
+        version: link:../../packages/database
+      '@mivra/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+
   apps/web:
     dependencies:
       '@mivra/api':

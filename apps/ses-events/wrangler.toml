@@ -1,0 +1,15 @@
+name = "mivra-ses-events"
+main = "src/index.ts"
+compatibility_date = "2026-10-30"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mivra-db"
+database_id = "local-mivra-db"
+migrations_dir = "../../migrations"
+
+[observability]
+enabled = true
+
+[vars]
+ENVIRONMENT = "development"

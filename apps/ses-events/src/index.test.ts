@@ -1,0 +1,157 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SendJobRow } from '@mivra/database';
+import worker, { type Env } from './index.js';
+
+const mailTimestamp = '2026-10-30T01:00:00.000Z';
+const eventTimestamp = '2026-10-30T01:01:00.000Z';
+const job: SendJobRow = {
+  id: 'job-1', tenant_id: 'tenant-1', mailbox_id: 'mailbox-1',
+  client_request_id: null, status: 'accepted_by_ses', ses_message_id: 'ses-1',
+  retry_count: 0, error_message: null, created_at: mailTimestamp, updated_at: mailTimestamp,
+};
+
+function setup() {
+  const first = vi.fn().mockResolvedValue(job);
+  const statements: Array<{ sql: string; values: unknown[] }> = [];
+  const prepare = vi.fn((sql: string) => ({
+    bind: (...values: unknown[]) => {
+      const statement = { sql, values, first };
+      statements.push(statement);
+      return statement;
+    },
+  }));
+  const batch = vi.fn().mockResolvedValue([]);
+  const env: Env = { DB: { prepare, batch } as unknown as D1Database, ENVIRONMENT: 'test' };
+  return { env, first, prepare, batch, statements };
+}
+
+function event(eventType = 'Delivery') {
+  return {
+    eventType,
+    mail: { messageId: 'ses-1', timestamp: mailTimestamp, source: 'sender@example.com', destination: ['to@example.com'] },
+    [eventType.toLowerCase()]: { timestamp: eventTimestamp },
+  };
+}
+
+function post(body: unknown, env: Env) {
+  return worker.fetch(new Request('https://example.com/api/v1/ses/events', {
+    method: 'POST', body: JSON.stringify(body),
+  }), env);
+}
+
+beforeEach(() => {
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe('SES events Worker', () => {
+  it.each(['/health', '/api/v1/health'])('serves health at %s', async (path) => {
+    const { env, prepare } = setup();
+    const response = await worker.fetch(new Request(`https://example.com${path}`), env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: 'healthy', service: 'mivra-ses-events' });
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Delivery', 'delivered'], ['Bounce', 'bounced'], ['Complaint', 'complained'],
+    ['Reject', 'reject'], ['Open', 'open'], ['Click', 'click'],
+  ])('records %s with the SES message ID and event timestamp', async (eventType, type) => {
+    const { env, statements, batch } = setup();
+    const payload = event(eventType);
+    const response = await post(payload, env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: 'processed' });
+    expect(statements[0]).toMatchObject({ sql: 'SELECT * FROM send_jobs WHERE ses_message_id = ?', values: ['ses-1'] });
+    expect(statements[1].values).toEqual([
+      expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-7/), job.id, type,
+      JSON.stringify(payload), eventTimestamp, expect.any(String),
+    ]);
+    expect(batch).toHaveBeenCalledOnce();
+    if (eventType === 'Open' || eventType === 'Click') {
+      expect(batch.mock.calls[0][0]).toHaveLength(1);
+    } else {
+      expect(batch.mock.calls[0][0]).toHaveLength(2);
+      expect(statements[2].sql).toContain(eventType === 'Delivery' ? "status = 'accepted_by_ses'" : "status = 'failed'");
+    }
+  });
+
+  it('uses the SNS Message payload rather than the envelope MessageId', async () => {
+    const { env, statements } = setup();
+    const response = await post({
+      Type: 'Notification', MessageId: 'sns-not-ses', TopicArn: 'arn:aws:sns:us-east-1:123456789012:events',
+      Message: JSON.stringify(event()),
+    }, env);
+    expect(response.status).toBe(200);
+    expect(statements[0].values).toEqual(['ses-1']);
+  });
+
+  it('accepts a versioned webhook wrapper', async () => {
+    const { env } = setup();
+    expect((await post({ version: '1', event: event() }, env)).status).toBe(200);
+  });
+
+  it('records a reject reason and falls back to the mail timestamp', async () => {
+    const { env, statements } = setup();
+    const response = await post({ ...event('Reject'), reject: { reason: 'Bad content' } }, env);
+    expect(response.status).toBe(200);
+    expect(statements[1].values[4]).toBe(mailTimestamp);
+    expect(statements[2].values[0]).toBe('Bad content');
+  });
+
+  it('guards against late delivery overwriting a failure', async () => {
+    const { env, statements } = setup();
+    await post(event(), env);
+    expect(statements[2].sql).toContain("AND status != 'failed'");
+  });
+
+  it('ignores unknown types without querying D1', async () => {
+    const { env, prepare } = setup();
+    const response = await post({ eventType: 'Send' }, env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: 'ignored', eventType: 'Send' });
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it.each(['', '{', 'null', '[]', '42'])('rejects empty or invalid body %j', async (body) => {
+    const { env, prepare } = setup();
+    const response = await worker.fetch(new Request('https://example.com/api/v1/ses/events', { method: 'POST', body }), env);
+    expect(response.status).toBe(400);
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {}, { eventType: 1 }, { eventType: 'Delivery' },
+    { ...event(), mail: { messageId: '' } },
+    { ...event(), delivery: { timestamp: 'bad' } },
+    { Type: 'Notification' }, { Type: 'Notification', Message: '{' },
+    { Type: 'Notification', Message: 'null' },
+  ])('rejects malformed event %j', async (payload) => {
+    const { env, prepare } = setup();
+    expect((await post(payload, env)).status).toBe(400);
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it('returns 503 for an unmatched message so SNS can retry', async () => {
+    const { env, first, batch } = setup();
+    first.mockResolvedValue(null);
+    expect((await post(event(), env)).status).toBe(503);
+    expect(batch).not.toHaveBeenCalled();
+  });
+
+  it.each(['lookup', 'batch'])('returns 500 and logs a structured error on %s failure', async (operation) => {
+    const { env, first, batch } = setup();
+    (operation === 'lookup' ? first : batch).mockRejectedValue(new Error('D1 unavailable'));
+    const response = await post(event(), env);
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: 'Processing error' });
+    expect(console.error).toHaveBeenCalledWith(JSON.stringify({ event: 'ses_event_processing_error', error: 'D1 unavailable' }));
+  });
+
+  it.each([['/missing', 'POST'], ['/api/v1/ses/events', 'GET']])('returns 404 for %s %s', async (path, method) => {
+    const { env } = setup();
+    expect((await worker.fetch(new Request(`https://example.com${path}`, { method }), env)).status).toBe(404);
+  });
+});
