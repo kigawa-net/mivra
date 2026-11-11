@@ -1,0 +1,42 @@
+name = "mivra-admin"
+main = "src/index.ts"
+compatibility_date = "2026-10-30"
+
+[observability]
+enabled = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mivra-db"
+database_id = "local-mivra-db"
+migrations_dir = "../../migrations"
+
+[vars]
+ENVIRONMENT = "development"
+COOKIE_NAME = "mivra_admin_session"
+
+# Staging Environment
+[env.staging]
+name = "mivra-admin-staging"
+[env.staging.vars]
+ENVIRONMENT = "staging"
+COOKIE_NAME = "mivra_admin_session_staging"
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "mivra-db-staging"
+database_id = "staging-d1-placeholder"
+migrations_dir = "../../migrations"
+
+# Production Environment
+[env.production]
+name = "mivra-admin-production"
+[env.production.vars]
+ENVIRONMENT = "production"
+COOKIE_NAME = "mivra_admin_session"
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "mivra-db-production"
+database_id = "prod-d1-placeholder"
+migrations_dir = "../../migrations"

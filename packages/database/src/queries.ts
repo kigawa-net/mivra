@@ -54,6 +54,62 @@ export type Queries = {
   deleteMessage: (db: D1Database, tenantId: string, messageId: string) => Promise<void>;
   insertMessageAddress: (db: D1Database, address: MessageAddressRow) => Promise<void>;
   insertAttachment: (db: D1Database, attachment: AttachmentRow) => Promise<void>;
+
+  listTenants: (
+    db: D1Database,
+    limit?: number,
+    beforeCreatedAt?: string
+  ) => Promise<TenantRow[]>;
+  updateTenantStatus: (
+    db: D1Database,
+    tenantId: string,
+    status: 'active' | 'suspended' | 'deleted'
+  ) => Promise<void>;
+
+  listUsers: (
+    db: D1Database,
+    tenantId?: string,
+    limit?: number,
+    beforeCreatedAt?: string
+  ) => Promise<UserRow[]>;
+  createUser: (
+    db: D1Database,
+    user: Omit<UserRow, 'id' | 'created_at' | 'updated_at'>
+  ) => Promise<string>;
+  updateUserStatus: (
+    db: D1Database,
+    userId: string,
+    status: 'active' | 'suspended' | 'deleted'
+  ) => Promise<void>;
+  deleteUser: (db: D1Database, userId: string) => Promise<void>;
+
+  listDomains: (
+    db: D1Database,
+    tenantId: string,
+    limit?: number,
+    beforeCreatedAt?: string
+  ) => Promise<DomainRow[]>;
+  createDomain: (
+    db: D1Database,
+    domain: Omit<DomainRow, 'id' | 'created_at' | 'updated_at'>
+  ) => Promise<string>;
+  updateDomainStatus: (
+    db: D1Database,
+    domainId: string,
+    status: DomainRow['status']
+  ) => Promise<void>;
+
+  listMailboxes: (
+    db: D1Database,
+    tenantId: string,
+    limit?: number,
+    beforeCreatedAt?: string
+  ) => Promise<MailboxRow[]>;
+  updateMailboxStatus: (
+    db: D1Database,
+    mailboxId: string,
+    status: 'active' | 'disabled'
+  ) => Promise<void>;
 };
 
 export const queries: Queries = {
@@ -466,6 +522,210 @@ export const queries: Queries = {
         attachment.is_inline,
         attachment.created_at
       )
+      .run();
+  },
+
+  // Admin: Tenant list
+  async listTenants(
+    db: D1Database,
+    limit = 50,
+    beforeCreatedAt?: string
+  ): Promise<TenantRow[]> {
+    let sql = 'SELECT * FROM tenants';
+    const params: (string | number)[] = [];
+
+    if (beforeCreatedAt) {
+      sql += ' WHERE created_at < ?';
+      params.push(beforeCreatedAt);
+    }
+
+    sql += ' ORDER BY created_at DESC LIMIT ?';
+    params.push(limit + 1);
+
+    const res = await db.prepare(sql).bind(...params).all<TenantRow>();
+    return res.results;
+  },
+
+  async updateTenantStatus(
+    db: D1Database,
+    tenantId: string,
+    status: 'active' | 'suspended' | 'deleted'
+  ): Promise<void> {
+    const now = new Date().toISOString();
+    await db
+      .prepare('UPDATE tenants SET status = ?, updated_at = ? WHERE id = ?')
+      .bind(status, now, tenantId)
+      .run();
+  },
+
+  // Admin: User list
+  async listUsers(
+    db: D1Database,
+    tenantId?: string,
+    limit = 50,
+    beforeCreatedAt?: string
+  ): Promise<UserRow[]> {
+    let sql = 'SELECT * FROM users';
+    const params: (string | number)[] = [];
+
+    if (tenantId) {
+      sql += ' WHERE tenant_id = ?';
+      params.push(tenantId);
+    }
+
+    if (beforeCreatedAt) {
+      if (tenantId) {
+        sql += ' AND created_at < ?';
+      } else {
+        sql += ' WHERE created_at < ?';
+      }
+      params.push(beforeCreatedAt);
+    }
+
+    sql += ' ORDER BY created_at DESC LIMIT ?';
+    params.push(limit + 1);
+
+    const res = await db.prepare(sql).bind(...params).all<UserRow>();
+    return res.results;
+  },
+
+  async createUser(
+    db: D1Database,
+    user: Omit<UserRow, 'id' | 'created_at' | 'updated_at'>
+  ): Promise<string> {
+    const { generateUuidV7 } = await import('@mivra/domain');
+    const now = new Date().toISOString();
+    const id = generateUuidV7();
+    await db
+      .prepare(
+        'INSERT INTO users (id, oidc_issuer, oidc_subject, email, name, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      )
+      .bind(
+        id,
+        user.oidc_issuer,
+        user.oidc_subject,
+        user.email,
+        user.name ?? null,
+        user.role,
+        user.status,
+        now,
+        now
+      )
+      .run();
+    return id;
+  },
+
+  async updateUserStatus(
+    db: D1Database,
+    userId: string,
+    status: 'active' | 'suspended' | 'deleted'
+  ): Promise<void> {
+    const now = new Date().toISOString();
+    await db
+      .prepare('UPDATE users SET status = ?, updated_at = ? WHERE id = ?')
+      .bind(status, now, userId)
+      .run();
+  },
+
+  async deleteUser(db: D1Database, userId: string): Promise<void> {
+    const now = new Date().toISOString();
+    await db
+      .prepare("UPDATE users SET status = ?, updated_at = ? WHERE id = ? AND status != 'deleted'")
+      .bind('deleted', now, userId)
+      .run();
+  },
+
+  // Admin: Domain list
+  async listDomains(
+    db: D1Database,
+    tenantId: string,
+    limit = 50,
+    beforeCreatedAt?: string
+  ): Promise<DomainRow[]> {
+    let sql = 'SELECT * FROM domains WHERE tenant_id = ?';
+    const params: (string | number)[] = [tenantId];
+
+    if (beforeCreatedAt) {
+      sql += ' AND created_at < ?';
+      params.push(beforeCreatedAt);
+    }
+
+    sql += ' ORDER BY created_at DESC LIMIT ?';
+    params.push(limit + 1);
+
+    const res = await db.prepare(sql).bind(...params).all<DomainRow>();
+    return res.results;
+  },
+
+  async createDomain(
+    db: D1Database,
+    domain: Omit<DomainRow, 'id' | 'created_at' | 'updated_at'>
+  ): Promise<string> {
+    const { generateUuidV7 } = await import('@mivra/domain');
+    const now = new Date().toISOString();
+    const id = generateUuidV7();
+    await db
+      .prepare(
+        'INSERT INTO domains (id, tenant_id, domain, status, verification_token, dkim_verified, dmarc_verified, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      )
+      .bind(
+        id,
+        domain.tenant_id,
+        domain.domain,
+        domain.status,
+        domain.verification_token ?? null,
+        domain.dkim_verified,
+        domain.dmarc_verified,
+        now,
+        now
+      )
+      .run();
+    return id;
+  },
+
+  async updateDomainStatus(
+    db: D1Database,
+    domainId: string,
+    status: DomainRow['status']
+  ): Promise<void> {
+    const now = new Date().toISOString();
+    await db
+      .prepare('UPDATE domains SET status = ?, updated_at = ? WHERE id = ?')
+      .bind(status, now, domainId)
+      .run();
+  },
+
+  // Admin: Mailbox list
+  async listMailboxes(
+    db: D1Database,
+    tenantId: string,
+    limit = 50,
+    beforeCreatedAt?: string
+  ): Promise<MailboxRow[]> {
+    let sql = 'SELECT * FROM mailboxes WHERE tenant_id = ?';
+    const params: (string | number)[] = [tenantId];
+
+    if (beforeCreatedAt) {
+      sql += ' AND created_at < ?';
+      params.push(beforeCreatedAt);
+    }
+
+    sql += ' ORDER BY created_at DESC LIMIT ?';
+    params.push(limit + 1);
+
+    const res = await db.prepare(sql).bind(...params).all<MailboxRow>();
+    return res.results;
+  },
+
+  async updateMailboxStatus(
+    db: D1Database,
+    mailboxId: string,
+    status: 'active' | 'disabled'
+  ): Promise<void> {
+    const now = new Date().toISOString();
+    await db
+      .prepare('UPDATE mailboxes SET status = ?, updated_at = ? WHERE id = ?')
+      .bind(status, now, mailboxId)
       .run();
   },
 };
