@@ -7,6 +7,7 @@ import { requireAuth } from './middleware/auth.js';
 import { buildOutboundMime } from './send-mime.js';
 
 export interface Env {
+  ASSETS?: Fetcher;
   DB: D1Database;
   MAIL_STORAGE: R2Bucket;
   SEND_QUEUE: Queue;
@@ -230,4 +231,20 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
   } catch (err) {
     return formatErrorResponse(err);
   }
+}
+
+/** Serve built files and fall back to the shell only for client-side UI routes. */
+export async function handleStaticRequest(request: Request, env: Env): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
+  }
+  if (!env.ASSETS) {
+    return new Response('SPA assets are unavailable. Build web-ui before starting the Worker.', { status: 503 });
+  }
+  const path = new URL(request.url).pathname;
+  if (path === '/' || path === '/mailboxes' || path.startsWith('/mailboxes/')) {
+    const indexUrl = new URL('/index.html', request.url);
+    return env.ASSETS.fetch(new Request(indexUrl, request));
+  }
+  return env.ASSETS.fetch(request);
 }

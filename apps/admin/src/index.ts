@@ -1,4 +1,7 @@
-import { canManagePlatform, parseSessionCookie, verifySessionToken, type SessionData } from '@mivra/auth';
+import {
+  beginLogin, CALLBACK_PATH, canManagePlatform, completeLogin, LOGIN_PATH, loginUrl, parseSessionCookie,
+  serializeSessionCookie, verifySessionToken, type LoginFlowConfig, type SessionData,
+} from '@mivra/auth';
 import { decodeCursor, encodeCursor, jsonResponse } from '@mivra/api';
 import { queries } from '@mivra/database';
 import type { DomainRow, MailboxRow, TenantRow, UserRow } from '@mivra/database';
@@ -8,6 +11,9 @@ export interface Env {
   ENVIRONMENT: string;
   COOKIE_NAME: string;
   SESSION_SECRET: string;
+  KEYCLOAK_ISSUER_URL?: string;
+  KEYCLOAK_CLIENT_ID?: string;
+  KEYCLOAK_CLIENT_SECRET?: string;
 }
 
 export interface AdminPaginatedResult<T> {
@@ -33,6 +39,37 @@ async function requirePlatformAdmin(
 
 function isResponse(value: SessionData | Response): value is Response {
   return value instanceof Response;
+}
+
+function wantsHtml(request: Request): boolean {
+  return request.method === 'GET' && (request.headers.get('Accept') ?? '').includes('text/html');
+}
+
+function redirectToLogin(url: URL): Response {
+  return new Response(null, {
+    status: 302,
+    headers: { Location: loginUrl(`${url.pathname}${url.search}`), 'Cache-Control': 'no-store' },
+  });
+}
+
+async function handleLogin(request: Request, env: Env, pathname: string): Promise<Response> {
+  if (request.method !== 'GET') return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET' } });
+  if (!env.KEYCLOAK_ISSUER_URL || !env.KEYCLOAK_CLIENT_ID) {
+    return new Response('Login is not configured.', { status: 503 });
+  }
+  const config: LoginFlowConfig = {
+    issuerUrl: env.KEYCLOAK_ISSUER_URL,
+    clientId: env.KEYCLOAK_CLIENT_ID,
+    clientSecret: env.KEYCLOAK_CLIENT_SECRET,
+    cookieName: env.COOKIE_NAME,
+    sessionSecret: env.SESSION_SECRET,
+  };
+  if (pathname === LOGIN_PATH) return beginLogin(request, config);
+  return completeLogin(request, config, async ({ issuer, subject }) => {
+    const user = await queries.findUserByOidc(env.DB, issuer, subject);
+    if (!user || user.status !== 'active' || !canManagePlatform(user.role)) return null;
+    return { userId: user.id, email: user.email, role: user.role };
+  });
 }
 
 function getPagination(url: URL) {
@@ -68,8 +105,19 @@ export default {
       return jsonResponse({ status: 'healthy', service: 'mivra-admin' });
     }
 
+    if (pathname === LOGIN_PATH || pathname === CALLBACK_PATH) return handleLogin(request, env, pathname);
+    if (request.method === 'POST' && pathname === '/auth/logout') {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: `${LOGIN_PATH}?prompt=login`, 'Set-Cookie': serializeSessionCookie(env.COOKIE_NAME, '', 0) },
+      });
+    }
+
     const session = await requirePlatformAdmin(request, env, env.COOKIE_NAME);
-    if (isResponse(session)) return session;
+    if (isResponse(session)) {
+      // Browser navigations go to the login screen; API clients keep the JSON 401.
+      return wantsHtml(request) ? redirectToLogin(url) : session;
+    }
 
     try {
       if (request.method === 'GET' && pathname === '/tenants') {

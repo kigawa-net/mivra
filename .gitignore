@@ -25,3 +25,6 @@ coverage/
 # Temporary files
 *.log
 .temp/
+
+# Vite SPA output
+apps/web/public/

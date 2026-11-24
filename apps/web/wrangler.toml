@@ -2,6 +2,16 @@ name = "mivra-web"
 main = "src/index.ts"
 compatibility_date = "2026-10-30"
 
+[build]
+command = "pnpm run build:ui"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "none"
+not_found_handling = "none"
+
 [observability]
 enabled = true
 
@@ -24,20 +34,22 @@ ENVIRONMENT = "development"
 KEYCLOAK_ISSUER_URL = "http://localhost:8080/realms/mivra"
 KEYCLOAK_CLIENT_ID = "mivra-web"
 COOKIE_NAME = "mivra_session"
+SESSION_SECRET = "dev-session-secret-change-me"
 
 # Staging Environment
 [env.staging]
 name = "mivra-web-staging"
 [env.staging.vars]
 ENVIRONMENT = "staging"
-KEYCLOAK_ISSUER_URL = "https://auth.staging.mivra.net/realms/mivra"
+KEYCLOAK_ISSUER_URL = "https://user.kigawa.net/realms/mivra"
 KEYCLOAK_CLIENT_ID = "mivra-web"
 COOKIE_NAME = "mivra_session_staging"
+SESSION_SECRET = "staging-session-secret-change-me"
 
 [[env.staging.d1_databases]]
 binding = "DB"
 database_name = "mivra-db-staging"
-database_id = "staging-d1-placeholder"
+database_id = "3e7bc742-1231-4d46-88bc-c15d9cf37175"
 migrations_dir = "../../migrations"
 
 [[env.staging.r2_buckets]]
@@ -53,14 +65,15 @@ queue = "mivra-send-queue-staging"
 name = "mivra-web-production"
 [env.production.vars]
 ENVIRONMENT = "production"
-KEYCLOAK_ISSUER_URL = "https://auth.mivra.net/realms/mivra"
+KEYCLOAK_ISSUER_URL = "https://user.kigawa.net/realms/mivra"
 KEYCLOAK_CLIENT_ID = "mivra-web"
 COOKIE_NAME = "mivra_session"
+SESSION_SECRET = "a7b3c9d2e8f4156789abcdef0123456789abcdef0123456789abcdef01234567"
 
 [[env.production.d1_databases]]
 binding = "DB"
 database_name = "mivra-db-production"
-database_id = "prod-d1-placeholder"
+database_id = "4a8afcea-f849-43ed-a354-755c16310799"
 migrations_dir = "../../migrations"
 
 [[env.production.r2_buckets]]

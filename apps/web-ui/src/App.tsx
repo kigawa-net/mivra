@@ -1,0 +1,40 @@
+import { useCallback } from 'react';
+import { Link, Route, Routes, useParams, useSearchParams } from 'react-router-dom';
+import { api, type User, type Mailbox as MailboxInfo } from './api/client';
+import { Mailbox } from './components/Mailbox';
+import { useResource } from './hooks/useResource';
+import { useSession } from './hooks/useSession';
+
+function Workspace({ user }: { user: User }) {
+  const load = useCallback((signal: AbortSignal) => api.mailboxes(signal), []);
+  const { data, loading, error } = useResource(load);
+  if (loading) return <main className="welcome" role="status">メールボックスを読み込み中…</main>;
+  if (error) return <main className="welcome"><p role="alert" className="error">{error}</p><button onClick={() => window.location.reload()}>再読み込み</button></main>;
+  if (!data?.length) return <main className="welcome"><h1>メールボックスがありません</h1><p>管理者にメールボックスへのアクセス権を確認してください。</p></main>;
+  return <Routes>
+    <Route path="/" element={<MailboxRoute mailboxes={data} user={user} />} />
+    <Route path="/mailboxes/:mailboxId" element={<MailboxRoute mailboxes={data} user={user} />} />
+    <Route path="/mailboxes/:mailboxId/messages/:messageId" element={<MailboxRoute mailboxes={data} user={user} />} />
+    <Route path="*" element={<main className="welcome"><h1>ページが見つかりません</h1><Link to="/">メールボックスへ</Link></main>} />
+  </Routes>;
+}
+
+// Remount list and compose state when the mailbox or folder changes.
+function MailboxRoute({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: User }) {
+  const { mailboxId } = useParams();
+  const [params] = useSearchParams();
+  if (mailboxId && !mailboxes.some(mailbox => mailbox.id === mailboxId)) return <main className="welcome"><h1>メールボックスが見つかりません</h1><Link to="/">メールボックスへ</Link></main>;
+  return <Mailbox key={`${mailboxId}:${params.get('folder') ?? 'inbox'}`} mailboxes={mailboxes} user={user} />;
+}
+
+export default function App() {
+  const { user, loading, error, refresh, logout } = useSession();
+  return <div className="app">
+    <header className="app-header"><Link to="/" className="brand"><span className="brand-mark">m</span>mivra<span className="brand-caption">MAIL WORKSPACE</span></Link>
+      {user && <div className="account"><span>{user.name || user.email}</span><button onClick={() => void logout()}>ログアウト</button></div>}
+    </header>
+    {error && <p className="error" role="alert">{error}</p>}
+    {loading ? <main className="welcome" role="status">セッションを確認中…</main> : user ? <div className="workspace"><Workspace user={user} /></div> :
+      <main className="welcome"><p className="eyebrow">WELCOME TO MIVRA</p><h1>メールを、ひとつの場所に。</h1><p>メールボックスの閲覧・送信には、有効なセッションが必要です。</p><p className="muted">組織の認証手順でログインしてから、セッションを再確認してください。</p><button className="primary" onClick={() => void refresh()}>セッションを再確認</button></main>}
+  </div>;
+}

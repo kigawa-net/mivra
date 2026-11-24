@@ -14,7 +14,7 @@ function setup() {
   const bind = vi.fn().mockReturnValue({ all, run });
   const prepare = vi.fn().mockReturnValue({ bind });
   const batch = vi.fn().mockResolvedValue([]);
-  const env: Env = { DB: { prepare, batch } as unknown as D1Database, ENVIRONMENT: 'test', COOKIE_NAME: 'mivra_admin_session', SESSION_SECRET: secret };
+  const env: Env = { DB: { prepare, batch } as unknown as D1Database, ENVIRONMENT: 'test', COOKIE_NAME: 'mivra_session', SESSION_SECRET: secret };
   return { env, rows, all, run, bind, prepare, batch };
 }
 
@@ -23,7 +23,7 @@ async function request(path: string, env: Env, options: { method?: string; body?
   const token = await createSessionToken({ userId: 'user-1', email: 'admin@example.com', role }, secret);
   return worker.fetch(new Request(`https://admin.example.com${path}`, {
     method: options.method ?? 'GET',
-    headers: { Cookie: `mivra_admin_session=${token}`, ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { Cookie: `${env.COOKIE_NAME}=${token}`, ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
     ...(options.body ? { body: JSON.stringify(options.body) } : {}),
   }), env);
 }
@@ -45,6 +45,21 @@ describe('mivra-admin Worker', () => {
   it('rejects unauthenticated requests', async () => {
     const { env } = setup();
     expect((await worker.fetch(new Request('https://admin.example.com/tenants'), env)).status).toBe(401);
+  });
+
+  it('redirects unauthenticated browser navigations to the login screen', async () => {
+    const { env } = setup();
+    const response = await worker.fetch(new Request('https://admin.example.com/tenants?limit=5', { headers: { Accept: 'text/html' } }), env);
+    expect(response.status).toBe(302);
+    expect(response.headers.get('Location')).toBe('/auth/login?returnTo=%2Ftenants%3Flimit%3D5');
+  });
+
+  it('clears the session cookie and returns to login on logout', async () => {
+    const { env } = setup();
+    const response = await worker.fetch(new Request('https://admin.example.com/auth/logout', { method: 'POST' }), env);
+    expect(response.status).toBe(302);
+    expect(response.headers.get('Location')).toBe('/auth/login?prompt=login');
+    expect(response.headers.get('Set-Cookie')).toContain('Max-Age=0');
   });
 
   it('rejects non-platform-admin sessions', async () => {

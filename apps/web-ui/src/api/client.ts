@@ -1,0 +1,39 @@
+export interface User { id: string; email: string; name: string | null; role: string }
+export interface Mailbox { id: string; address: string; member_role: 'owner' | 'member' | 'viewer'; used_bytes: number; quota_bytes: number }
+export interface Mail { id: string; message_id: string; subject: string | null; is_read: number; created_at: string }
+export interface Page<T> { items: T[]; hasMore: boolean; nextCursor: string | null }
+export interface MessageDetails {
+  message: { id: string; subject: string | null; created_at: string };
+  addresses: { id: string; type: string; address: string; display_name: string | null }[];
+  attachments: { id: string; filename: string; size_bytes: number }[];
+}
+export interface SendMail { mailboxId: string; to: string[]; cc: string[]; subject: string; text: string; clientRequestId: string }
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`/api/v1${path}`, { ...init, credentials: 'include' });
+  if (response.status === 401) window.dispatchEvent(new Event('mivra:unauthorized'));
+  const result = await response.json() as { success: boolean; data: T; error?: { message: string } };
+  if (!response.ok || !result.success) throw new ApiError(response.status, result.error?.message ?? 'リクエストに失敗しました。');
+  return result.data;
+}
+
+export const api = {
+  me: () => request<User>('/me'),
+  mailboxes: (signal?: AbortSignal) => request<Mailbox[]>('/mailboxes', { signal }),
+  messages: (id: string, folder: string, before?: string, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ folder, limit: '50' });
+    // The current API's `before` parameter expects the last row's timestamp.
+    if (before) params.set('before', before);
+    return request<Page<Mail>>(`/mailboxes/${encodeURIComponent(id)}/messages?${params}`, { signal });
+  },
+  details: (id: string, signal?: AbortSignal) => request<MessageDetails>(`/messages/${encodeURIComponent(id)}`, { signal }),
+  body: (id: string, signal?: AbortSignal) => request<{ content: string }>(`/messages/${encodeURIComponent(id)}/body?format=text`, { signal }),
+  send: (mail: SendMail) => request<{ sendJobId: string; status: string }>('/messages/send', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mail),
+  }),
+  logout: () => request<void>('/auth/logout', { method: 'POST' }),
+};

@@ -1,5 +1,6 @@
-import { handleApiRequest, type Env } from './routes.js';
+import { handleApiRequest, handleStaticRequest, type Env } from './routes.js';
 import { corsHeaders } from '@mivra/api';
+import { handleAuthRequest, isAuthPath } from './auth-routes.js';
 
 export default {
   async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
@@ -13,7 +14,13 @@ export default {
       });
     }
 
-    const response = await handleApiRequest(request, env);
+    const path = new URL(request.url).pathname;
+    const isApi = path === '/health' || path === '/api' || path.startsWith('/api/');
+    const response = isApi
+      ? await handleApiRequest(request, env)
+      : isAuthPath(path)
+        ? await handleAuthRequest(request, env)
+        : await handleStaticRequest(request, env);
 
     // Attach CORS headers to response
     const headers = new Headers(response.headers);

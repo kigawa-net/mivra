@@ -14,7 +14,8 @@ Mivra is a modern, high-reliability, multi-domain and multi-tenant webmail platf
 ```
 .
 ├── apps/
-│   ├── web/          # Web frontend & API Worker
+│   ├── web/          # API Worker & generated SPA assets
+│   ├── web-ui/       # React / Vite mailbox SPA
 │   ├── receiver/     # Email Routing receiver Worker
 │   ├── parser/       # MIME parser & queue consumer Worker
 │   └── sender/       # Outbound email sender Worker (Amazon SES)
@@ -59,3 +60,32 @@ pnpm test
 # Build all packages and apps
 pnpm build
 ```
+
+### Mailbox SPA
+
+The React frontend lives in `apps/web-ui`. It uses the existing `/api/v1/*`
+endpoints and sends the session cookie with every request. An existing authenticated
+session is required; this integration does not add a login or callback endpoint.
+
+```bash
+# Generate apps/web/public/index.html and hashed assets
+pnpm -F web-ui build
+
+# Run the Worker with the built SPA at http://localhost:8787
+pnpm -F mivra-web dev
+
+# Optional: run Vite separately for frontend development (API proxy to :8787)
+pnpm -F web-ui dev
+
+# Deploy using the existing environment configuration
+pnpm -F mivra-web exec wrangler deploy --env staging
+```
+
+Wrangler builds the SPA automatically before dev/deploy, including direct CLI
+invocations from `apps/web`. Generated `apps/web/public` files are ignored by Git.
+The Worker serves the shell at `/` and `/mailboxes/*`, static files at `/assets/*`,
+and preserves JSON responses for `/health` and `/api/*` (including API 404s).
+The UI supports mailbox/folder browsing, older messages, plain-text message bodies,
+attachment metadata, and sending email through the existing queue API. Attachments
+cannot be downloaded through the current API. A send confirmation means the job
+was queued, not that delivery has completed.

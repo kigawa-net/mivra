@@ -1,0 +1,61 @@
+import { useCallback, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { api, type Mail, type Mailbox as MailboxInfo, type User } from '../api/client';
+import { useResource } from '../hooks/useResource';
+import { Compose } from './Compose';
+import { MessageView } from './MessageView';
+
+const folders = [['inbox', '受信トレイ'], ['sent', '送信済み'], ['drafts', '下書き'], ['archive', 'アーカイブ'], ['junk', '迷惑メール'], ['trash', 'ゴミ箱']];
+
+export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: User }) {
+  const { mailboxId, messageId } = useParams();
+  const [params, setParams] = useSearchParams();
+  const folder = folders.some(([key]) => key === params.get('folder')) ? params.get('folder')! : 'inbox';
+  const mailbox = mailboxes.find(item => item.id === mailboxId) ?? mailboxes[0];
+  const [composing, setComposing] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [older, setOlder] = useState<Mail[]>([]);
+  const [hasMore, setHasMore] = useState<boolean | null>(null);
+  const [paging, setPaging] = useState(false);
+  const [pagingError, setPagingError] = useState('');
+  const load = useCallback((signal: AbortSignal) => api.messages(mailbox.id, folder, undefined, signal), [mailbox.id, folder, revision]);
+  const { data, loading, error } = useResource(load);
+  const items = [...(data?.items ?? []), ...older];
+  const canSend = user.role === 'platform_admin' || mailbox.member_role === 'owner' || mailbox.member_role === 'member';
+  async function more() {
+    if (paging) return;
+    setPaging(true);
+    setPagingError('');
+    try {
+      const page = await api.messages(mailbox.id, folder, items[items.length - 1]?.created_at);
+      setOlder(previous => [...previous, ...page.items]);
+      setHasMore(page.hasMore);
+    } catch (err) { setPagingError(err instanceof Error ? err.message : '読み込みに失敗しました。'); }
+    finally { setPaging(false); }
+  }
+  return <>
+    <aside className="sidebar">
+      <p className="eyebrow">WORKSPACE</p><h2>メールボックス</h2>
+      <nav aria-label="メールボックス">{mailboxes.map(item => <Link key={item.id} className={`mailbox-link ${item.id === mailbox.id ? 'selected' : ''}`} to={`/mailboxes/${encodeURIComponent(item.id)}`}><span>＠</span>{item.address}</Link>)}</nav>
+      <button className="primary compose-button" disabled={!canSend} onClick={() => setComposing(true)}>＋ 新しいメール</button>
+      {!canSend && <small className="muted">このメールボックスは閲覧専用です。</small>}
+      <nav className="folders" aria-label="フォルダー">{folders.map(([key, label]) => <button key={key} aria-current={key === folder ? 'page' : undefined} className={key === folder ? 'active' : ''} onClick={() => { setComposing(false); setOlder([]); setHasMore(null); setParams({ folder: key }); }}>{label}</button>)}</nav>
+      <div className="quota"><small>ストレージ使用量</small><progress value={mailbox.used_bytes} max={mailbox.quota_bytes || 1} /><small>{(mailbox.used_bytes / 1024 ** 2).toFixed(1)} / {(mailbox.quota_bytes / 1024 ** 2).toFixed(0)} MB</small></div>
+    </aside>
+    <main className="mail-content">
+      <div className="section-heading"><div><p className="eyebrow">YOUR MAIL</p><h1>{folders.find(([key]) => key === folder)?.[1]}</h1><p className="muted">{mailbox.address}</p></div>
+        <button disabled={loading || paging} onClick={() => { setOlder([]); setHasMore(null); setRevision(value => value + 1); }}>更新</button></div>
+      {composing ? <Compose mailbox={mailbox} onClose={() => setComposing(false)} /> : <div className="mail-panels">
+        <section className="message-list" aria-label="メール一覧" aria-busy={loading}>
+          {loading && <p className="empty" role="status">読み込み中…</p>}
+          {error && <p className="error" role="alert">{error}</p>}
+          {!loading && !error && items.length === 0 && <div className="empty"><span className="empty-icon">✉</span><h3>メールはありません</h3><p>このフォルダーに届いたメールがここに表示されます。</p></div>}
+          {items.map(mail => <Link key={mail.id} className={`message-row ${mail.message_id === messageId ? 'selected' : ''} ${mail.is_read ? '' : 'unread'}`} to={`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${folder}`}><div><strong>{mail.subject || '（件名なし）'}</strong><time>{new Date(mail.created_at).toLocaleDateString('ja-JP')}</time></div><small>{mail.is_read ? '既読' : '未読'}</small></Link>)}
+          {data && (hasMore ?? data.hasMore) && <button className="load-more" disabled={paging} onClick={() => void more()}>{paging ? '読み込み中…' : '以前のメールを読み込む'}</button>}
+          {pagingError && <p className="error" role="alert">{pagingError}</p>}
+        </section>
+        <section className="message-detail" aria-label="メール本文">{messageId ? <MessageView id={messageId} /> : <div className="empty reader-placeholder"><span className="empty-icon">↗</span><h2>メールを選択</h2><p>一覧からメールを選んで、内容を確認できます。</p></div>}</section>
+      </div>}
+    </main>
+  </>;
+}

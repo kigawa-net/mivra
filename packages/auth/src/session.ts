@@ -99,6 +99,39 @@ export async function verifySessionToken(
 }
 
 /**
+ * Encrypts an arbitrary JSON-serializable value (AES-GCM) into a base64url token.
+ * Used for short-lived data such as the OIDC login transaction.
+ */
+export async function sealJson(value: unknown, secretKey: string): Promise<string> {
+  const key = await deriveKey(secretKey);
+  const iv = new Uint8Array(12);
+  crypto.getRandomValues(iv);
+  const plaintext = new TextEncoder().encode(JSON.stringify(value));
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext);
+  const combined = new Uint8Array(iv.length + ciphertext.byteLength);
+  combined.set(iv, 0);
+  combined.set(new Uint8Array(ciphertext), iv.length);
+  return uint8ArrayToBase64Url(combined);
+}
+
+/** Decrypts a token produced by sealJson. Returns null when invalid or tampered. */
+export async function openJson<T>(token: string, secretKey: string): Promise<T | null> {
+  try {
+    const combined = base64UrlToUint8Array(token);
+    if (combined.length < 12 + 16) return null;
+    const key = await deriveKey(secretKey);
+    const decrypted = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: combined.slice(0, 12) },
+      key,
+      combined.slice(12)
+    );
+    return JSON.parse(new TextDecoder().decode(decrypted)) as T;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Generates Set-Cookie header value for the session.
  */
 export function serializeSessionCookie(
