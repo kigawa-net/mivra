@@ -4,7 +4,8 @@ Mivra is a modern, high-reliability, multi-domain and multi-tenant webmail platf
 
 ## Overview & Architecture
 
-- **Web & API Worker (`apps/web`)**: Serves web static assets and REST API endpoints (`/api/v1/*`), with Keycloak OIDC authentication.
+- **Web & API Worker (`apps/web`)**: Serves web static assets and REST API endpoints (`/api/v1/*`), with Keycloak OIDC authentication (authorization code + PKCE). Unauthenticated browser requests are redirected to the Keycloak login page; API requests receive JSON 401s.
+- **Admin Worker (`apps/admin`)**: Platform-admin operations API (user and mailbox management) with the same Keycloak OIDC flow. The web and admin Workers share `SESSION_SECRET` and the `mivra_session` cookie, so a login on either Worker authenticates requests on both.
 - **Receiver Worker (`apps/receiver`)**: Receives incoming emails from Cloudflare Email Routing, validates recipient and mailbox quotas, saves raw MIME `.eml` to Cloudflare R2, and enqueues parsing jobs.
 - **Parser Worker (`apps/parser`)**: Consumes incoming mail events from Cloudflare Queues, parses MIME headers and body parts, stores attachments in Cloudflare R2, and commits metadata to Cloudflare D1.
 - **Sender Worker (`apps/sender`)**: Consumes outbound mail jobs from Cloudflare Queues and reliably delivers raw MIME messages via Amazon SES API v2.
@@ -14,6 +15,7 @@ Mivra is a modern, high-reliability, multi-domain and multi-tenant webmail platf
 ```
 .
 ├── apps/
+│   ├── admin/        # Platform-admin Worker (user & mailbox management)
 │   ├── web/          # API Worker & generated SPA assets
 │   ├── web-ui/       # React / Vite mailbox SPA
 │   ├── receiver/     # Email Routing receiver Worker
@@ -64,8 +66,9 @@ pnpm build
 ### Mailbox SPA
 
 The React frontend lives in `apps/web-ui`. It uses the existing `/api/v1/*`
-endpoints and sends the session cookie with every request. An existing authenticated
-session is required; this integration does not add a login or callback endpoint.
+endpoints and sends the session cookie with every request. Unauthenticated
+requests (API 401) redirect the browser to the Keycloak login page; see the
+Authentication section below.
 
 ```bash
 # Generate apps/web/public/index.html and hashed assets
@@ -79,6 +82,43 @@ pnpm -F web-ui dev
 
 # Deploy using the existing environment configuration
 pnpm -F mivra-web exec wrangler deploy --env staging
+```
+
+### Authentication (web & admin)
+
+Both Workers share the same Keycloak OIDC flow (`packages/auth`), `SESSION_SECRET`,
+and the `mivra_session` cookie, so a login on either Worker authenticates requests on both:
+
+- `GET /auth/login` starts the authorization code + PKCE flow (state in a short-lived
+  encrypted cookie; unauthenticated browser requests are redirected here, API clients
+  receive JSON 401s).
+- `GET /auth/callback` exchanges the code, matches the user in the database by
+  `oidc_issuer` + `oidc_subject`, and sets the session cookie. Users must be
+  pre-registered; the web Worker accepts any `active` user.
+- `POST /auth/logout` clears the cookie and redirects to login with `prompt=login`
+  to prevent silent SSO re-login.
+- The admin Worker additionally requires the `platform_admin` realm role
+  (`POST /users` is how users are created).
+
+### Admin Worker
+
+The admin Worker (`apps/admin`) is a JSON API for platform operations. All routes
+require an authenticated `platform_admin` session:
+
+- Tenants: `GET/POST /tenants`, `PATCH /tenants/:id`
+- Users: `GET/POST /users`, `PATCH/DELETE /users/:id` (filter with `?tenantId=`)
+- Domains: `GET/POST /domains?tenantId=`, `PATCH /domains/:id`
+- Mailboxes: `GET /mailboxes?tenantId=`, `PATCH /mailboxes/:id`
+
+List endpoints use cursor pagination (`?limit=&before_cursor=`) and return
+`{ items, nextCursor, hasMore }`. `GET /health` is unauthenticated.
+
+```bash
+# Run the admin Worker locally
+pnpm -F mivra-admin dev
+
+# Deploy
+pnpm -F mivra-admin exec wrangler deploy --env production
 ```
 
 Wrangler builds the SPA automatically before dev/deploy, including direct CLI
