@@ -54,7 +54,16 @@ pnpm --filter mivra-admin exec wrangler secret put SESSION_SECRET --env producti
 # Set AWS SES credentials on sender worker
 pnpm --filter mivra-sender exec wrangler secret put AWS_ACCESS_KEY_ID --env production
 pnpm --filter mivra-sender exec wrangler secret put AWS_SECRET_ACCESS_KEY --env production
+
+# Token that SNS must present when calling the SES events endpoint
+pnpm --filter mivra-ses-events exec wrangler secret put SES_EVENTS_TOKEN --env production
 ```
+
+When `SES_EVENTS_TOKEN` is set, `POST /api/v1/ses/events` accepts it either as
+`Authorization: Bearer <token>` or as a `?token=<token>` query parameter. Because
+SNS HTTP subscriptions can only add credentials through the subscription URL,
+subscribe with `https://mivra-ses-events-production.<account>.workers.dev/api/v1/ses/events?token=<token>`.
+Without the secret the endpoint is open, which is only intended for local development.
 
 `SESSION_SECRET` must be identical on `mivra-web` and `mivra-admin` (they share the
 `mivra_session` cookie). It deliberately lives outside `wrangler.toml`: a plain

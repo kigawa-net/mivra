@@ -5,6 +5,33 @@ import type { JsonObject } from './types.js';
 export interface Env {
   DB: D1Database;
   ENVIRONMENT: string;
+  /** When set, /api/v1/ses/events requires it as a Bearer token or a `token` query parameter. */
+  SES_EVENTS_TOKEN?: string;
+}
+
+/** Compares two strings without leaking their length through early return. */
+function timingSafeEqual(a: string, b: string): boolean {
+  const left = new TextEncoder().encode(a);
+  const right = new TextEncoder().encode(b);
+  let diff = left.length ^ right.length;
+  const length = Math.max(left.length, right.length);
+  for (let i = 0; i < length; i++) diff |= (left[i] ?? 0) ^ (right[i] ?? 0);
+  return diff === 0;
+}
+
+/**
+ * Accepts either `Authorization: Bearer <token>` or `?token=<token>`.
+ * SNS subscriptions can only add credentials through the subscription URL,
+ * so the query parameter exists as well. Without SES_EVENTS_TOKEN the
+ * endpoint stays open (development and older deployments).
+ */
+function isAuthorized(request: Request, env: Env): boolean {
+  const expected = env.SES_EVENTS_TOKEN?.trim();
+  if (!expected) return true;
+  const header = request.headers.get('Authorization');
+  if (header?.startsWith('Bearer ') && timingSafeEqual(header.slice(7).trim(), expected)) return true;
+  const token = new URL(request.url).searchParams.get('token');
+  return token !== null && timingSafeEqual(token, expected);
 }
 
 export default {
@@ -14,6 +41,9 @@ export default {
       return Response.json({ status: 'healthy', service: 'mivra-ses-events' });
     }
     if (url.pathname === '/api/v1/ses/events' && request.method === 'POST') {
+      if (!isAuthorized(request, env)) {
+        return Response.json({ error: 'Unauthorized' }, { status: 401 });
+      }
       return handleSesEvents(request, env);
     }
     return new Response('Not Found', { status: 404 });

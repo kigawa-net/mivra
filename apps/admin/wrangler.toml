@@ -26,7 +26,7 @@ ENVIRONMENT = "staging"
 KEYCLOAK_ISSUER_URL = "https://user.kigawa.net/realms/mivra"
 KEYCLOAK_CLIENT_ID = "mivra-admin"
 COOKIE_NAME = "mivra_session_staging"
-SESSION_SECRET = "staging-session-secret-change-me"
+# SESSION_SECRET is a Worker secret (wrangler secret put SESSION_SECRET --env staging).
 
 [[env.staging.d1_databases]]
 binding = "DB"

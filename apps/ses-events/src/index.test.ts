@@ -155,3 +155,43 @@ describe('SES events Worker', () => {
     expect((await worker.fetch(new Request(`https://example.com${path}`, { method }), env)).status).toBe(404);
   });
 });
+
+describe('SES events authentication', () => {
+  const tokenEnv = (token: string) => {
+    const s = setup();
+    return { ...s, env: { ...s.env, SES_EVENTS_TOKEN: token } };
+  };
+
+  it.each([
+    ['no credentials', 'https://example.com/api/v1/ses/events', undefined],
+    ['wrong query token', 'https://example.com/api/v1/ses/events?token=nope', undefined],
+    ['wrong bearer token', 'https://example.com/api/v1/ses/events', 'Bearer nope'],
+    ['bearer with wrong scheme', 'https://example.com/api/v1/ses/events', 'Basic secret'],
+  ])('rejects %s', async (_label, url, authorization) => {
+    const { env, prepare, batch } = tokenEnv('secret');
+    const headers = authorization ? { Authorization: authorization } : undefined;
+    const response = await worker.fetch(new Request(url, { method: 'POST', body: JSON.stringify(event()), headers }), env);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: 'Unauthorized' });
+    expect(prepare).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['query token', 'https://example.com/api/v1/ses/events?token=secret', undefined],
+    ['bearer token', 'https://example.com/api/v1/ses/events', 'Bearer secret'],
+    ['bearer token with whitespace', 'https://example.com/api/v1/ses/events', 'Bearer  secret '],
+  ])('accepts %s', async (_label, url, authorization) => {
+    const { env, batch } = tokenEnv('secret');
+    const headers = authorization ? { Authorization: authorization } : undefined;
+    const response = await worker.fetch(new Request(url, { method: 'POST', body: JSON.stringify(event()), headers }), env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: 'processed' });
+    expect(batch).toHaveBeenCalled();
+  });
+
+  it('serves health without credentials even when a token is configured', async () => {
+    const { env } = tokenEnv('secret');
+    expect((await worker.fetch(new Request('https://example.com/health'), env)).status).toBe(200);
+  });
+});
