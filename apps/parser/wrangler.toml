@@ -32,7 +32,7 @@ ENVIRONMENT = "staging"
 [[env.staging.d1_databases]]
 binding = "DB"
 database_name = "mivra-db-staging"
-database_id = "staging-d1-placeholder"
+database_id = "3e7bc742-1231-4d46-88bc-c15d9cf37175"
 
 [[env.staging.r2_buckets]]
 binding = "MAIL_STORAGE"
@@ -52,7 +52,7 @@ ENVIRONMENT = "production"
 [[env.production.d1_databases]]
 binding = "DB"
 database_name = "mivra-db-production"
-database_id = "prod-d1-placeholder"
+database_id = "4a8afcea-f849-43ed-a354-755c16310799"
 
 [[env.production.r2_buckets]]
 binding = "MAIL_STORAGE"

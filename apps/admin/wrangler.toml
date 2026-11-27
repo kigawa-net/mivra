@@ -31,7 +31,7 @@ SESSION_SECRET = "staging-session-secret-change-me"
 [[env.staging.d1_databases]]
 binding = "DB"
 database_name = "mivra-db-staging"
-database_id = "staging-d1-placeholder"
+database_id = "3e7bc742-1231-4d46-88bc-c15d9cf37175"
 migrations_dir = "../../migrations"
 
 # Production Environment
