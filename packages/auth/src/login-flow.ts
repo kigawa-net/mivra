@@ -56,6 +56,8 @@ const txCookieName = (cookieName: string) => `${cookieName}_oidc`;
 /** Only same-origin absolute paths are allowed (prevents open redirects). */
 export function sanitizeReturnTo(value: string | null | undefined, fallback = '/'): string {
   if (!value || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return fallback;
+  // Control characters are rejected on purpose; they never appear in a legitimate path.
+  // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f]/.test(value)) return fallback;
   if (value === LOGIN_PATH || value.startsWith(`${LOGIN_PATH}?`) || value.startsWith(CALLBACK_PATH)) return fallback;
   return value;

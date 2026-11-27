@@ -16,7 +16,7 @@ export function jsonResponse<T>(
   });
 }
 
-export function successResponse(data: any, status = 200): Response {
+export function successResponse(data: unknown, status = 200): Response {
   return jsonResponse({ success: true, data }, status);
 }
 

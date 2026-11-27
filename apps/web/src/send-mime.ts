@@ -10,6 +10,8 @@ function optionalString(value: unknown, field: string): string | undefined {
 }
 
 function headerValue(value: string, field: string): string {
+  // Control characters are rejected on purpose: they would allow header injection.
+  // eslint-disable-next-line no-control-regex
   if (/[\x00-\x1f\x7f]/.test(value)) {
     throw new ValidationError(field, `${field} must not contain control characters`);
   }
