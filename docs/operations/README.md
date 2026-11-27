@@ -8,8 +8,6 @@ Configure these GitHub repository **Variables**:
 
 | Variable | Meaning |
 | --- | --- |
-| Variable (set per GitHub environment) | Meaning |
-| --- | --- |
 | `OPENBAO_ADDR` | OpenBao base URL reachable by the runner, without `/v1` |
 | `OPENBAO_JWT_AUDIENCE` | Exact audience configured in the OpenBao JWT role |
 | `OPENBAO_AUTH_PATH` | JWT auth mount path; defaults to `jwt` |
@@ -23,6 +21,17 @@ Configure OpenBao JWT auth to trust `https://token.actions.githubusercontent.com
 The infra design documents OpenBao endpoints as `bao-0N.kigawa.net:8200`, with names resolved on the private network and no public DNS record. A standard GitHub-hosted runner will not be able to reach those endpoints. Run this deploy job on a self-hosted runner connected to the infra WireGuard/EasyTier network, or provide a deliberately secured, reachable endpoint before enabling deployment; do not expose port 8200 publicly just to make the hosted runner connect.
 
 The deploy job requests GitHub's `id-token: write` permission. Its OIDC token and OpenBao client token are used to load the Cloudflare token, which Wrangler uses for remote D1 migrations and Worker deployments.
+
+The job applies D1 migrations and deploys `mivra-web`, `mivra-admin`, `mivra-receiver`, `mivra-parser`, and `mivra-sender`. `mivra-ses-events` has no staging/production environment configuration yet, so it is not deployed by the workflow.
+
+Until the variables and OpenBao roles exist, the `Deploy` workflow fails at the authentication step. Deployments can still be run manually with a Cloudflare API token:
+
+```bash
+export CLOUDFLARE_API_TOKEN=...
+export CLOUDFLARE_ACCOUNT_ID=e9f30fd43ef4cc3d46050e34dad5c811
+pnpm --filter mivra-web exec wrangler deploy --env production
+pnpm --filter mivra-admin exec wrangler deploy --env production
+```
 
 ## Database Migrations
 

@@ -91,6 +91,7 @@ jobs:
         run: |
           ENV_FLAG="--env ${{ steps.env.outputs.target }}"
           pnpm --filter mivra-web exec wrangler deploy $ENV_FLAG
+          pnpm --filter mivra-admin exec wrangler deploy $ENV_FLAG
           pnpm --filter mivra-receiver exec wrangler deploy $ENV_FLAG
           pnpm --filter mivra-parser exec wrangler deploy $ENV_FLAG
           pnpm --filter mivra-sender exec wrangler deploy $ENV_FLAG
