@@ -16,7 +16,7 @@ gh secret set -f <(printf 'CLOUDFLARE_API_TOKEN=%s\nCLOUDFLARE_ACCOUNT_ID=%s\n' 
 
 Secrets are read at run time only. Rotate the token by rerunning the command above; no workflow change is needed.
 
-The job applies D1 migrations and deploys `mivra-web`, `mivra-admin`, `mivra-receiver`, `mivra-parser`, and `mivra-sender`. `mivra-ses-events` has no staging/production environment configuration yet, so it is not deployed by the workflow.
+The job applies D1 migrations and deploys `mivra-web`, `mivra-admin`, `mivra-receiver`, `mivra-parser`, `mivra-sender`, and `mivra-ses-events`.
 
 To deploy manually without GitHub Actions:
 

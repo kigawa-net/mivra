@@ -13,3 +13,27 @@ enabled = true
 
 [vars]
 ENVIRONMENT = "development"
+
+# Staging Environment
+[env.staging]
+name = "mivra-ses-events-staging"
+[env.staging.vars]
+ENVIRONMENT = "staging"
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "mivra-db-staging"
+database_id = "3e7bc742-1231-4d46-88bc-c15d9cf37175"
+migrations_dir = "../../migrations"
+
+# Production Environment
+[env.production]
+name = "mivra-ses-events-production"
+[env.production.vars]
+ENVIRONMENT = "production"
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "mivra-db-production"
+database_id = "4a8afcea-f849-43ed-a354-755c16310799"
+migrations_dir = "../../migrations"

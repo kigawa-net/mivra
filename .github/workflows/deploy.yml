@@ -59,3 +59,4 @@ jobs:
           pnpm --filter mivra-receiver exec wrangler deploy $ENV_FLAG
           pnpm --filter mivra-parser exec wrangler deploy $ENV_FLAG
           pnpm --filter mivra-sender exec wrangler deploy $ENV_FLAG
+          pnpm --filter mivra-ses-events exec wrangler deploy $ENV_FLAG
