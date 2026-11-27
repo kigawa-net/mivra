@@ -68,7 +68,8 @@ ENVIRONMENT = "production"
 KEYCLOAK_ISSUER_URL = "https://user.kigawa.net/realms/mivra"
 KEYCLOAK_CLIENT_ID = "mivra-web"
 COOKIE_NAME = "mivra_session"
-SESSION_SECRET = "a7b3c9d2e8f4156789abcdef0123456789abcdef0123456789abcdef01234567"
+# SESSION_SECRET is a Worker secret (wrangler secret put SESSION_SECRET --env production),
+# shared with the admin Worker. Never commit its value.
 
 [[env.production.d1_databases]]
 binding = "DB"

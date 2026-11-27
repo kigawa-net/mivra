@@ -42,16 +42,25 @@ pnpm wrangler d1 migrations apply mivra-db-production --remote
 
 ## Secret Management
 
-Secrets must never be committed to git. Configure via Wrangler CLI or GitHub Secrets:
+Secrets must never be committed to git. Configure them with the Wrangler CLI:
 
 ```bash
-# Set session secret key
-pnpm wrangler secret put SESSION_SECRET --env production
+# Session secret (same value on web AND admin; rotate both together)
+python3 -c 'import secrets; print(secrets.token_hex(32))' \
+  | pnpm --filter mivra-web exec wrangler secret put SESSION_SECRET --env production
+# repeat the same value for mivra-admin:
+pnpm --filter mivra-admin exec wrangler secret put SESSION_SECRET --env production
 
 # Set AWS SES credentials on sender worker
-pnpm wrangler secret put AWS_ACCESS_KEY_ID --env production
-pnpm wrangler secret put AWS_SECRET_ACCESS_KEY --env production
+pnpm --filter mivra-sender exec wrangler secret put AWS_ACCESS_KEY_ID --env production
+pnpm --filter mivra-sender exec wrangler secret put AWS_SECRET_ACCESS_KEY --env production
 ```
+
+`SESSION_SECRET` must be identical on `mivra-web` and `mivra-admin` (they share the
+`mivra_session` cookie). It deliberately lives outside `wrangler.toml`: a plain
+`[vars]` entry would be readable from the Cloudflare API and would be overwritten
+by every deploy. Rotating it invalidates all existing sessions, so users have to
+log in again.
 
 ## Monitoring & Observability
 
