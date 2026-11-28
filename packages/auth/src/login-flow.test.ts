@@ -3,7 +3,7 @@ import { beginLogin, completeLogin, sanitizeReturnTo, type LoginFlowConfig } fro
 import { parseSessionCookie, verifySessionToken } from './session.js';
 
 const config: LoginFlowConfig = {
-  issuerUrl: 'https://auth.example.com/realms/mivra',
+  issuerUrl: 'https://auth.example.com/realms/kigawa-net',
   clientId: 'mivra-web',
   cookieName: 'mivra_session',
   sessionSecret: 'login-flow-test-secret-1234567890',

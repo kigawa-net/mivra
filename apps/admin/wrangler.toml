@@ -13,7 +13,7 @@ migrations_dir = "../../migrations"
 
 [vars]
 ENVIRONMENT = "development"
-KEYCLOAK_ISSUER_URL = "http://localhost:8080/realms/mivra"
+KEYCLOAK_ISSUER_URL = "http://localhost:8080/realms/kigawa-net"
 KEYCLOAK_CLIENT_ID = "mivra-admin"
 COOKIE_NAME = "mivra_session"
 SESSION_SECRET = "dev-session-secret-change-me"
@@ -23,7 +23,7 @@ SESSION_SECRET = "dev-session-secret-change-me"
 name = "mivra-admin-staging"
 [env.staging.vars]
 ENVIRONMENT = "staging"
-KEYCLOAK_ISSUER_URL = "https://user.kigawa.net/realms/mivra"
+KEYCLOAK_ISSUER_URL = "https://user.kigawa.net/realms/kigawa-net"
 KEYCLOAK_CLIENT_ID = "mivra-admin"
 COOKIE_NAME = "mivra_session_staging"
 # SESSION_SECRET is a Worker secret (wrangler secret put SESSION_SECRET --env staging).
@@ -39,7 +39,7 @@ migrations_dir = "../../migrations"
 name = "mivra-admin-production"
 [env.production.vars]
 ENVIRONMENT = "production"
-KEYCLOAK_ISSUER_URL = "https://user.kigawa.net/realms/mivra"
+KEYCLOAK_ISSUER_URL = "https://user.kigawa.net/realms/kigawa-net"
 KEYCLOAK_CLIENT_ID = "mivra-admin"
 COOKIE_NAME = "mivra_session"
 # SESSION_SECRET is a Worker secret (wrangler secret put SESSION_SECRET --env production),
