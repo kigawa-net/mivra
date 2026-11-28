@@ -22,7 +22,7 @@ SESSION_SECRET = "dev-session-secret-change-me"
 [env.staging]
 name = "mivra-admin-staging"
 [[env.staging.routes]]
-pattern = "admin.mivra-staging.kigawa.net"
+pattern = "mivra-admin-staging.kigawa.net"
 custom_domain = true
 [env.staging.vars]
 ENVIRONMENT = "staging"
@@ -41,7 +41,7 @@ migrations_dir = "../../migrations"
 [env.production]
 name = "mivra-admin-production"
 [[env.production.routes]]
-pattern = "admin.mivra.kigawa.net"
+pattern = "mivra-admin.kigawa.net"
 custom_domain = true
 [env.production.vars]
 ENVIRONMENT = "production"
