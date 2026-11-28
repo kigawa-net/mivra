@@ -195,3 +195,71 @@ describe('SES events authentication', () => {
     expect((await worker.fetch(new Request('https://example.com/health'), env)).status).toBe(200);
   });
 });
+
+describe('SNS subscription confirmation', () => {
+  const confirm = (subscribeUrl: unknown, env: Env) =>
+    worker.fetch(new Request('https://example.com/api/v1/ses/events', {
+      method: 'POST',
+      body: JSON.stringify({ Type: 'SubscriptionConfirmation', TopicArn: 'arn:aws:sns:ap-northeast-1:1:mivra', SubscribeURL: subscribeUrl }),
+    }), env);
+
+  it('fetches an SNS SubscribeURL and reports success', async () => {
+    const { env, prepare, batch } = setup();
+    const fetchMock = vi.fn().mockResolvedValue(new Response('ok', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const response = await confirm('https://sns.ap-northeast-1.amazonaws.com/?Action=ConfirmSubscription&Token=x', env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: 'subscription_confirmed' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(prepare).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['not a string', 42],
+    ['plain http', 'http://sns.ap-northeast-1.amazonaws.com/?Action=ConfirmSubscription'],
+    ['foreign host', 'https://evil.example.com/?Action=ConfirmSubscription'],
+    ['lookalike host', 'https://sns.ap-northeast-1.amazonaws.com.evil.example/?x=1'],
+  ])('rejects a %s SubscribeURL without fetching it', async (_label, url) => {
+    const { env } = setup();
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const response = await confirm(url, env);
+    expect(response.status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it('returns 502 when the SNS confirmation request fails', async () => {
+    const { env } = setup();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('nope', { status: 403 })));
+    const response = await confirm('https://sns.ap-northeast-1.amazonaws.com/?Action=ConfirmSubscription', env);
+    expect(response.status).toBe(502);
+    vi.unstubAllGlobals();
+  });
+
+  it('returns 502 when the network call throws', async () => {
+    const { env } = setup();
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network down')));
+    const response = await confirm('https://sns.ap-northeast-1.amazonaws.com/?Action=ConfirmSubscription', env);
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: 'Subscription confirmation failed' });
+    vi.unstubAllGlobals();
+  });
+
+  it('requires the token before confirming a subscription', async () => {
+    const { env } = setup();
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const guarded: Env = { ...env, SES_EVENTS_TOKEN: 'secret' };
+    const response = await worker.fetch(new Request('https://example.com/api/v1/ses/events', {
+      method: 'POST',
+      body: JSON.stringify({ Type: 'SubscriptionConfirmation', SubscribeURL: 'https://sns.ap-northeast-1.amazonaws.com/?x=1' }),
+    }), guarded);
+    expect(response.status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+});

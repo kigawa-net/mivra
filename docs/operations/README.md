@@ -71,6 +71,42 @@ Without the secret the endpoint is open, which is only intended for local develo
 by every deploy. Rotating it invalidates all existing sessions, so users have to
 log in again.
 
+## Amazon SES & SNS setup
+
+The sender Worker and the SES events Worker both need AWS resources that are not
+managed by this repository yet. Order of operations:
+
+1. **Verify the sending domain / address** in SES in the region used by `mivra-sender`.
+   Until this is done SES rejects outbound mail.
+2. **Create an SES configuration set** and add an SNS event destination for
+   `Delivery`, `Bounce`, `Complaint`, and `Reject`. Point it at an SNS topic in the
+   same region.
+3. **Store least-privilege IAM credentials** for SES sending:
+   ```bash
+   pnpm --filter mivra-sender exec wrangler secret put AWS_ACCESS_KEY_ID --env production
+   pnpm --filter mivra-sender exec wrangler secret put AWS_SECRET_ACCESS_KEY --env production
+   ```
+   The sending region is configured in `apps/sender/wrangler.toml`; the same region
+   must be used for SES and SNS.
+4. **Subscribe the events Worker to the SNS topic** with the token in the URL:
+   ```bash
+   aws sns subscribe \
+     --topic-arn <topic-arn> \
+     --protocol https \
+     --notification-endpoint "https://mivra-ses-events-production.kigawa-e9f.workers.dev/api/v1/ses/events?token=<SES_EVENTS_TOKEN>"
+   ```
+   SNS posts a `SubscriptionConfirmation` message to that URL; the Worker confirms it
+   by fetching the `SubscribeURL` (only `https://sns.<region>.amazonaws.com/` targets
+   are allowed, which keeps the endpoint from becoming an SSRF primitive) and answers
+   `{"status":"subscription_confirmed"}`. If the automatic confirmation fails, confirm
+   manually with the `SubscribeURL` returned by `aws sns subscribe`.
+5. Send a test message and check the delivery event lands in
+   `delivery_events` (`wrangler d1 execute DB --remote --env production --command "SELECT type, occurred_at FROM delivery_events ORDER BY created_at DESC LIMIT 5"`).
+
+Note that the events endpoint matches SES message IDs against `send_jobs.ses_message_id`.
+Events for messages the sender never recorded (or for the wrong environment) return
+503 so SNS retries; they are not stored.
+
 ## Monitoring & Observability
 
 - Workers observability logs and distributed traces are enabled in `wrangler.toml` for all Workers.

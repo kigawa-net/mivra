@@ -54,6 +54,34 @@ function isObject(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/**
+ * Confirms an SNS HTTPS subscription. Only Amazon SNS endpoints are fetched, so a
+ * caller cannot turn this into an arbitrary outbound request (SSRF). The caller has
+ * already been authenticated with SES_EVENTS_TOKEN, which SNS includes in the
+ * subscription URL.
+ */
+async function confirmSubscription(body: JsonObject): Promise<Response> {
+  const subscribeUrl = typeof body.SubscribeURL === 'string' ? body.SubscribeURL : '';
+  if (!/^https:\/\/sns\.[a-z0-9-]+\.amazonaws\.com\//.test(subscribeUrl)) {
+    return Response.json({ error: 'Invalid SubscribeURL' }, { status: 400 });
+  }
+  try {
+    const response = await fetch(subscribeUrl);
+    if (!response.ok) {
+      console.error(JSON.stringify({ event: 'sns_confirm_failed', status: response.status }));
+      return Response.json({ error: 'Subscription confirmation failed' }, { status: 502 });
+    }
+  } catch (error) {
+    console.error(JSON.stringify({
+      event: 'sns_confirm_error',
+      error: error instanceof Error ? error.message : String(error),
+    }));
+    return Response.json({ error: 'Subscription confirmation failed' }, { status: 502 });
+  }
+  console.log(JSON.stringify({ event: 'sns_subscription_confirmed', topicArn: body.TopicArn }));
+  return Response.json({ status: 'subscription_confirmed' });
+}
+
 function mapEventType(eventType: string): DeliveryEventType | null {
   switch (eventType) {
     case 'Delivery': return 'delivered';
@@ -75,6 +103,10 @@ async function handleSesEvents(request: Request, env: Env): Promise<Response> {
   }
   if (!isObject(body)) {
     return Response.json({ error: 'Expected an event object' }, { status: 400 });
+  }
+
+  if (body.Type === 'SubscriptionConfirmation') {
+    return confirmSubscription(body);
   }
 
   if (body.Type === 'Notification') {
