@@ -107,6 +107,37 @@ Note that the events endpoint matches SES message IDs against `send_jobs.ses_mes
 Events for messages the sender never recorded (or for the wrong environment) return
 503 so SNS retries; they are not stored.
 
+### Keeping AWS cost minimal
+
+Current list prices (checked 2026-11): SES à la carte is $0.10 per 1,000 outbound
+emails, the Essentials plan is $0.16 per 1,000, attachments are $0.12/GB, dedicated
+IPs are $24.95/month, and SNS publishes are $0.50 per million with HTTP deliveries at
+$0.60 per million (first 1M publishes and first 100k HTTP deliveries are free).
+
+Decisions that keep the bill near zero:
+
+- **Use à la carte SES pricing.** New accounts default to Essentials at $0.16/1,000.
+  We do not use Virtual Deliverability Manager, so à la carte is cheaper
+  ($0.10/1,000, roughly 37% less). Switch in the SES console under pricing plans.
+- **No dedicated IPs.** The shared pool is free; $24.95/month per IP is not justified
+  at this volume.
+- **No SES inbound / Mail Manager.** Inbound mail arrives through Cloudflare Email
+  Routing, so the $0.10/1,000 inbound charge never applies.
+- **Only Bounce, Complaint, Reject (and Delivery) event types.** Open/Click tracking
+  multiplies SNS publishes and D1 writes without adding anything the product needs.
+  Do not enable open or click tracking on the configuration set.
+- **One topic, one HTTPS subscription.** Email/SMS SNS subscriptions are $2.00/100k
+  and $0.006+/message; neither is needed.
+- **Keep the event JSON under 64 KB.** SNS bills per 64 KB chunk, so a larger payload
+  silently costs more requests and deliveries.
+- **Staging sends nothing.** `mivra-sender-staging` deliberately has no AWS
+  credentials, so experiments in staging never reach SES or SNS.
+- **Tokyo region.** SES/SNS pricing is the same as other regions, but keeping the
+  region next to the users avoids extra data transfer.
+
+Expected cost at 10,000 emails/month: about **$1.00** for sending, $0 for SNS (inside
+the free tier), and $0 for inbound.
+
 ## Monitoring & Observability
 
 - Workers observability logs and distributed traces are enabled in `wrangler.toml` for all Workers.
