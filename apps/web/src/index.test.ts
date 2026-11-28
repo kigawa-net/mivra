@@ -10,7 +10,7 @@ describe('mivra-web Worker', () => {
     MAIL_STORAGE: {} as R2Bucket,
     SEND_QUEUE: { send: vi.fn() } as unknown as Queue,
     ENVIRONMENT: 'test',
-    KEYCLOAK_ISSUER_URL: 'http://localhost:8080/realms/mivra',
+    KEYCLOAK_ISSUER_URL: 'http://localhost:8080/realms/kigawa-net',
     KEYCLOAK_CLIENT_ID: 'mivra-web',
     COOKIE_NAME: 'mivra_session',
     SESSION_SECRET: secret,
