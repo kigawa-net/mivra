@@ -21,6 +21,9 @@ SESSION_SECRET = "dev-session-secret-change-me"
 # Staging Environment
 [env.staging]
 name = "mivra-admin-staging"
+[[env.staging.routes]]
+pattern = "admin.mivra-staging.kigawa.net"
+custom_domain = true
 [env.staging.vars]
 ENVIRONMENT = "staging"
 KEYCLOAK_ISSUER_URL = "https://user.kigawa.net/realms/kigawa-net"
@@ -37,6 +40,9 @@ migrations_dir = "../../migrations"
 # Production Environment
 [env.production]
 name = "mivra-admin-production"
+[[env.production.routes]]
+pattern = "admin.mivra.kigawa.net"
+custom_domain = true
 [env.production.vars]
 ENVIRONMENT = "production"
 KEYCLOAK_ISSUER_URL = "https://user.kigawa.net/realms/kigawa-net"
