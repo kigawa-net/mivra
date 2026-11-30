@@ -21,6 +21,10 @@ export default function Domains() {
     void run(async () => { await api('POST', '/domains', { tenant_id: tenantId, domain }); setDomain(''); });
   };
   const patch = (d: Domain, fields: Record<string, unknown>) => run(() => api('PATCH', `/domains/${d.id}`, fields));
+  const remove = (d: Domain) => {
+    if (!window.confirm(`${d.domain} を削除しますか?`)) return;
+    void run(() => api('DELETE', `/domains/${d.id}`));
+  };
 
   return (
     <section>
@@ -35,7 +39,7 @@ export default function Domains() {
       <Notice error={error || list.error} />
       {tenantId ? (
         <table>
-          <thead><tr><th>ドメイン</th><th>状態</th><th>確認トークン (TXT)</th><th>DKIM</th><th>DMARC</th><th>作成日時</th></tr></thead>
+          <thead><tr><th>ドメイン</th><th>状態</th><th>確認トークン (TXT)</th><th>DKIM</th><th>DMARC</th><th>作成日時</th><th /></tr></thead>
           <tbody>
             {list.items.map((d) => (
               <tr key={d.id}>
@@ -45,6 +49,7 @@ export default function Domains() {
                 <td><input type="checkbox" checked={d.dkim_verified === 1} onChange={(e) => void patch(d, { dkim_verified: e.target.checked ? 1 : 0 })} /></td>
                 <td><input type="checkbox" checked={d.dmarc_verified === 1} onChange={(e) => void patch(d, { dmarc_verified: e.target.checked ? 1 : 0 })} /></td>
                 <td>{d.created_at}</td>
+                <td><button onClick={() => remove(d)}>削除</button></td>
               </tr>
             ))}
           </tbody>

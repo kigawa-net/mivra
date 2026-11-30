@@ -34,11 +34,17 @@ export type Queries = {
   findUserById: (db: D1Database, id: string) => Promise<UserRow | null>;
   insertUser: (db: D1Database, user: UserRow) => Promise<void>;
   findDomainByName: (db: D1Database, domain: string) => Promise<DomainRow | null>;
+  findDomainById: (db: D1Database, id: string) => Promise<DomainRow | null>;
+  countMailboxesForDomain: (db: D1Database, domainId: string) => Promise<number>;
+  deleteDomain: (db: D1Database, id: string) => Promise<void>;
   findMailboxByAddress: (db: D1Database, address: string) => Promise<MailboxRow | null>;
   findMailboxById: (db: D1Database, id: string) => Promise<MailboxRow | null>;
   getMailboxesForUser: (db: D1Database, userId: string) => Promise<(MailboxRow & { member_role: MailboxMemberRow['role'] })[]>;
   verifyUserMailboxAccess: (db: D1Database, userId: string, mailboxId: string) => Promise<MailboxMemberRow['role'] | null>;
   insertMailbox: (db: D1Database, mailbox: MailboxRow) => Promise<void>;
+  deleteMailbox: (db: D1Database, id: string) => Promise<void>;
+  countMailboxMessagesByMailbox: (db: D1Database, mailboxId: string) => Promise<number>;
+  countAliasesForMailbox: (db: D1Database, mailboxId: string) => Promise<number>;
   listMailboxMembers: (db: D1Database, mailboxId: string) => Promise<(MailboxMemberRow & { email: string; name: string | null })[]>;
   findMailboxMember: (db: D1Database, mailboxId: string, userId: string) => Promise<MailboxMemberRow | null>;
   insertMailboxMember: (db: D1Database, member: MailboxMemberRow) => Promise<void>;
@@ -195,6 +201,22 @@ export const queries: Queries = {
     return await db.prepare('SELECT * FROM domains WHERE domain = ?').bind(domain).first<DomainRow>();
   },
 
+  async findDomainById(db: D1Database, id: string): Promise<DomainRow | null> {
+    return await db.prepare('SELECT * FROM domains WHERE id = ?').bind(id).first<DomainRow>();
+  },
+
+  async countMailboxesForDomain(db: D1Database, domainId: string): Promise<number> {
+    const res = await db
+      .prepare('SELECT COUNT(*) as count FROM mailboxes WHERE domain_id = ?')
+      .bind(domainId)
+      .first<{ count: number }>();
+    return res?.count ?? 0;
+  },
+
+  async deleteDomain(db: D1Database, id: string): Promise<void> {
+    await db.prepare('DELETE FROM domains WHERE id = ?').bind(id).run();
+  },
+
   // Mailbox queries
   async findMailboxByAddress(db: D1Database, address: string): Promise<MailboxRow | null> {
     const direct = await db.prepare('SELECT * FROM mailboxes WHERE address = ?').bind(address).first<MailboxRow>();
@@ -264,6 +286,26 @@ export const queries: Queries = {
         mailbox.updated_at
       )
       .run();
+  },
+
+  async deleteMailbox(db: D1Database, id: string): Promise<void> {
+    await db.prepare('DELETE FROM mailboxes WHERE id = ?').bind(id).run();
+  },
+
+  async countMailboxMessagesByMailbox(db: D1Database, mailboxId: string): Promise<number> {
+    const res = await db
+      .prepare('SELECT COUNT(*) as count FROM mailbox_messages WHERE mailbox_id = ?')
+      .bind(mailboxId)
+      .first<{ count: number }>();
+    return res?.count ?? 0;
+  },
+
+  async countAliasesForMailbox(db: D1Database, mailboxId: string): Promise<number> {
+    const res = await db
+      .prepare('SELECT COUNT(*) as count FROM aliases WHERE mailbox_id = ?')
+      .bind(mailboxId)
+      .first<{ count: number }>();
+    return res?.count ?? 0;
   },
 
   async listMailboxMembers(

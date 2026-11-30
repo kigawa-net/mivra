@@ -114,10 +114,12 @@ require an authenticated `platform_admin` session:
 - Users: `GET/POST /users`, `PATCH/DELETE /users/:id` (filter with `?tenantId=`;
   `tenant_id` is required on create unless the role is `platform_admin`;
   `PATCH` accepts `status`, `role`, `tenant_id` and `name`)
-- Domains: `GET/POST /domains?tenantId=`, `PATCH /domains/:id` (`POST` generates a
-  `verification_token` when omitted; `PATCH` accepts `status`, `verification_token`,
-  `dkim_verified`, `dmarc_verified`)
+- Domains: `GET/POST /domains?tenantId=`, `PATCH /domains/:id`, `DELETE /domains/:id`
+  (`POST` generates a `verification_token` when omitted; `PATCH` accepts `status`,
+  `verification_token`, `dkim_verified`, `dmarc_verified`; `DELETE` returns 409 while
+  the domain still has mailboxes)
 - Mailboxes: `GET/POST /mailboxes?tenantId=`, `PATCH /mailboxes/:id` (`status`, `quota_bytes`),
+  `DELETE /mailboxes/:id` (409 while it has messages or aliases),
   `GET/POST /mailboxes/:id/members`, `DELETE /mailboxes/:id/members/:userId`
   (`POST /mailboxes` requires `tenant_id` + `address` and the address domain must
   be registered to that tenant; `quota_bytes` defaults to 10 GiB)
