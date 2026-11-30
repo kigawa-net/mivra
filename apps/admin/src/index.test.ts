@@ -601,6 +601,40 @@ describe('mivra-admin Worker', () => {
     });
   });
 
+
+  describe('audit retention', () => {
+    function ctxWith(promises: Promise<unknown>[]) {
+      return {
+        waitUntil: (promise: Promise<unknown>) => { promises.push(promise); },
+        passThroughOnException: () => undefined,
+      } as unknown as ExecutionContext;
+    }
+
+    it('prunes rows older than the configured window', async () => {
+      const { env } = setup();
+      const remove = vi.spyOn(queries, 'deleteAuditLogBefore').mockResolvedValue(undefined);
+      const waiting: Promise<unknown>[] = [];
+      await worker.scheduled({} as ScheduledController, { ...env, AUDIT_RETENTION_DAYS: '30' }, ctxWith(waiting));
+      await Promise.all(waiting);
+      expect(remove).toHaveBeenCalledOnce();
+      const cutoff = remove.mock.calls[0][1] as string;
+      const ageDays = (Date.now() - Date.parse(cutoff)) / 86_400_000;
+      expect(ageDays).toBeGreaterThan(29.9);
+      expect(ageDays).toBeLessThan(30.1);
+    });
+
+    it('defaults to 180 days and swallows a D1 failure', async () => {
+      const { env } = setup();
+      const remove = vi.spyOn(queries, 'deleteAuditLogBefore').mockRejectedValue(new Error('d1 down'));
+      const waiting: Promise<unknown>[] = [];
+      await worker.scheduled({} as ScheduledController, env, ctxWith(waiting));
+      await Promise.all(waiting);
+      const cutoff = remove.mock.calls[0][1] as string;
+      const ageDays = (Date.now() - Date.parse(cutoff)) / 86_400_000;
+      expect(Math.round(ageDays)).toBe(180);
+    });
+  });
+
   it('returns 404 for unknown routes', async () => {
     const { env } = setup();
     expect((await request('/missing', env)).status).toBe(404);

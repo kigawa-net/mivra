@@ -131,6 +131,7 @@ require an authenticated `platform_admin` session:
 - Audit log: `GET /audit` — durable record of admin mutations (actor, action,
   target, time). Filters: `?action=` (prefix), `?actor=` (substring of the email),
   `?targetId=` (exact). Written automatically; an audit failure never fails the request.
+  A daily cron (`scheduled()`) prunes rows older than `AUDIT_RETENTION_DAYS` (default 180).
 
 List endpoints use cursor pagination (`?limit=&before_cursor=`) and return
 `{ items, nextCursor, hasMore }`. `GET /health` is unauthenticated.

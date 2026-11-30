@@ -64,6 +64,7 @@ export type Queries = {
   deleteAlias: (db: D1Database, id: string) => Promise<void>;
 
   insertAuditLog: (db: D1Database, entry: AuditLogRow) => Promise<void>;
+  deleteAuditLogBefore: (db: D1Database, cutoff: string) => Promise<void>;
   listAuditLog: (
     db: D1Database,
     limit?: number,
@@ -418,6 +419,10 @@ export const queries: Queries = {
       )
       .bind(entry.id, entry.actor_user_id, entry.actor_email, entry.action, entry.target_id, entry.created_at)
       .run();
+  },
+
+  async deleteAuditLogBefore(db: D1Database, cutoff: string): Promise<void> {
+    await db.prepare('DELETE FROM admin_audit_log WHERE created_at < ?').bind(cutoff).run();
   },
 
   async listAuditLog(

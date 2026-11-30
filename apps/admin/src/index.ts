@@ -16,6 +16,8 @@ export interface Env {
   ENVIRONMENT: string;
   COOKIE_NAME: string;
   SESSION_SECRET: string;
+  /** Days to keep admin_audit_log rows; the scheduled handler prunes older ones. */
+  AUDIT_RETENTION_DAYS?: string;
   KEYCLOAK_ISSUER_URL?: string;
   KEYCLOAK_CLIENT_ID?: string;
   KEYCLOAK_CLIENT_SECRET?: string;
@@ -153,6 +155,23 @@ async function audit(env: Env, session: SessionData, action: string, targetId?: 
 }
 
 export default {
+  /** Cron (see [triggers] in wrangler.toml): drop audit rows older than the retention window. */
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    const days = Number.parseInt(env.AUDIT_RETENTION_DAYS ?? '', 10);
+    const retention = Number.isFinite(days) && days > 0 ? days : 180;
+    const cutoff = new Date(Date.now() - retention * 86_400_000).toISOString();
+    ctx.waitUntil(
+      queries.deleteAuditLogBefore(env.DB, cutoff)
+        .then(() => log('admin_audit_pruned', { cutoff, retentionDays: retention }))
+        .catch((error: unknown) => {
+          console.error(JSON.stringify({
+            event: 'admin_audit_prune_failed',
+            error: error instanceof Error ? error.message : String(error),
+          }));
+        })
+    );
+  },
+
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const { pathname } = url;
