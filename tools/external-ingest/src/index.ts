@@ -30,6 +30,7 @@ export default {
     url.searchParams.set('dedupKey', dedupKey(message));
     url.searchParams.set('folder', 'inbox');
     url.searchParams.set('receivedAt', new Date().toISOString());
+    url.searchParams.set('token', env.MIVRA_IMPORT_TOKEN);
 
     // R2 requires a known length, and Mivra's endpoint takes raw bytes.
     const raw = await new Response(message.raw).arrayBuffer();

@@ -128,6 +128,7 @@ function parseFlag(value: string | null): 0 | 1 | null {
 
 async function handleImportMessage(request: Request, env: Env, url: URL): Promise<Response> {
   const params = url.searchParams;
+
   const mailboxId = params.get('mailboxId');
   const address = params.get('address')?.trim().toLowerCase();
   const dedupKey = params.get('dedupKey');
@@ -239,7 +240,7 @@ export default {
     // Bulk import: shared-secret token for the CLI; a platform_admin session is also accepted.
     let importAuthorized = false;
     if (request.method === 'POST' && pathname === '/import/messages') {
-      const presented = request.headers.get('X-Import-Token');
+      const presented = request.headers.get('X-Import-Token') ?? url.searchParams.get('token');
       if (presented !== null) {
         if (!env.IMPORT_TOKEN) return jsonResponse({ error: 'Import is not configured' }, 503);
         if (!timingSafeEqual(presented, env.IMPORT_TOKEN)) return jsonResponse({ error: 'Unauthorized' }, 401);
