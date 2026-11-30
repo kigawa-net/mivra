@@ -10,12 +10,13 @@ function setup() {
     { id: 'tenant-1', name: 'Example', status: 'active', created_at: stamp, updated_at: stamp },
   ];
   const all = vi.fn().mockResolvedValue({ results: rows });
+  const first = vi.fn().mockResolvedValue({ id: 'tenant-1', name: 'Example', status: 'active', created_at: stamp, updated_at: stamp });
   const run = vi.fn().mockResolvedValue({ success: true });
-  const bind = vi.fn().mockReturnValue({ all, run });
+  const bind = vi.fn().mockReturnValue({ all, run, first });
   const prepare = vi.fn().mockReturnValue({ bind });
   const batch = vi.fn().mockResolvedValue([]);
   const env: Env = { DB: { prepare, batch } as unknown as D1Database, ENVIRONMENT: 'test', COOKIE_NAME: 'mivra_session', SESSION_SECRET: secret };
-  return { env, rows, all, run, bind, prepare, batch };
+  return { env, rows, all, first, run, bind, prepare, batch };
 }
 
 async function request(path: string, env: Env, options: { method?: string; body?: unknown; role?: 'platform_admin' | 'tenant_admin' } = {}) {
@@ -148,23 +149,38 @@ describe('mivra-admin Worker', () => {
     expect(await response.json()).toEqual({ success: true, data: { id: 'tenant-1' } });
   });
 
-  it('lists users without touching a non-existent tenant column', async () => {
+  it('lists users with an optional tenant filter', async () => {
     const { env, prepare } = setup();
-    // users テーブルに tenant_id は無い。以前は ?tenantId= で WHERE tenant_id = ? を組み立て、
-    // D1 が no such column で 500 になっていた。
     const response = await request('/users?tenantId=tenant-1', env);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ items: expect.any(Array), nextCursor: null, hasMore: false });
-    expect(prepare.mock.calls[0][0]).not.toContain('tenant_id');
+    expect(prepare.mock.calls[0][0]).toContain('tenant_id = ?');
+
+    const all = await request('/users', env);
+    expect(all.status).toBe(200);
+    expect(prepare.mock.calls[1][0]).not.toContain('tenant_id');
   });
 
   it('creates a user', async () => {
     const { env, run, bind } = setup();
-    const response = await request('/users', env, { method: 'POST', body: { oidc_issuer: 'https://issuer', oidc_subject: 'subject', email: 'u@example.com', role: 'viewer' } });
+    const response = await request('/users', env, { method: 'POST', body: { tenant_id: 'tenant-1', oidc_issuer: 'https://issuer', oidc_subject: 'subject', email: 'u@example.com', role: 'viewer' } });
     expect(response.status).toBe(201);
     expect(await response.json()).toMatchObject({ success: true, data: { id: expect.any(String) } });
-    expect(bind).toHaveBeenCalledWith(expect.any(String), 'https://issuer', 'subject', 'u@example.com', null, 'viewer', 'active', expect.any(String), expect.any(String));
+    expect(bind).toHaveBeenCalledWith(expect.any(String), 'tenant-1', 'https://issuer', 'subject', 'u@example.com', null, 'viewer', 'active', expect.any(String), expect.any(String));
     expect(run).toHaveBeenCalledOnce();
+  });
+
+  it('allows a platform_admin without a tenant and rejects an unknown tenant', async () => {
+    const { env, first } = setup();
+    const admin = await request('/users', env, { method: 'POST', body: { oidc_issuer: 'https://issuer', oidc_subject: 's', email: 'a@example.com', role: 'platform_admin' } });
+    expect(admin.status).toBe(201);
+
+    const missing = await request('/users', env, { method: 'POST', body: { oidc_issuer: 'https://issuer', oidc_subject: 's', email: 'a@example.com', role: 'viewer' } });
+    expect(missing.status).toBe(400);
+
+    first.mockResolvedValueOnce(null);
+    const unknown = await request('/users', env, { method: 'POST', body: { tenant_id: 'nope', oidc_issuer: 'https://issuer', oidc_subject: 's', email: 'a@example.com', role: 'viewer' } });
+    expect(unknown.status).toBe(400);
   });
 
   it('updates user status', async () => {

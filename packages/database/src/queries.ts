@@ -66,9 +66,10 @@ export type Queries = {
     status: 'active' | 'suspended' | 'deleted'
   ) => Promise<void>;
 
-  // users テーブルに tenant_id は無い(ユーザーはプラットフォーム共通)。
+  // users.tenant_id は platform_admin では NULL。tenantId で絞り込める。
   listUsers: (
     db: D1Database,
+    tenantId?: string,
     limit?: number,
     beforeCreatedAt?: string
   ) => Promise<UserRow[]>;
@@ -140,10 +141,11 @@ export const queries: Queries = {
   async insertUser(db: D1Database, user: UserRow): Promise<void> {
     await db
       .prepare(
-        'INSERT INTO users (id, oidc_issuer, oidc_subject, email, name, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO users (id, tenant_id, oidc_issuer, oidc_subject, email, name, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       )
       .bind(
         user.id,
+        user.tenant_id ?? null,
         user.oidc_issuer,
         user.oidc_subject,
         user.email,
@@ -561,16 +563,23 @@ export const queries: Queries = {
   // Admin: User list
   async listUsers(
     db: D1Database,
+    tenantId?: string,
     limit = 50,
     beforeCreatedAt?: string
   ): Promise<UserRow[]> {
     let sql = 'SELECT * FROM users';
     const params: (string | number)[] = [];
 
+    const conditions: string[] = [];
+    if (tenantId) {
+      conditions.push('tenant_id = ?');
+      params.push(tenantId);
+    }
     if (beforeCreatedAt) {
-      sql += ' WHERE created_at < ?';
+      conditions.push('created_at < ?');
       params.push(beforeCreatedAt);
     }
+    if (conditions.length) sql += ` WHERE ${conditions.join(' AND ')}`;
 
     sql += ' ORDER BY created_at DESC LIMIT ?';
     params.push(limit + 1);
@@ -588,10 +597,11 @@ export const queries: Queries = {
     const id = generateUuidV7();
     await db
       .prepare(
-        'INSERT INTO users (id, oidc_issuer, oidc_subject, email, name, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO users (id, tenant_id, oidc_issuer, oidc_subject, email, name, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       )
       .bind(
         id,
+        user.tenant_id ?? null,
         user.oidc_issuer,
         user.oidc_subject,
         user.email,

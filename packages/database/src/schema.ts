@@ -13,6 +13,7 @@ export interface TenantRow {
 
 export interface UserRow {
   id: string; // UUIDv7
+  tenant_id: string | null; // NULL for platform-wide users (platform_admin)
   oidc_issuer: string;
   oidc_subject: string;
   email: string;

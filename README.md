@@ -107,7 +107,8 @@ The admin Worker (`apps/admin`) is a JSON API for platform operations. All route
 require an authenticated `platform_admin` session:
 
 - Tenants: `GET/POST /tenants`, `PATCH /tenants/:id`
-- Users: `GET/POST /users`, `PATCH/DELETE /users/:id` (filter with `?tenantId=`)
+- Users: `GET/POST /users`, `PATCH/DELETE /users/:id` (filter with `?tenantId=`;
+  `tenant_id` is required on create unless the role is `platform_admin`)
 - Domains: `GET/POST /domains?tenantId=`, `PATCH /domains/:id`
 - Mailboxes: `GET /mailboxes?tenantId=`, `PATCH /mailboxes/:id`
 
