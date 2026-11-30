@@ -66,9 +66,9 @@ export type Queries = {
     status: 'active' | 'suspended' | 'deleted'
   ) => Promise<void>;
 
+  // users テーブルに tenant_id は無い(ユーザーはプラットフォーム共通)。
   listUsers: (
     db: D1Database,
-    tenantId?: string,
     limit?: number,
     beforeCreatedAt?: string
   ) => Promise<UserRow[]>;
@@ -561,24 +561,14 @@ export const queries: Queries = {
   // Admin: User list
   async listUsers(
     db: D1Database,
-    tenantId?: string,
     limit = 50,
     beforeCreatedAt?: string
   ): Promise<UserRow[]> {
     let sql = 'SELECT * FROM users';
     const params: (string | number)[] = [];
 
-    if (tenantId) {
-      sql += ' WHERE tenant_id = ?';
-      params.push(tenantId);
-    }
-
     if (beforeCreatedAt) {
-      if (tenantId) {
-        sql += ' AND created_at < ?';
-      } else {
-        sql += ' WHERE created_at < ?';
-      }
+      sql += ' WHERE created_at < ?';
       params.push(beforeCreatedAt);
     }
 
