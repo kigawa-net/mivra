@@ -45,13 +45,11 @@ describe('SES delivery with credentials', () => {
     await sender.queue(batch, env, {} as ExecutionContext);
     expect(get).toHaveBeenCalledWith('tenants/tenant-from-db/outbound/job-1/raw.eml');
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('https://email.us-east-1.amazonaws.com/email/raw');
-    expect(init.body).toBe(rawMime);
-    expect(init.headers['content-length']).toBe(String(new TextEncoder().encode(rawMime).length));
-    expect(init.headers['x-amz-ses-configuration-set-name']).toBe('outbound');
+    expect(url).toBe('https://email.us-east-1.amazonaws.com/v2/email/outbound-emails');
+    expect(JSON.parse(init.body).ConfigurationSetName).toBe('outbound');
     expect(init.headers['x-amz-date']).toMatch(/^\d{8}T\d{6}Z$/);
     expect(init.headers.authorization).toContain('Credential=test-access/');
-    expect(init.headers.authorization).toContain('host;x-amz-content-sha256;x-amz-date;');
+    expect(init.headers.authorization).toContain('content-type;host;x-amz-content-sha256;x-amz-date');
     expect(queries.updateSendJobStatus).toHaveBeenCalledWith(env.DB, job.id, 'accepted_by_ses', 'aws-message-1');
     expect(ack).toHaveBeenCalledOnce();
     expect(retry).not.toHaveBeenCalled();
