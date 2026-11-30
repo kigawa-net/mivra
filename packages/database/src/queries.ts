@@ -31,6 +31,9 @@ export type Queries = {
   insertTenant: (db: D1Database, tenant: TenantRow) => Promise<void>;
   findUserByOidc: (db: D1Database, oidcIssuer: string, oidcSubject: string) => Promise<UserRow | null>;
   findUserById: (db: D1Database, id: string) => Promise<UserRow | null>;
+  /** Fallback lookup for users provisioned before their Keycloak subject was known. */
+  findUserByEmail: (db: D1Database, email: string) => Promise<UserRow | null>;
+  updateUserOidc: (db: D1Database, userId: string, oidcIssuer: string, oidcSubject: string) => Promise<void>;
   insertUser: (db: D1Database, user: UserRow) => Promise<void>;
   findDomainByName: (db: D1Database, domain: string) => Promise<DomainRow | null>;
   findMailboxByAddress: (db: D1Database, address: string) => Promise<MailboxRow | null>;
@@ -158,6 +161,20 @@ export const queries: Queries = {
 
   async findUserById(db: D1Database, id: string): Promise<UserRow | null> {
     return await db.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<UserRow>();
+  },
+
+  async findUserByEmail(db: D1Database, email: string): Promise<UserRow | null> {
+    return await db
+      .prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?)')
+      .bind(email)
+      .first<UserRow>();
+  },
+
+  async updateUserOidc(db: D1Database, userId: string, oidcIssuer: string, oidcSubject: string): Promise<void> {
+    await db
+      .prepare('UPDATE users SET oidc_issuer = ?, oidc_subject = ?, updated_at = ? WHERE id = ?')
+      .bind(oidcIssuer, oidcSubject, new Date().toISOString(), userId)
+      .run();
   },
 
   async insertUser(db: D1Database, user: UserRow): Promise<void> {

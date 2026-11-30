@@ -26,8 +26,13 @@ export async function handleAuthRequest(request: Request, env: Env): Promise<Res
   const path = new URL(request.url).pathname;
   if (path === LOGIN_PATH) return beginLogin(request, config);
 
-  return completeLogin(request, config, async ({ issuer, subject }) => {
-    const user = await queries.findUserByOidc(env.DB, issuer, subject);
+  return completeLogin(request, config, async ({ issuer, subject, email }) => {
+    let user = await queries.findUserByOidc(env.DB, issuer, subject);
+    // Users provisioned by email before their Keycloak subject was known.
+    if (!user && email) {
+      user = await queries.findUserByEmail(env.DB, email);
+      if (user) await queries.updateUserOidc(env.DB, user.id, issuer, subject);
+    }
     if (!user || user.status !== 'active') return null;
     return { userId: user.id, email: user.email, role: user.role };
   });
