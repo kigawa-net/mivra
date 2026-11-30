@@ -84,6 +84,9 @@ export type Queries = {
   countMailboxMessages: (db: D1Database, mailboxId: string, folder: string) => Promise<number>;
   updateMailboxMessage: (db: D1Database, mailboxMessageId: string, updates: { is_read?: boolean; is_starred?: boolean; folder?: string; deleted_at?: string | null }) => Promise<void>;
   findMailboxMessage: (db: D1Database, mailboxId: string, id: string) => Promise<MailboxMessageRow | null>;
+  deleteMailboxMessage: (db: D1Database, id: string) => Promise<void>;
+  countMailboxMessagesForMessage: (db: D1Database, messageId: string) => Promise<number>;
+  decrementMailboxUsedBytes: (db: D1Database, mailboxId: string, bytes: number) => Promise<void>;
   findMessageById: (db: D1Database, messageId: string, tenantId: string) => Promise<MessageRow | null>;
   findMessageAddresses: (db: D1Database, messageId: string) => Promise<MessageAddressRow[]>;
   findMessageAttachments: (db: D1Database, messageId: string) => Promise<AttachmentRow[]>;
@@ -672,6 +675,26 @@ export const queries: Queries = {
       .first<MailboxMessageRow>();
   },
 
+  async deleteMailboxMessage(db: D1Database, id: string): Promise<void> {
+    await db.prepare('DELETE FROM mailbox_messages WHERE id = ?').bind(id).run();
+  },
+
+  async countMailboxMessagesForMessage(db: D1Database, messageId: string): Promise<number> {
+    const res = await db
+      .prepare('SELECT COUNT(*) as count FROM mailbox_messages WHERE message_id = ?')
+      .bind(messageId)
+      .first<{ count: number }>();
+    return res?.count ?? 0;
+  },
+
+  async decrementMailboxUsedBytes(db: D1Database, mailboxId: string, bytes: number): Promise<void> {
+    if (bytes <= 0) return;
+    await db
+      .prepare('UPDATE mailboxes SET used_bytes = MAX(used_bytes - ?, 0), updated_at = ? WHERE id = ?')
+      .bind(bytes, new Date().toISOString(), mailboxId)
+      .run();
+  },
+
   async updateMailboxMessage(
     db: D1Database,
     mailboxMessageId: string,
@@ -748,7 +771,7 @@ export const queries: Queries = {
     messageId: string
   ): Promise<void> {
     await db
-      .prepare('DELETE FROM messages WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL')
+      .prepare('DELETE FROM messages WHERE id = ? AND tenant_id = ?')
       .bind(messageId, tenantId)
       .run();
   },

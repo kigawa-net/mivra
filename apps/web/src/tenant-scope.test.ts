@@ -190,3 +190,85 @@ describe('message search', () => {
     expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', 'inbox', 51, undefined, undefined);
   });
 });
+
+describe('permanent delete', () => {
+  const mailbox = {
+    id: 'box-1', tenant_id: 'tenant-b', domain_id: 'domain', address: 'box@example.com',
+    quota_bytes: 1000, used_bytes: 100, status: 'active', created_at: '', updated_at: '',
+  };
+  const trashed = {
+    id: 'mm-1', mailbox_id: 'box-1', message_id: 'message-1', folder: 'trash',
+    is_read: 1, is_starred: 0, deleted_at: null, created_at: '',
+  };
+  const message = {
+    id: 'message-1', tenant_id: 'tenant-b', r2_raw_key: 'raw', message_id_header: null,
+    subject: 'hello', size_bytes: 10, parse_status: 'ready', created_at: '',
+  };
+
+  function storageEnv(calls: ReturnType<typeof vi.fn>) {
+    return { ...env, MAIL_STORAGE: { delete: calls } } as unknown as Env;
+  }
+
+  function del(envWithStorage: Env) {
+    return handleApiRequest(new Request('https://mail.example.com/api/v1/mailboxes/box-1/messages/mm-1', {
+      method: 'DELETE',
+    }), envWithStorage);
+  }
+
+  function allow() {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    vi.spyOn(queries, 'findMailboxMessage').mockResolvedValue(trashed as never);
+    vi.spyOn(queries, 'findMessageById').mockResolvedValue(message as never);
+    vi.spyOn(queries, 'findMessageAttachments').mockResolvedValue([{ id: 'att-1' }] as never);
+    vi.spyOn(queries, 'deleteMailboxMessage').mockResolvedValue(undefined);
+    vi.spyOn(queries, 'decrementMailboxUsedBytes').mockResolvedValue(undefined);
+  }
+
+  it('purges the message and its objects when no mailbox references it', async () => {
+    allow();
+    vi.spyOn(queries, 'countMailboxMessagesForMessage').mockResolvedValue(0);
+    const deleteMessage = vi.spyOn(queries, 'deleteMessage').mockResolvedValue(undefined);
+    const storageDelete = vi.fn().mockResolvedValue(undefined);
+    session('mailbox_member', 'tenant-b');
+
+    const response = await del(storageEnv(storageDelete));
+    expect(response.status).toBe(200);
+    expect(deleteMessage).toHaveBeenCalledWith(expect.anything(), 'tenant-b', 'message-1');
+    expect(storageDelete).toHaveBeenCalledOnce();
+    expect(storageDelete.mock.calls[0][0]).toEqual([
+      'tenants/tenant-b/messages/message-1/raw.eml',
+      'tenants/tenant-b/messages/message-1/body.txt',
+      'tenants/tenant-b/messages/message-1/body.html',
+      'tenants/tenant-b/messages/message-1/attachments/att-1',
+    ]);
+  });
+
+  it('keeps the shared message when another mailbox still holds it', async () => {
+    allow();
+    vi.spyOn(queries, 'countMailboxMessagesForMessage').mockResolvedValue(1);
+    const deleteMessage = vi.spyOn(queries, 'deleteMessage').mockResolvedValue(undefined);
+    const storageDelete = vi.fn().mockResolvedValue(undefined);
+    session('mailbox_member', 'tenant-b');
+
+    expect((await del(storageEnv(storageDelete))).status).toBe(200);
+    expect(deleteMessage).not.toHaveBeenCalled();
+    expect(storageDelete).not.toHaveBeenCalled();
+  });
+
+  it('refuses to purge a message that is not in the trash', async () => {
+    allow();
+    vi.spyOn(queries, 'findMailboxMessage').mockResolvedValue({ ...trashed, folder: 'inbox' } as never);
+    const remove = vi.spyOn(queries, 'deleteMailboxMessage').mockResolvedValue(undefined);
+    session('mailbox_member', 'tenant-b');
+    expect((await del(storageEnv(vi.fn()))).status).toBe(400);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 for an unknown row', async () => {
+    allow();
+    vi.spyOn(queries, 'findMailboxMessage').mockResolvedValue(null);
+    session('mailbox_member', 'tenant-b');
+    expect((await del(storageEnv(vi.fn()))).status).toBe(404);
+  });
+});

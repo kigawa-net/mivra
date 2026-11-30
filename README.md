@@ -73,7 +73,9 @@ Authentication section below.
 
 Message actions in the list (mark read/unread, star, move to trash) call
 `PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` with `is_read`,
-`is_starred` or `folder`.
+`is_starred` or `folder`. `DELETE` on the same path permanently removes a message
+that is already in the trash: when no other mailbox references it, the R2 objects
+(raw, body text/HTML, attachments) are deleted too.
 
 ```bash
 # Generate apps/web/public/index.html and hashed assets

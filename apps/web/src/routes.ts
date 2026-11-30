@@ -144,6 +144,65 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       return successResponse({ id: row.id, ...updates });
     }
 
+    // 3c. Permanently delete a trashed message: DELETE /api/v1/mailboxes/:mailboxId/messages/:id
+    if (mailboxMessageMatch && method === 'DELETE') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const [, mailboxId, messageRowId] = mailboxMessageMatch;
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canReadMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+
+      const row = await queries.findMailboxMessage(env.DB, mailboxId, messageRowId);
+      if (!row) {
+        throw new NotFoundError('Message', messageRowId);
+      }
+      // Only trashed messages can be purged; a stray click must not destroy mail.
+      if (row.folder !== 'trash') {
+        throw new ValidationError('folder', 'Move the message to trash first.');
+      }
+
+      const message = await queries.findMessageById(env.DB, row.message_id, mailbox.tenant_id);
+      const attachments = message ? await queries.findMessageAttachments(env.DB, message.id) : [];
+
+      await queries.deleteMailboxMessage(env.DB, row.id);
+      if (message) {
+        await queries.decrementMailboxUsedBytes(env.DB, mailbox.id, message.size_bytes);
+      }
+
+      const remaining = await queries.countMailboxMessagesForMessage(env.DB, row.message_id);
+      const purged = remaining === 0 && Boolean(message);
+      if (purged && message) {
+        await queries.deleteMessage(env.DB, mailbox.tenant_id, message.id);
+        const keys = [
+          StorageKeys.rawMessage(mailbox.tenant_id, message.id),
+          StorageKeys.messageBodyText(mailbox.tenant_id, message.id),
+          StorageKeys.messageBodyHtml(mailbox.tenant_id, message.id),
+          ...attachments.map((attachment) => StorageKeys.attachment(mailbox.tenant_id, message.id, attachment.id)),
+        ];
+        try {
+          await env.MAIL_STORAGE.delete(keys);
+        } catch (error) {
+          // The database rows are already gone; log so the orphaned objects can be swept later.
+          console.error(JSON.stringify({
+            event: 'message_purge_r2_failed',
+            messageId: message.id,
+            error: error instanceof Error ? error.message : String(error),
+          }));
+        }
+      }
+
+      return successResponse({ id: row.id, purged });
+    }
+
     // 4. Message details: GET /api/v1/messages/:id
     const messageDetailsMatch = path.match(/^\/api\/v1\/messages\/([^/]+)$/);
     if (messageDetailsMatch && method === 'GET') {
