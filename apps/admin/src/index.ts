@@ -178,9 +178,19 @@ export default {
       const tenantMatch = pathname.match(/^\/tenants\/([^/]+)$/);
       if (request.method === 'PATCH' && tenantMatch) {
         const body: unknown = await request.json();
-        if (!validObject(body) || !['active', 'suspended', 'deleted'].includes(String(body.status))) return jsonResponse({ error: 'Invalid status' }, 400);
-        await queries.updateTenantStatus(env.DB, tenantMatch[1], body.status as TenantRow['status']);
-        log('admin_tenant_status_updated', { id: tenantMatch[1], status: body.status });
+        if (!validObject(body)) return jsonResponse({ error: 'Invalid body' }, 400);
+        const updates: { name?: string; status?: TenantRow['status'] } = {};
+        if (body.status !== undefined) {
+          if (!['active', 'suspended', 'deleted'].includes(String(body.status))) return jsonResponse({ error: 'Invalid status' }, 400);
+          updates.status = body.status as TenantRow['status'];
+        }
+        if (body.name !== undefined) {
+          if (typeof body.name !== 'string' || !body.name.trim()) return jsonResponse({ error: 'Invalid name' }, 400);
+          updates.name = body.name.trim();
+        }
+        if (Object.keys(updates).length === 0) return jsonResponse({ error: 'No updatable fields' }, 400);
+        await queries.updateTenant(env.DB, tenantMatch[1], updates);
+        log('admin_tenant_updated', { id: tenantMatch[1], fields: Object.keys(updates) });
         return jsonResponse({ success: true, data: { id: tenantMatch[1] } });
       }
 
@@ -425,9 +435,20 @@ export default {
       const mailboxMatch = pathname.match(/^\/mailboxes\/([^/]+)$/);
       if (request.method === 'PATCH' && mailboxMatch) {
         const body: unknown = await request.json();
-        if (!validObject(body) || !['active', 'disabled'].includes(String(body.status))) return jsonResponse({ error: 'Invalid status' }, 400);
-        await queries.updateMailboxStatus(env.DB, mailboxMatch[1], body.status as MailboxRow['status']);
-        log('admin_mailbox_status_updated', { id: mailboxMatch[1], status: body.status });
+        if (!validObject(body)) return jsonResponse({ error: 'Invalid body' }, 400);
+        const updates: { status?: MailboxRow['status']; quota_bytes?: number } = {};
+        if (body.status !== undefined) {
+          if (!['active', 'disabled'].includes(String(body.status))) return jsonResponse({ error: 'Invalid status' }, 400);
+          updates.status = body.status as MailboxRow['status'];
+        }
+        if (body.quota_bytes !== undefined) {
+          const quota = body.quota_bytes;
+          if (typeof quota !== 'number' || !Number.isFinite(quota) || quota <= 0) return jsonResponse({ error: 'Invalid quota_bytes' }, 400);
+          updates.quota_bytes = Math.floor(quota);
+        }
+        if (Object.keys(updates).length === 0) return jsonResponse({ error: 'No updatable fields' }, 400);
+        await queries.updateMailbox(env.DB, mailboxMatch[1], updates);
+        log('admin_mailbox_updated', { id: mailboxMatch[1], fields: Object.keys(updates) });
         return jsonResponse({ success: true, data: { id: mailboxMatch[1] } });
       }
       return jsonResponse({ error: 'Not found' }, 404);

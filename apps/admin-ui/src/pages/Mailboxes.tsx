@@ -19,6 +19,8 @@ export default function Mailboxes() {
   const [members, setMembers] = useState<MailboxMember[]>([]);
   const [memberUserId, setMemberUserId] = useState('');
   const [memberRole, setMemberRole] = useState<(typeof MEMBER_ROLES)[number]>('member');
+  const [editingQuota, setEditingQuota] = useState<string | null>(null);
+  const [quotaDraft, setQuotaDraft] = useState('');
   const [error, setError] = useState('');
 
   const run = async (action: () => Promise<unknown>) => {
@@ -42,6 +44,15 @@ export default function Mailboxes() {
 
   const setStatus = async (id: string, status: Mailbox['status']) => {
     await run(async () => { await api('PATCH', `/mailboxes/${id}`, { status }); await list.reload(); });
+  };
+
+  const saveQuota = (id: string) => {
+    const gib = Number(quotaDraft);
+    void run(async () => {
+      await api('PATCH', `/mailboxes/${id}`, { quota_bytes: Math.max(1, Number.isFinite(gib) ? gib : 1) * GIB });
+      setEditingQuota(null);
+      await list.reload();
+    });
   };
 
   const openMembers = async (mailbox: Mailbox) => {
@@ -94,7 +105,18 @@ export default function Mailboxes() {
               <tr key={m.id}>
                 <td>{m.address}</td>
                 <td><StatusSelect value={m.status} options={STATUSES} onChange={(s) => void setStatus(m.id, s)} /></td>
-                <td>{Math.round(m.used_bytes / GIB)} / {Math.round(m.quota_bytes / GIB)} GiB</td>
+                <td>
+                  {Math.round(m.used_bytes / GIB)} / {Math.round(m.quota_bytes / GIB)} GiB{' '}
+                  {editingQuota === m.id ? (
+                    <>
+                      <input type="number" min="1" step="1" value={quotaDraft} onChange={(e) => setQuotaDraft(e.target.value)} style={{ width: '6em' }} />{' '}
+                      <button className="primary" onClick={() => saveQuota(m.id)}>保存</button>{' '}
+                      <button onClick={() => setEditingQuota(null)}>キャンセル</button>
+                    </>
+                  ) : (
+                    <button onClick={() => { setEditingQuota(m.id); setQuotaDraft(String(Math.round(m.quota_bytes / GIB))); }}>容量変更</button>
+                  )}
+                </td>
                 <td><button onClick={() => void openMembers(m)}>メンバー</button></td>
               </tr>
             ))}

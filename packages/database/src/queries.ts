@@ -74,10 +74,10 @@ export type Queries = {
     limit?: number,
     beforeCreatedAt?: string
   ) => Promise<TenantRow[]>;
-  updateTenantStatus: (
+  updateTenant: (
     db: D1Database,
     tenantId: string,
-    status: 'active' | 'suspended' | 'deleted'
+    updates: { name?: string; status?: 'active' | 'suspended' | 'deleted' }
   ) => Promise<void>;
 
   // users.tenant_id は platform_admin では NULL。tenantId で絞り込める。
@@ -130,10 +130,10 @@ export type Queries = {
     limit?: number,
     beforeCreatedAt?: string
   ) => Promise<MailboxRow[]>;
-  updateMailboxStatus: (
+  updateMailbox: (
     db: D1Database,
     mailboxId: string,
-    status: 'active' | 'disabled'
+    updates: { status?: 'active' | 'disabled'; quota_bytes?: number }
   ) => Promise<void>;
 };
 
@@ -667,16 +667,25 @@ export const queries: Queries = {
     return res.results;
   },
 
-  async updateTenantStatus(
+  async updateTenant(
     db: D1Database,
     tenantId: string,
-    status: 'active' | 'suspended' | 'deleted'
+    updates: { name?: string; status?: 'active' | 'suspended' | 'deleted' }
   ): Promise<void> {
-    const now = new Date().toISOString();
-    await db
-      .prepare('UPDATE tenants SET status = ?, updated_at = ? WHERE id = ?')
-      .bind(status, now, tenantId)
-      .run();
+    const sets: string[] = [];
+    const params: string[] = [];
+    if (updates.name !== undefined) {
+      sets.push('name = ?');
+      params.push(updates.name);
+    }
+    if (updates.status !== undefined) {
+      sets.push('status = ?');
+      params.push(updates.status);
+    }
+    sets.push('updated_at = ?');
+    params.push(new Date().toISOString());
+    params.push(tenantId);
+    await db.prepare(`UPDATE tenants SET ${sets.join(', ')} WHERE id = ?`).bind(...params).run();
   },
 
   // Admin: User list
@@ -880,15 +889,24 @@ export const queries: Queries = {
     return res.results;
   },
 
-  async updateMailboxStatus(
+  async updateMailbox(
     db: D1Database,
     mailboxId: string,
-    status: 'active' | 'disabled'
+    updates: { status?: 'active' | 'disabled'; quota_bytes?: number }
   ): Promise<void> {
-    const now = new Date().toISOString();
-    await db
-      .prepare('UPDATE mailboxes SET status = ?, updated_at = ? WHERE id = ?')
-      .bind(status, now, mailboxId)
-      .run();
+    const sets: string[] = [];
+    const params: (string | number)[] = [];
+    if (updates.status !== undefined) {
+      sets.push('status = ?');
+      params.push(updates.status);
+    }
+    if (updates.quota_bytes !== undefined) {
+      sets.push('quota_bytes = ?');
+      params.push(updates.quota_bytes);
+    }
+    sets.push('updated_at = ?');
+    params.push(new Date().toISOString());
+    params.push(mailboxId);
+    await db.prepare(`UPDATE mailboxes SET ${sets.join(', ')} WHERE id = ?`).bind(...params).run();
   },
 };

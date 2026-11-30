@@ -110,14 +110,14 @@ and the `mivra_session` cookie, so a login on either Worker authenticates reques
 The admin Worker (`apps/admin`) is a JSON API for platform operations. All routes
 require an authenticated `platform_admin` session:
 
-- Tenants: `GET/POST /tenants`, `PATCH /tenants/:id`
+- Tenants: `GET/POST /tenants`, `PATCH /tenants/:id` (`name`, `status`)
 - Users: `GET/POST /users`, `PATCH/DELETE /users/:id` (filter with `?tenantId=`;
   `tenant_id` is required on create unless the role is `platform_admin`;
   `PATCH` accepts `status`, `role`, `tenant_id` and `name`)
 - Domains: `GET/POST /domains?tenantId=`, `PATCH /domains/:id` (`POST` generates a
   `verification_token` when omitted; `PATCH` accepts `status`, `verification_token`,
   `dkim_verified`, `dmarc_verified`)
-- Mailboxes: `GET/POST /mailboxes?tenantId=`, `PATCH /mailboxes/:id`,
+- Mailboxes: `GET/POST /mailboxes?tenantId=`, `PATCH /mailboxes/:id` (`status`, `quota_bytes`),
   `GET/POST /mailboxes/:id/members`, `DELETE /mailboxes/:id/members/:userId`
   (`POST /mailboxes` requires `tenant_id` + `address` and the address domain must
   be registered to that tenant; `quota_bytes` defaults to 10 GiB)
