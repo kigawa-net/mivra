@@ -24,10 +24,12 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   me: () => request<User>('/me'),
   mailboxes: (signal?: AbortSignal) => request<Mailbox[]>('/mailboxes', { signal }),
-  messages: (id: string, folder: string, before?: string, signal?: AbortSignal) => {
+  messages: (id: string, folder: string, before?: string, signal?: AbortSignal, q?: string) => {
     const params = new URLSearchParams({ folder, limit: '50' });
     // The current API's `before` parameter expects the last row's timestamp.
     if (before) params.set('before', before);
+    // A non-empty q searches every folder by subject.
+    if (q) params.set('q', q);
     return request<Page<Mail>>(`/mailboxes/${encodeURIComponent(id)}/messages?${params}`, { signal });
   },
   details: (id: string, signal?: AbortSignal) => request<MessageDetails>(`/messages/${encodeURIComponent(id)}`, { signal }),
