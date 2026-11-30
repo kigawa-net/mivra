@@ -743,7 +743,8 @@ export const queries: Queries = {
   ): Promise<MessageRow | null> {
     return await db
       .prepare(
-        'SELECT * FROM messages WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL'
+        // messages has no deleted_at column (only mailbox_messages does).
+        'SELECT * FROM messages WHERE id = ? AND tenant_id = ?'
       )
       .bind(messageId, tenantId)
       .first<MessageRow>();
