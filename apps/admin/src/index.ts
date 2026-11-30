@@ -4,7 +4,11 @@ import {
 } from '@mivra/auth';
 import { decodeCursor, encodeCursor, jsonResponse } from '@mivra/api';
 import { queries } from '@mivra/database';
+import { generateUuidV7 } from '@mivra/domain';
 import type { DomainRow, MailboxRow, TenantRow, UserRow } from '@mivra/database';
+
+/** Default mailbox quota, matching the schema default (10 GiB). */
+const DEFAULT_MAILBOX_QUOTA_BYTES = 10 * 1024 * 1024 * 1024;
 
 export interface Env {
   DB: D1Database;
@@ -105,6 +109,22 @@ function validObject(body: unknown): body is Record<string, unknown> {
   return typeof body === 'object' && body !== null && !Array.isArray(body);
 }
 
+/**
+ * Minimal mailbox address check for the admin API. The domain must still match one of
+ * the tenant's registered domains (checked separately), so this only rejects obvious junk.
+ */
+function parseMailboxAddress(address: string): { localPart: string; domain: string } | null {
+  if (/\s/.test(address)) return null;
+  const at = address.lastIndexOf('@');
+  if (at <= 0 || at === address.length - 1) return null;
+  const localPart = address.slice(0, at);
+  const domain = address.slice(at + 1).toLowerCase();
+  if (localPart.length > 64 || domain.length > 255) return null;
+  if (!/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+$/.test(localPart)) return null;
+  if (!/^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$/.test(domain)) return null;
+  return { localPart, domain };
+}
+
 function log(event: string, fields: Record<string, unknown> = {}) {
   console.log(JSON.stringify({ event, ...fields }));
 }
@@ -148,7 +168,6 @@ export default {
       if (request.method === 'POST' && pathname === '/tenants') {
         const body: unknown = await request.json();
         if (!validObject(body) || typeof body.name !== 'string' || !body.name.trim()) return jsonResponse({ error: 'name is required' }, 400);
-        const { generateUuidV7 } = await import('@mivra/domain');
         const now = new Date().toISOString();
         const tenant: TenantRow = { id: generateUuidV7(), name: body.name.trim(), status: 'active', created_at: now, updated_at: now };
         await queries.insertTenant(env.DB, tenant);
@@ -236,6 +255,76 @@ export default {
         const results = await queries.listMailboxes(env.DB, tenantId, limit, beforeCreatedAt);
         return jsonResponse(page(results, limit));
       }
+      if (request.method === 'POST' && pathname === '/mailboxes') {
+        const body: unknown = await request.json();
+        if (!validObject(body) || typeof body.tenant_id !== 'string' || typeof body.address !== 'string' || !body.address.trim()) {
+          return jsonResponse({ error: 'tenant_id and address are required' }, 400);
+        }
+        const address = body.address.trim();
+        const parsed = parseMailboxAddress(address);
+        if (!parsed) return jsonResponse({ error: 'Invalid address' }, 400);
+
+        const tenant = await queries.findTenantById(env.DB, body.tenant_id);
+        if (!tenant) return jsonResponse({ error: 'Unknown tenant_id' }, 400);
+
+        // The address must use a domain that is registered to the same tenant.
+        const domain = await queries.findDomainByName(env.DB, parsed.domain);
+        if (!domain || domain.tenant_id !== tenant.id) {
+          return jsonResponse({ error: 'The address domain is not registered to this tenant' }, 400);
+        }
+
+        const existing = await queries.findMailboxByAddress(env.DB, address);
+        if (existing) return jsonResponse({ error: 'Mailbox already exists' }, 409);
+
+        const quotaBytes = typeof body.quota_bytes === 'number' && Number.isFinite(body.quota_bytes) && body.quota_bytes > 0
+          ? Math.floor(body.quota_bytes)
+          : DEFAULT_MAILBOX_QUOTA_BYTES;
+        const now = new Date().toISOString();
+        const mailbox: MailboxRow = {
+          id: generateUuidV7(), tenant_id: tenant.id, domain_id: domain.id, address,
+          quota_bytes: quotaBytes, used_bytes: 0,
+          status: body.status === 'disabled' ? 'disabled' : 'active',
+          created_at: now, updated_at: now,
+        };
+        await queries.insertMailbox(env.DB, mailbox);
+        log('admin_mailbox_created', { id: mailbox.id, tenantId: tenant.id });
+        return jsonResponse({ success: true, data: { id: mailbox.id } }, 201);
+      }
+
+      const mailboxMemberMatch = pathname.match(/^\/mailboxes\/([^/]+)\/members$/);
+      if (mailboxMemberMatch) {
+        const mailboxId = mailboxMemberMatch[1];
+        const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+        if (!mailbox) return jsonResponse({ error: 'Mailbox not found' }, 404);
+
+        if (request.method === 'GET') {
+          return jsonResponse({ items: await queries.listMailboxMembers(env.DB, mailboxId) });
+        }
+        if (request.method === 'POST') {
+          const body: unknown = await request.json();
+          if (!validObject(body) || typeof body.user_id !== 'string' || !['owner', 'member', 'viewer'].includes(String(body.role))) {
+            return jsonResponse({ error: 'user_id and role (owner|member|viewer) are required' }, 400);
+          }
+          const user = await queries.findUserById(env.DB, body.user_id);
+          if (!user) return jsonResponse({ error: 'Unknown user_id' }, 400);
+          const existing = await queries.findMailboxMember(env.DB, mailboxId, user.id);
+          if (existing) return jsonResponse({ error: 'User is already a member' }, 409);
+          const member = { id: generateUuidV7(), mailbox_id: mailboxId, user_id: user.id, role: body.role as 'owner' | 'member' | 'viewer', created_at: new Date().toISOString() };
+          await queries.insertMailboxMember(env.DB, member);
+          log('admin_mailbox_member_added', { mailboxId, userId: user.id, role: member.role });
+          return jsonResponse({ success: true, data: { id: member.id } }, 201);
+        }
+        return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, POST' } });
+      }
+
+      const mailboxMemberDeleteMatch = pathname.match(/^\/mailboxes\/([^/]+)\/members\/([^/]+)$/);
+      if (request.method === 'DELETE' && mailboxMemberDeleteMatch) {
+        const [, mailboxId, userId] = mailboxMemberDeleteMatch;
+        await queries.deleteMailboxMember(env.DB, mailboxId, userId);
+        log('admin_mailbox_member_removed', { mailboxId, userId });
+        return jsonResponse({ success: true, data: { mailboxId, userId } });
+      }
+
       const mailboxMatch = pathname.match(/^\/mailboxes\/([^/]+)$/);
       if (request.method === 'PATCH' && mailboxMatch) {
         const body: unknown = await request.json();
