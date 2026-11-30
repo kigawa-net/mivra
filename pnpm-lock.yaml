@@ -186,6 +186,16 @@ importers:
 
   packages/ui: {}
 
+  tools/cutover:
+    dependencies:
+      '@mivra/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+    devDependencies:
+      tsx:
+        specifier: ^4.19.0
+        version: 4.23.15
+
   tools/imap-import:
     dependencies:
       imapflow:
