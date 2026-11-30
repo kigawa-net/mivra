@@ -24,6 +24,15 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const { data, loading, error } = useResource(load);
   const items = [...(data?.items ?? []), ...older];
   const canSend = user.role === 'platform_admin' || mailbox.member_role === 'owner' || mailbox.member_role === 'member';
+  async function purge(mail: Mail) {
+    if (!window.confirm('このメールを完全に削除しますか？元に戻せません。')) return;
+    try {
+      await api.deleteMessage(mailbox.id, mail.id);
+      setOlder([]);
+      setHasMore(null);
+      setRevision(value => value + 1);
+    } catch (err) { setPagingError(err instanceof Error ? err.message : '削除に失敗しました。'); }
+  }
   async function act(mail: Mail, patch: { is_read?: number; is_starred?: number; folder?: string }) {
     try {
       await api.updateMessage(mailbox.id, mail.id, patch);
@@ -70,7 +79,9 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
             <div className="message-actions">
               <button title={mail.is_starred ? 'スターを外す' : 'スターを付ける'} onClick={() => void act(mail, { is_starred: mail.is_starred ? 0 : 1 })}>{mail.is_starred ? '★' : '☆'}</button>
               <button title={mail.is_read ? '未読にする' : '既読にする'} onClick={() => void act(mail, { is_read: mail.is_read ? 0 : 1 })}>{mail.is_read ? '未読' : '既読'}</button>
-              <button title="ゴミ箱へ移動" disabled={folder === 'trash'} onClick={() => void act(mail, { folder: 'trash' })}>ゴミ箱</button>
+              {folder === 'trash'
+                ? <button title="完全に削除" onClick={() => void purge(mail)}>完全に削除</button>
+                : <button title="ゴミ箱へ移動" onClick={() => void act(mail, { folder: 'trash' })}>ゴミ箱</button>}
             </div>
           </div>)}
           {data && (hasMore ?? data.hasMore) && <button className="load-more" disabled={paging} onClick={() => void more()}>{paging ? '読み込み中…' : '以前のメールを読み込む'}</button>}
