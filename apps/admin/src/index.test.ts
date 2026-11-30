@@ -312,6 +312,74 @@ describe('mivra-admin Worker', () => {
     });
   });
 
+
+  describe('aliases', () => {
+    const tenant = { id: 'tenant-1', name: 'Example', status: 'active', created_at: stamp, updated_at: stamp };
+    const domain = {
+      id: 'domain-1', tenant_id: 'tenant-1', domain: 'example.com', status: 'verified',
+      verification_token: null, dkim_verified: 1, dmarc_verified: 1, created_at: stamp, updated_at: stamp,
+    };
+    const mailbox = {
+      id: 'mailbox-1', tenant_id: 'tenant-1', domain_id: 'domain-1', address: 'box@example.com',
+      quota_bytes: 1, used_bytes: 0, status: 'active', created_at: stamp, updated_at: stamp,
+    };
+
+    function mockAliasProvisioning(overrides: { tenant?: unknown; domain?: unknown; mailbox?: unknown; clash?: unknown } = {}) {
+      vi.spyOn(queries, 'findTenantById').mockResolvedValue((overrides.tenant === undefined ? tenant : overrides.tenant) as never);
+      vi.spyOn(queries, 'findDomainByName').mockResolvedValue((overrides.domain === undefined ? domain : overrides.domain) as never);
+      vi.spyOn(queries, 'findMailboxById').mockResolvedValue((overrides.mailbox === undefined ? mailbox : overrides.mailbox) as never);
+      vi.spyOn(queries, 'findMailboxByAddress').mockResolvedValue((overrides.clash ?? null) as never);
+      return vi.spyOn(queries, 'insertAlias').mockResolvedValue(undefined);
+    }
+
+    it('creates an alias to a mailbox in the same tenant', async () => {
+      const { env } = setup();
+      const insert = mockAliasProvisioning();
+      const response = await request('/aliases', env, { method: 'POST', body: { tenant_id: 'tenant-1', source_address: 'info@example.com', mailbox_id: 'mailbox-1' } });
+      expect(response.status).toBe(201);
+      expect(insert.mock.calls[0][1]).toMatchObject({
+        tenant_id: 'tenant-1', source_address: 'info@example.com', mailbox_id: 'mailbox-1',
+      });
+    });
+
+    it('rejects invalid input, foreign domain, foreign mailbox and an address clash', async () => {
+      const { env } = setup();
+      mockAliasProvisioning();
+      const post = (body: unknown) => request('/aliases', env, { method: 'POST', body });
+
+      expect((await post({ tenant_id: 'tenant-1', source_address: 'nope', mailbox_id: 'mailbox-1' })).status).toBe(400);
+      expect((await post({ tenant_id: 'tenant-1', source_address: 'info@example.com' })).status).toBe(400);
+
+      mockAliasProvisioning({ tenant: null });
+      expect((await post({ tenant_id: 'x', source_address: 'info@example.com', mailbox_id: 'mailbox-1' })).status).toBe(400);
+
+      mockAliasProvisioning({ domain: { ...domain, tenant_id: 'tenant-2' } });
+      expect((await post({ tenant_id: 'tenant-1', source_address: 'info@example.com', mailbox_id: 'mailbox-1' })).status).toBe(400);
+
+      mockAliasProvisioning({ mailbox: { ...mailbox, tenant_id: 'tenant-2' } });
+      expect((await post({ tenant_id: 'tenant-1', source_address: 'info@example.com', mailbox_id: 'mailbox-1' })).status).toBe(400);
+
+      mockAliasProvisioning({ clash: mailbox });
+      expect((await post({ tenant_id: 'tenant-1', source_address: 'info@example.com', mailbox_id: 'mailbox-1' })).status).toBe(409);
+    });
+
+    it('lists aliases for a tenant and deletes one', async () => {
+      const { env } = setup();
+      vi.spyOn(queries, 'listAliases').mockResolvedValue([
+        { id: 'alias-1', tenant_id: 'tenant-1', source_address: 'info@example.com', mailbox_id: 'mailbox-1', created_at: stamp, mailbox_address: 'box@example.com' },
+      ]);
+      const remove = vi.spyOn(queries, 'deleteAlias').mockResolvedValue(undefined);
+
+      const listed = await request('/aliases?tenantId=tenant-1', env);
+      expect(listed.status).toBe(200);
+      expect(((await listed.json()) as { items: unknown[] }).items).toHaveLength(1);
+
+      const removed = await request('/aliases/alias-1', env, { method: 'DELETE' });
+      expect(removed.status).toBe(200);
+      expect(remove).toHaveBeenCalledWith(expect.anything(), 'alias-1');
+    });
+  });
+
   it('returns 404 for unknown routes', async () => {
     const { env } = setup();
     expect((await request('/missing', env)).status).toBe(404);

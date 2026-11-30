@@ -118,6 +118,10 @@ require an authenticated `platform_admin` session:
   `GET/POST /mailboxes/:id/members`, `DELETE /mailboxes/:id/members/:userId`
   (`POST /mailboxes` requires `tenant_id` + `address` and the address domain must
   be registered to that tenant; `quota_bytes` defaults to 10 GiB)
+- Aliases: `GET/POST /aliases?tenantId=`, `DELETE /aliases/:id`
+  (`POST /aliases` requires `tenant_id`, `source_address` and `mailbox_id`; the
+  source domain must be registered to the tenant and the address must not already
+  be a mailbox)
 
 List endpoints use cursor pagination (`?limit=&before_cursor=`) and return
 `{ items, nextCursor, hasMore }`. `GET /health` is unauthenticated.

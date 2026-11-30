@@ -50,7 +50,7 @@ function wantsHtml(request: Request): boolean {
   return request.method === 'GET' && (request.headers.get('Accept') ?? '').includes('text/html');
 }
 
-const API_PATH = /^\/(tenants|users|domains|mailboxes)(\/|$)/;
+const API_PATH = /^\/(tenants|users|domains|mailboxes|aliases)(\/|$)/;
 
 /** Serve the built admin UI. The SPA shell is returned for client-side routes; other files pass through. */
 async function serveUi(request: Request, assets: Fetcher, shell: boolean): Promise<Response> {
@@ -323,6 +323,51 @@ export default {
         await queries.deleteMailboxMember(env.DB, mailboxId, userId);
         log('admin_mailbox_member_removed', { mailboxId, userId });
         return jsonResponse({ success: true, data: { mailboxId, userId } });
+      }
+
+      if (request.method === 'GET' && pathname === '/aliases') {
+        const tenantId = url.searchParams.get('tenantId');
+        if (!tenantId) return jsonResponse({ error: 'tenantId is required' }, 400);
+        const { limit, beforeCreatedAt } = getPagination(url);
+        const results = await queries.listAliases(env.DB, tenantId, limit, beforeCreatedAt);
+        return jsonResponse(page(results, limit));
+      }
+      if (request.method === 'POST' && pathname === '/aliases') {
+        const body: unknown = await request.json();
+        if (!validObject(body) || typeof body.tenant_id !== 'string' || typeof body.source_address !== 'string' || typeof body.mailbox_id !== 'string') {
+          return jsonResponse({ error: 'tenant_id, source_address and mailbox_id are required' }, 400);
+        }
+        const sourceAddress = body.source_address.trim();
+        const parsed = parseMailboxAddress(sourceAddress);
+        if (!parsed) return jsonResponse({ error: 'Invalid source_address' }, 400);
+
+        const tenant = await queries.findTenantById(env.DB, body.tenant_id);
+        if (!tenant) return jsonResponse({ error: 'Unknown tenant_id' }, 400);
+
+        const domain = await queries.findDomainByName(env.DB, parsed.domain);
+        if (!domain || domain.tenant_id !== tenant.id) {
+          return jsonResponse({ error: 'The source domain is not registered to this tenant' }, 400);
+        }
+
+        const mailbox = await queries.findMailboxById(env.DB, body.mailbox_id);
+        if (!mailbox || mailbox.tenant_id !== tenant.id) {
+          return jsonResponse({ error: 'Unknown mailbox_id' }, 400);
+        }
+
+        // One address cannot be both a mailbox and an alias.
+        const clash = await queries.findMailboxByAddress(env.DB, sourceAddress);
+        if (clash) return jsonResponse({ error: 'Address is already in use' }, 409);
+
+        const alias = { id: generateUuidV7(), tenant_id: tenant.id, source_address: sourceAddress, mailbox_id: mailbox.id, created_at: new Date().toISOString() };
+        await queries.insertAlias(env.DB, alias);
+        log('admin_alias_created', { id: alias.id, tenantId: tenant.id, mailboxId: mailbox.id });
+        return jsonResponse({ success: true, data: { id: alias.id } }, 201);
+      }
+      const aliasMatch = pathname.match(/^\/aliases\/([^/]+)$/);
+      if (request.method === 'DELETE' && aliasMatch) {
+        await queries.deleteAlias(env.DB, aliasMatch[1]);
+        log('admin_alias_deleted', { id: aliasMatch[1] });
+        return jsonResponse({ success: true, data: { id: aliasMatch[1] } });
       }
 
       const mailboxMatch = pathname.match(/^\/mailboxes\/([^/]+)$/);
