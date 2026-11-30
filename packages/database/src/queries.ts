@@ -83,6 +83,7 @@ export type Queries = {
   insertDeliveryEvent: (db: D1Database, event: DeliveryEventRow) => Promise<void>;
   countMailboxMessages: (db: D1Database, mailboxId: string, folder: string) => Promise<number>;
   updateMailboxMessage: (db: D1Database, mailboxMessageId: string, updates: { is_read?: boolean; is_starred?: boolean; folder?: string; deleted_at?: string | null }) => Promise<void>;
+  findMailboxMessage: (db: D1Database, mailboxId: string, id: string) => Promise<MailboxMessageRow | null>;
   findMessageById: (db: D1Database, messageId: string, tenantId: string) => Promise<MessageRow | null>;
   findMessageAddresses: (db: D1Database, messageId: string) => Promise<MessageAddressRow[]>;
   findMessageAttachments: (db: D1Database, messageId: string) => Promise<AttachmentRow[]>;
@@ -651,6 +652,13 @@ export const queries: Queries = {
       .bind(mailboxId, folder)
       .first<{ count: number }>();
     return res?.count ?? 0;
+  },
+
+  async findMailboxMessage(db: D1Database, mailboxId: string, id: string): Promise<MailboxMessageRow | null> {
+    return await db
+      .prepare('SELECT * FROM mailbox_messages WHERE id = ? AND mailbox_id = ?')
+      .bind(id, mailboxId)
+      .first<MailboxMessageRow>();
   },
 
   async updateMailboxMessage(

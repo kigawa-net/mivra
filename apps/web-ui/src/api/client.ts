@@ -1,6 +1,6 @@
 export interface User { id: string; email: string; name: string | null; role: string }
 export interface Mailbox { id: string; address: string; member_role: 'owner' | 'member' | 'viewer' | null; used_bytes: number; quota_bytes: number }
-export interface Mail { id: string; message_id: string; subject: string | null; is_read: number; created_at: string }
+export interface Mail { id: string; message_id: string; subject: string | null; is_read: number; is_starred: number; created_at: string }
 export interface Page<T> { items: T[]; hasMore: boolean; nextCursor: string | null }
 export interface MessageDetails {
   message: { id: string; subject: string | null; created_at: string };
@@ -32,6 +32,10 @@ export const api = {
   },
   details: (id: string, signal?: AbortSignal) => request<MessageDetails>(`/messages/${encodeURIComponent(id)}`, { signal }),
   body: (id: string, signal?: AbortSignal) => request<{ content: string }>(`/messages/${encodeURIComponent(id)}/body?format=text`, { signal }),
+  updateMessage: (mailboxId: string, id: string, patch: { is_read?: number; is_starred?: number; folder?: string }) =>
+    request<{ id: string }>(`/mailboxes/${encodeURIComponent(mailboxId)}/messages/${encodeURIComponent(id)}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
+    }),
   send: (mail: SendMail) => request<{ sendJobId: string; status: string }>('/messages/send', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mail),
   }),

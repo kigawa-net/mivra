@@ -71,6 +71,10 @@ endpoints and sends the session cookie with every request. Unauthenticated
 requests (API 401) redirect the browser to the Keycloak login page; see the
 Authentication section below.
 
+Message actions in the list (mark read/unread, star, move to trash) call
+`PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` with `is_read`,
+`is_starred` or `folder`.
+
 ```bash
 # Generate apps/web/public/index.html and hashed assets
 pnpm -F web-ui build
