@@ -208,10 +208,42 @@ export default {
       const userMatch = pathname.match(/^\/users\/([^/]+)$/);
       if (request.method === 'PATCH' && userMatch) {
         const body: unknown = await request.json();
-        if (!validObject(body) || !['active', 'suspended', 'deleted'].includes(String(body.status))) return jsonResponse({ error: 'Invalid status' }, 400);
-        await queries.updateUserStatus(env.DB, userMatch[1], body.status as UserRow['status']);
-        log('admin_user_status_updated', { id: userMatch[1], status: body.status });
-        return jsonResponse({ success: true, data: { id: userMatch[1] } });
+        if (!validObject(body)) return jsonResponse({ error: 'Invalid body' }, 400);
+
+        const user = await queries.findUserById(env.DB, userMatch[1]);
+        if (!user) return jsonResponse({ error: 'User not found' }, 404);
+
+        const updates: { name?: string | null; role?: UserRow['role']; tenant_id?: string | null; status?: UserRow['status'] } = {};
+        if (body.status !== undefined) {
+          if (!['active', 'suspended', 'deleted'].includes(String(body.status))) return jsonResponse({ error: 'Invalid status' }, 400);
+          updates.status = body.status as UserRow['status'];
+        }
+        if (body.role !== undefined) {
+          if (!['platform_admin', 'tenant_admin', 'mailbox_owner', 'mailbox_member', 'viewer'].includes(String(body.role))) return jsonResponse({ error: 'Invalid role' }, 400);
+          updates.role = body.role as UserRow['role'];
+        }
+        if (body.name !== undefined) {
+          if (body.name !== null && typeof body.name !== 'string') return jsonResponse({ error: 'Invalid name' }, 400);
+          updates.name = typeof body.name === 'string' ? body.name : null;
+        }
+        if (body.tenant_id !== undefined) {
+          if (body.tenant_id !== null && typeof body.tenant_id !== 'string') return jsonResponse({ error: 'Invalid tenant_id' }, 400);
+          const tenantId = typeof body.tenant_id === 'string' && body.tenant_id ? body.tenant_id : null;
+          if (tenantId && !(await queries.findTenantById(env.DB, tenantId))) return jsonResponse({ error: 'Unknown tenant_id' }, 400);
+          updates.tenant_id = tenantId;
+        }
+        if (Object.keys(updates).length === 0) return jsonResponse({ error: 'No updatable fields' }, 400);
+
+        // Keep the invariant used at creation time: only platform_admin may be tenant-less.
+        const effectiveRole = updates.role ?? user.role;
+        const effectiveTenant = updates.tenant_id !== undefined ? updates.tenant_id : user.tenant_id;
+        if (effectiveRole !== 'platform_admin' && !effectiveTenant) {
+          return jsonResponse({ error: 'tenant_id is required unless role is platform_admin' }, 400);
+        }
+
+        await queries.updateUser(env.DB, user.id, updates);
+        log('admin_user_updated', { id: user.id, fields: Object.keys(updates) });
+        return jsonResponse({ success: true, data: { id: user.id } });
       }
       if (request.method === 'DELETE' && userMatch) {
         await queries.deleteUser(env.DB, userMatch[1]);

@@ -186,7 +186,61 @@ describe('mivra-admin Worker', () => {
 
   it('updates user status', async () => {
     const { env } = setup();
+    vi.spyOn(queries, 'findUserById').mockResolvedValue({ id: 'user-1', tenant_id: 'tenant-1', role: 'viewer' } as never);
+    const update = vi.spyOn(queries, 'updateUser').mockResolvedValue(undefined);
     expect((await request('/users/user-1', env, { method: 'PATCH', body: { status: 'suspended' } })).status).toBe(200);
+    expect(update).toHaveBeenCalledWith(expect.anything(), 'user-1', { status: 'suspended' });
+  });
+
+  describe('user editing', () => {
+    const user = {
+      id: 'user-1', tenant_id: 'tenant-1', oidc_issuer: 'i', oidc_subject: 's',
+      email: 'u@example.com', name: 'U', role: 'viewer', status: 'active', created_at: stamp, updated_at: stamp,
+    };
+    const tenant = { id: 'tenant-1', name: 'T', status: 'active', created_at: stamp, updated_at: stamp };
+
+    function mockUser(overrides: Record<string, unknown> = {}) {
+      vi.spyOn(queries, 'findUserById').mockResolvedValue({ ...user, ...overrides } as never);
+      vi.spyOn(queries, 'findTenantById').mockResolvedValue(tenant as never);
+      return vi.spyOn(queries, 'updateUser').mockResolvedValue(undefined);
+    }
+    const patch = (env: Env, body: unknown) => request('/users/user-1', env, { method: 'PATCH', body });
+
+    it('updates role and tenant and clears the name', async () => {
+      const { env } = setup();
+      const update = mockUser();
+      const response = await patch(env, { role: 'tenant_admin', tenant_id: 'tenant-1', name: null });
+      expect(response.status).toBe(200);
+      expect(update).toHaveBeenCalledWith(expect.anything(), 'user-1', { role: 'tenant_admin', tenant_id: 'tenant-1', name: null });
+    });
+
+    it('allows a platform_admin without a tenant', async () => {
+      const { env } = setup();
+      const update = mockUser();
+      expect((await patch(env, { role: 'platform_admin', tenant_id: null })).status).toBe(200);
+      expect(update).toHaveBeenCalledWith(expect.anything(), 'user-1', { role: 'platform_admin', tenant_id: null });
+    });
+
+    it('rejects removing the tenant from a non-platform_admin', async () => {
+      const { env } = setup();
+      mockUser();
+      expect((await patch(env, { tenant_id: null })).status).toBe(400);
+    });
+
+    it('rejects invalid fields and unknown tenants', async () => {
+      const { env } = setup();
+      mockUser();
+      expect((await patch(env, { role: 'root' })).status).toBe(400);
+      expect((await patch(env, {})).status).toBe(400);
+      vi.spyOn(queries, 'findTenantById').mockResolvedValue(null);
+      expect((await patch(env, { tenant_id: 'nope' })).status).toBe(400);
+    });
+
+    it('returns 404 for an unknown user', async () => {
+      const { env } = setup();
+      vi.spyOn(queries, 'findUserById').mockResolvedValue(null);
+      expect((await patch(env, { status: 'active' })).status).toBe(404);
+    });
   });
 
   it('soft deletes a user', async () => {

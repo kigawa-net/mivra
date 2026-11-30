@@ -91,10 +91,15 @@ export type Queries = {
     db: D1Database,
     user: Omit<UserRow, 'id' | 'created_at' | 'updated_at'>
   ) => Promise<string>;
-  updateUserStatus: (
+  updateUser: (
     db: D1Database,
     userId: string,
-    status: 'active' | 'suspended' | 'deleted'
+    updates: {
+      name?: string | null;
+      role?: UserRow['role'];
+      tenant_id?: string | null;
+      status?: UserRow['status'];
+    }
   ) => Promise<void>;
   deleteUser: (db: D1Database, userId: string) => Promise<void>;
 
@@ -724,16 +729,38 @@ export const queries: Queries = {
     return id;
   },
 
-  async updateUserStatus(
+  async updateUser(
     db: D1Database,
     userId: string,
-    status: 'active' | 'suspended' | 'deleted'
+    updates: {
+      name?: string | null;
+      role?: UserRow['role'];
+      tenant_id?: string | null;
+      status?: UserRow['status'];
+    }
   ): Promise<void> {
-    const now = new Date().toISOString();
-    await db
-      .prepare('UPDATE users SET status = ?, updated_at = ? WHERE id = ?')
-      .bind(status, now, userId)
-      .run();
+    const sets: string[] = [];
+    const params: (string | null)[] = [];
+    if (updates.name !== undefined) {
+      sets.push('name = ?');
+      params.push(updates.name);
+    }
+    if (updates.role !== undefined) {
+      sets.push('role = ?');
+      params.push(updates.role);
+    }
+    if (updates.tenant_id !== undefined) {
+      sets.push('tenant_id = ?');
+      params.push(updates.tenant_id);
+    }
+    if (updates.status !== undefined) {
+      sets.push('status = ?');
+      params.push(updates.status);
+    }
+    sets.push('updated_at = ?');
+    params.push(new Date().toISOString());
+    params.push(userId);
+    await db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).bind(...params).run();
   },
 
   async deleteUser(db: D1Database, userId: string): Promise<void> {
