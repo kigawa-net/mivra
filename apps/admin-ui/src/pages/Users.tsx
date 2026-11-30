@@ -1,15 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { api, ROLES, type Status, type User } from '../api';
-import { LoadMore, Notice, StatusSelect, TenantSelect } from '../components';
-import { errorText, usePagedList, useTenants } from '../hooks';
+import { LoadMore, Notice, StatusSelect } from '../components';
+import { errorText, usePagedList } from '../hooks';
 
 const STATUSES: readonly Status[] = ['active', 'suspended', 'deleted'];
 const blank = { oidc_issuer: '', oidc_subject: '', email: '', name: '', role: 'viewer' as string };
 
 export default function Users() {
-  const tenants = useTenants();
-  const [tenantId, setTenantId] = useState('');
-  const list = usePagedList<User>('/users', { tenantId: tenantId || undefined, limit: '50' });
+  // ユーザーはプラットフォーム共通で、テナントには紐づかない(users テーブルに tenant_id が無い)。
+  const list = usePagedList<User>('/users', { limit: '50' });
   const [form, setForm] = useState(blank);
   const [error, setError] = useState('');
 
@@ -28,7 +27,7 @@ export default function Users() {
   return (
     <section>
       <h2>ユーザー</h2>
-      <TenantSelect tenants={tenants.items} value={tenantId} onChange={setTenantId} />
+      <p className="muted">ユーザーは全テナント共通です（テナントには紐づきません）。</p>
       <form className="inline-form" onSubmit={create}>
         {field('oidc_issuer', 'OIDC Issuer')}{field('oidc_subject', 'OIDC Subject')}{field('email', 'メール')}{field('name', '名前', false)}
         <label>ロール

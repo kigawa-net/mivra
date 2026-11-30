@@ -1,7 +1,7 @@
 export interface Page<T> { items: T[]; nextCursor: string | null; hasMore: boolean }
 export type Status = 'active' | 'suspended' | 'deleted';
 export interface Tenant { id: string; name: string; status: Status; created_at: string }
-export interface User { id: string; tenant_id?: string | null; email: string; name: string | null; role: string; status: Status; created_at: string }
+export interface User { id: string; email: string; name: string | null; role: string; status: Status; created_at: string }
 export interface Domain { id: string; tenant_id: string; domain: string; status: 'pending' | 'verified' | 'failed' | 'disabled'; created_at: string }
 export interface Mailbox { id: string; tenant_id: string; address?: string; status: 'active' | 'disabled'; [key: string]: unknown }
 

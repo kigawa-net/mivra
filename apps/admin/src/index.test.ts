@@ -148,12 +148,14 @@ describe('mivra-admin Worker', () => {
     expect(await response.json()).toEqual({ success: true, data: { id: 'tenant-1' } });
   });
 
-  it('lists users with optional tenant filtering', async () => {
+  it('lists users without touching a non-existent tenant column', async () => {
     const { env, prepare } = setup();
+    // users テーブルに tenant_id は無い。以前は ?tenantId= で WHERE tenant_id = ? を組み立て、
+    // D1 が no such column で 500 になっていた。
     const response = await request('/users?tenantId=tenant-1', env);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ items: expect.any(Array), nextCursor: null, hasMore: false });
-    expect(prepare).toHaveBeenCalledWith(expect.stringContaining('WHERE tenant_id = ?'));
+    expect(prepare.mock.calls[0][0]).not.toContain('tenant_id');
   });
 
   it('creates a user', async () => {

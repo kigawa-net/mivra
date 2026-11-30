@@ -167,7 +167,7 @@ export default {
 
       if (request.method === 'GET' && pathname === '/users') {
         const { limit, beforeCreatedAt } = getPagination(url);
-        const results = await queries.listUsers(env.DB, url.searchParams.get('tenantId') ?? undefined, limit, beforeCreatedAt);
+        const results = await queries.listUsers(env.DB, limit, beforeCreatedAt);
         return jsonResponse(page(results, limit));
       }
       if (request.method === 'POST' && pathname === '/users') {
