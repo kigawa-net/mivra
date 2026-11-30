@@ -25,6 +25,8 @@ coverage/
 # Temporary files
 *.log
 .temp/
+# Accidental OIDC callback dumps (the filename contains the authorization code)
+callback*code=*
 
 # Vite SPA output
 apps/web/public/
