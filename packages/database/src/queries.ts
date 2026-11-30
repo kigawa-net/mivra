@@ -4,6 +4,7 @@ import type {
   DomainRow,
   MailboxRow,
   MailboxMemberRow,
+  AliasRow,
   MessageRow,
   MailboxMessageRow,
   MessageAddressRow,
@@ -41,6 +42,14 @@ export type Queries = {
   findMailboxMember: (db: D1Database, mailboxId: string, userId: string) => Promise<MailboxMemberRow | null>;
   insertMailboxMember: (db: D1Database, member: MailboxMemberRow) => Promise<void>;
   deleteMailboxMember: (db: D1Database, mailboxId: string, userId: string) => Promise<void>;
+  listAliases: (
+    db: D1Database,
+    tenantId: string,
+    limit?: number,
+    beforeCreatedAt?: string
+  ) => Promise<(AliasRow & { mailbox_address: string })[]>;
+  insertAlias: (db: D1Database, alias: AliasRow) => Promise<void>;
+  deleteAlias: (db: D1Database, id: string) => Promise<void>;
   listMailboxMessages: (db: D1Database, mailboxId: string, folder: string, limit?: number, beforeCreatedAt?: string) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status'] })[]>;
   getMessageDetails: (db: D1Database, messageId: string) => Promise<{ message: MessageRow; addresses: MessageAddressRow[]; attachments: AttachmentRow[] } | null>;
   insertMessage: (db: D1Database, message: MessageRow) => Promise<void>;
@@ -277,6 +286,42 @@ export const queries: Queries = {
       .prepare('DELETE FROM mailbox_members WHERE mailbox_id = ? AND user_id = ?')
       .bind(mailboxId, userId)
       .run();
+  },
+
+  // Alias queries
+  async listAliases(
+    db: D1Database,
+    tenantId: string,
+    limit = 50,
+    beforeCreatedAt?: string
+  ): Promise<(AliasRow & { mailbox_address: string })[]> {
+    let sql = `
+      SELECT a.*, m.address AS mailbox_address
+      FROM aliases a
+      INNER JOIN mailboxes m ON m.id = a.mailbox_id
+      WHERE a.tenant_id = ?
+    `;
+    const params: (string | number)[] = [tenantId];
+    if (beforeCreatedAt) {
+      sql += ' AND a.created_at < ?';
+      params.push(beforeCreatedAt);
+    }
+    sql += ' ORDER BY a.created_at DESC LIMIT ?';
+    params.push(limit + 1);
+
+    const res = await db.prepare(sql).bind(...params).all<AliasRow & { mailbox_address: string }>();
+    return res.results;
+  },
+
+  async insertAlias(db: D1Database, alias: AliasRow): Promise<void> {
+    await db
+      .prepare('INSERT INTO aliases (id, tenant_id, source_address, mailbox_id, created_at) VALUES (?, ?, ?, ?, ?)')
+      .bind(alias.id, alias.tenant_id, alias.source_address, alias.mailbox_id, alias.created_at)
+      .run();
+  },
+
+  async deleteAlias(db: D1Database, id: string): Promise<void> {
+    await db.prepare('DELETE FROM aliases WHERE id = ?').bind(id).run();
   },
 
   // Message & MailboxMessage queries
