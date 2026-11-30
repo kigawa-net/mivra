@@ -40,6 +40,11 @@ export type Queries = {
   findMailboxByAddress: (db: D1Database, address: string) => Promise<MailboxRow | null>;
   findMailboxById: (db: D1Database, id: string) => Promise<MailboxRow | null>;
   getMailboxesForUser: (db: D1Database, userId: string) => Promise<(MailboxRow & { member_role: MailboxMemberRow['role'] })[]>;
+  getMailboxesForTenantUser: (
+    db: D1Database,
+    tenantId: string,
+    userId: string
+  ) => Promise<(MailboxRow & { member_role: MailboxMemberRow['role'] | null })[]>;
   verifyUserMailboxAccess: (db: D1Database, userId: string, mailboxId: string) => Promise<MailboxMemberRow['role'] | null>;
   insertMailbox: (db: D1Database, mailbox: MailboxRow) => Promise<void>;
   deleteMailbox: (db: D1Database, id: string) => Promise<void>;
@@ -252,6 +257,26 @@ export const queries: Queries = {
       )
       .bind(userId)
       .all<MailboxRow & { member_role: MailboxMemberRow['role'] }>();
+
+    return res.results;
+  },
+
+  // Tenant admins manage every mailbox of their tenant, whether or not they are a member.
+  async getMailboxesForTenantUser(
+    db: D1Database,
+    tenantId: string,
+    userId: string
+  ): Promise<(MailboxRow & { member_role: MailboxMemberRow['role'] | null })[]> {
+    const res = await db
+      .prepare(
+        `SELECT m.*, mm.role as member_role
+         FROM mailboxes m
+         LEFT JOIN mailbox_members mm ON mm.mailbox_id = m.id AND mm.user_id = ?
+         WHERE m.tenant_id = ? AND m.status = 'active'
+         ORDER BY m.address ASC`
+      )
+      .bind(userId, tenantId)
+      .all<MailboxRow & { member_role: MailboxMemberRow['role'] | null }>();
 
     return res.results;
   },

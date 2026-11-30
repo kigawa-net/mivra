@@ -101,7 +101,8 @@ and the `mivra_session` cookie, so a login on either Worker authenticates reques
 - The session carries the user's `tenant_id` (NULL for `platform_admin`). Every
   non-platform role is confined to its tenant: messages, mailboxes and sends from
   another tenant are rejected with 403, and a session without a tenant claim is
-  denied (re-login picks the claim up).
+  denied (re-login picks the claim up). A `tenant_admin` sees every mailbox of
+  their tenant in `GET /api/v1/mailboxes`; other roles see their memberships.
 - The admin Worker additionally requires the `platform_admin` realm role
   (`POST /users` is how users are created).
 

@@ -53,9 +53,13 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     }
 
     // 2. User accessible mailboxes: GET /api/v1/mailboxes
+    //    A tenant_admin sees every mailbox of their tenant (same-tenant access is already
+    //    allowed by canReadMailbox), everyone else sees only their memberships.
     if (path === '/api/v1/mailboxes' && method === 'GET') {
       const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
-      const mailboxes = await queries.getMailboxesForUser(env.DB, session.userId);
+      const mailboxes = session.role === 'tenant_admin' && session.tenantId
+        ? await queries.getMailboxesForTenantUser(env.DB, session.tenantId, session.userId)
+        : await queries.getMailboxesForUser(env.DB, session.userId);
       return successResponse(mailboxes);
     }
 

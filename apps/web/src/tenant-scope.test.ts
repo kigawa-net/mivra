@@ -77,3 +77,35 @@ describe('tenant boundary', () => {
     expect(verify).not.toHaveBeenCalled();
   });
 });
+
+describe('mailbox list scoping', () => {
+  it('returns every mailbox of the tenant to a tenant_admin', async () => {
+    const forTenant = vi.spyOn(queries, 'getMailboxesForTenantUser').mockResolvedValue([
+      { id: 'box-1', address: 'a@example.com', member_role: null },
+    ] as never);
+    const forUser = vi.spyOn(queries, 'getMailboxesForUser').mockResolvedValue([] as never);
+    session('tenant_admin', 'tenant-a');
+    const response = await get('/api/v1/mailboxes');
+    expect(response.status).toBe(200);
+    expect(forTenant).toHaveBeenCalledWith(expect.anything(), 'tenant-a', 'user-1');
+    expect(forUser).not.toHaveBeenCalled();
+  });
+
+  it('keeps the membership list for other roles', async () => {
+    const forTenant = vi.spyOn(queries, 'getMailboxesForTenantUser').mockResolvedValue([] as never);
+    const forUser = vi.spyOn(queries, 'getMailboxesForUser').mockResolvedValue([] as never);
+    session('mailbox_member', 'tenant-a');
+    expect((await get('/api/v1/mailboxes')).status).toBe(200);
+    expect(forUser).toHaveBeenCalledWith(expect.anything(), 'user-1');
+    expect(forTenant).not.toHaveBeenCalled();
+  });
+
+  it('falls back to memberships when a tenant_admin has no tenant claim', async () => {
+    const forTenant = vi.spyOn(queries, 'getMailboxesForTenantUser').mockResolvedValue([] as never);
+    const forUser = vi.spyOn(queries, 'getMailboxesForUser').mockResolvedValue([] as never);
+    session('tenant_admin');
+    expect((await get('/api/v1/mailboxes')).status).toBe(200);
+    expect(forUser).toHaveBeenCalled();
+    expect(forTenant).not.toHaveBeenCalled();
+  });
+});
