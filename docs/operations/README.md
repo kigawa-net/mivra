@@ -88,6 +88,8 @@ managed by this repository yet. Order of operations:
    ```
    The sending region is configured in `apps/sender/wrangler.toml`; the same region
    must be used for SES and SNS.
+   The sender posts raw MIME to the SES API v2 `outbound-emails` endpoint
+   (`/v2/email/outbound-emails`), so the IAM user needs only `ses:SendEmail`.
 4. **Subscribe the events Worker to the SNS topic** with the token in the URL:
    ```bash
    aws sns subscribe \
