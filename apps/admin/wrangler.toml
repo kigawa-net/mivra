@@ -15,6 +15,10 @@ not_found_handling = "none"
 [observability]
 enabled = true
 
+# Daily audit-log retention run (see scheduled() in src/index.ts).
+[triggers]
+crons = ["0 3 * * *"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "mivra-db"
@@ -34,11 +38,14 @@ name = "mivra-admin-staging"
 [[env.staging.routes]]
 pattern = "mivra-admin-staging.kigawa.net"
 custom_domain = true
+[env.staging.triggers]
+crons = ["0 3 * * *"]
 [env.staging.vars]
 ENVIRONMENT = "staging"
 KEYCLOAK_ISSUER_URL = "https://user.kigawa.net/realms/kigawa-net"
 KEYCLOAK_CLIENT_ID = "mivra-admin"
 COOKIE_NAME = "mivra_session_staging"
+AUDIT_RETENTION_DAYS = "180"
 # SESSION_SECRET is a Worker secret (wrangler secret put SESSION_SECRET --env staging).
 
 [[env.staging.d1_databases]]
@@ -53,11 +60,14 @@ name = "mivra-admin-production"
 [[env.production.routes]]
 pattern = "mivra-admin.kigawa.net"
 custom_domain = true
+[env.production.triggers]
+crons = ["0 3 * * *"]
 [env.production.vars]
 ENVIRONMENT = "production"
 KEYCLOAK_ISSUER_URL = "https://user.kigawa.net/realms/kigawa-net"
 KEYCLOAK_CLIENT_ID = "mivra-admin"
 COOKIE_NAME = "mivra_session"
+AUDIT_RETENTION_DAYS = "180"
 # SESSION_SECRET is a Worker secret (wrangler secret put SESSION_SECRET --env production),
 # shared with the web Worker. Never commit its value.
 
