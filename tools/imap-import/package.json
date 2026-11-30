@@ -1,0 +1,21 @@
+{
+  "name": "mivra-imap-import",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "imapflow": "^1.0.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0"
+  },
+  "scripts": {
+    "start": "tsx src/cli.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -b",
+    "test": "vitest run"
+  }
+}

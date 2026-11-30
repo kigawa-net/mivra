@@ -70,6 +70,12 @@ export default {
       created_at: now,
     });
 
+    // Keep quota accounting in sync with stored mail (the import endpoint does the same).
+    await env.DB
+      .prepare('UPDATE mailboxes SET used_bytes = used_bytes + ?, updated_at = ? WHERE id = ?')
+      .bind(message.rawSize, now, mailbox.id)
+      .run();
+
     // 3. Enqueue parsing task for non-blocking asynchronous MIME analysis
     const queuePayload: ReceiveQueueMessage = {
       messageId,
