@@ -1,35 +1,101 @@
-import { useState } from 'react';
-import { api, type Mailbox } from '../api';
+import { useState, type FormEvent } from 'react';
+import { api, type Mailbox, type MailboxMember, type User } from '../api';
 import { LoadMore, Notice, StatusSelect, TenantSelect } from '../components';
 import { errorText, usePagedList, useTenants } from '../hooks';
 
 const STATUSES = ['active', 'disabled'] as const;
+const MEMBER_ROLES = ['owner', 'member', 'viewer'] as const;
+const GIB = 1024 * 1024 * 1024;
 
 export default function Mailboxes() {
   const tenants = useTenants();
+  const users = usePagedList<User>('/users', { limit: '100' });
   const [tenantId, setTenantId] = useState('');
   const list = usePagedList<Mailbox>('/mailboxes', { tenantId, limit: '50' }, tenantId !== '');
+
+  const [address, setAddress] = useState('');
+  const [quotaGib, setQuotaGib] = useState('10');
+  const [selected, setSelected] = useState<Mailbox | null>(null);
+  const [members, setMembers] = useState<MailboxMember[]>([]);
+  const [memberUserId, setMemberUserId] = useState('');
+  const [memberRole, setMemberRole] = useState<(typeof MEMBER_ROLES)[number]>('member');
   const [error, setError] = useState('');
 
-  async function setStatus(id: string, status: Mailbox['status']) {
+  const run = async (action: () => Promise<unknown>) => {
     setError('');
-    try { await api('PATCH', `/mailboxes/${id}`, { status }); await list.reload(); } catch (err) { setError(errorText(err)); }
-  }
+    try { await action(); } catch (err) { setError(errorText(err)); }
+  };
+
+  const create = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      const gib = Number(quotaGib);
+      await api('POST', '/mailboxes', {
+        tenant_id: tenantId,
+        address,
+        quota_bytes: (Number.isFinite(gib) && gib > 0 ? gib : 10) * GIB,
+      });
+      setAddress('');
+      await list.reload();
+    });
+  };
+
+  const setStatus = async (id: string, status: Mailbox['status']) => {
+    await run(async () => { await api('PATCH', `/mailboxes/${id}`, { status }); await list.reload(); });
+  };
+
+  const openMembers = async (mailbox: Mailbox) => {
+    await run(async () => {
+      const result = await api<{ items: MailboxMember[] }>('GET', `/mailboxes/${mailbox.id}/members`);
+      setSelected(mailbox);
+      setMembers(result.items);
+    });
+  };
+
+  const reloadMembers = async () => {
+    if (!selected) return;
+    const result = await api<{ items: MailboxMember[] }>('GET', `/mailboxes/${selected.id}/members`);
+    setMembers(result.items);
+  };
+
+  const addMember = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      await api('POST', `/mailboxes/${selected?.id}/members`, { user_id: memberUserId, role: memberRole });
+      setMemberUserId('');
+      await reloadMembers();
+    });
+  };
+
+  const removeMember = (userId: string) => {
+    void run(async () => {
+      await api('DELETE', `/mailboxes/${selected?.id}/members/${userId}`);
+      await reloadMembers();
+    });
+  };
 
   return (
     <section>
       <h2>メールボックス</h2>
-      <TenantSelect tenants={tenants.items} value={tenantId} onChange={setTenantId} />
+      <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setSelected(null); }} />
+      {tenantId && (
+        <form className="inline-form" onSubmit={create}>
+          <label>アドレス<input value={address} onChange={(e) => setAddress(e.target.value)} required placeholder="user@example.com" /></label>
+          <label>容量 (GiB)<input type="number" min="1" step="1" value={quotaGib} onChange={(e) => setQuotaGib(e.target.value)} /></label>
+          <button className="primary" type="submit">作成</button>
+        </form>
+      )}
       <Notice error={error || list.error} />
       {tenantId ? (
         <table>
-          <thead><tr><th>ID</th><th>アドレス</th><th>状態</th></tr></thead>
+          <thead><tr><th>アドレス</th><th>状態</th><th>使用量</th><th /></tr></thead>
           <tbody>
             {list.items.map((m) => (
               <tr key={m.id}>
-                <td><code>{m.id}</code></td>
-                <td>{String(m.address ?? m.email ?? m.local_part ?? '')}</td>
+                <td>{m.address}</td>
                 <td><StatusSelect value={m.status} options={STATUSES} onChange={(s) => void setStatus(m.id, s)} /></td>
+                <td>{Math.round(m.used_bytes / GIB)} / {Math.round(m.quota_bytes / GIB)} GiB</td>
+                <td><button onClick={() => void openMembers(m)}>メンバー</button></td>
               </tr>
             ))}
           </tbody>
@@ -37,6 +103,38 @@ export default function Mailboxes() {
       ) : <p className="empty">テナントを選択してください。</p>}
       {tenantId && !list.loading && list.items.length === 0 && <p className="empty">メールボックスがありません。</p>}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
+
+      {selected && (
+        <section className="panel">
+          <h3>メンバー: {selected.address}</h3>
+          <form className="inline-form" onSubmit={addMember}>
+            <label>ユーザー
+              <select value={memberUserId} onChange={(e) => setMemberUserId(e.target.value)} required>
+                <option value="">選択してください</option>
+                {users.items.map((u) => <option key={u.id} value={u.id}>{u.email}</option>)}
+              </select>
+            </label>
+            <label>ロール
+              <select value={memberRole} onChange={(e) => setMemberRole(e.target.value as (typeof MEMBER_ROLES)[number])}>
+                {MEMBER_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+              </select>
+            </label>
+            <button className="primary" type="submit">追加</button>
+          </form>
+          <table>
+            <thead><tr><th>メール</th><th>名前</th><th>ロール</th><th /></tr></thead>
+            <tbody>
+              {members.map((m) => (
+                <tr key={m.id}>
+                  <td>{m.email}</td><td>{m.name ?? ''}</td><td>{m.role}</td>
+                  <td><button onClick={() => removeMember(m.user_id)}>解除</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {members.length === 0 && <p className="empty">メンバーがいません。</p>}
+        </section>
+      )}
     </section>
   );
 }

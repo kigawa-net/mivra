@@ -114,7 +114,10 @@ require an authenticated `platform_admin` session:
 - Users: `GET/POST /users`, `PATCH/DELETE /users/:id` (filter with `?tenantId=`;
   `tenant_id` is required on create unless the role is `platform_admin`)
 - Domains: `GET/POST /domains?tenantId=`, `PATCH /domains/:id`
-- Mailboxes: `GET /mailboxes?tenantId=`, `PATCH /mailboxes/:id`
+- Mailboxes: `GET/POST /mailboxes?tenantId=`, `PATCH /mailboxes/:id`,
+  `GET/POST /mailboxes/:id/members`, `DELETE /mailboxes/:id/members/:userId`
+  (`POST /mailboxes` requires `tenant_id` + `address` and the address domain must
+  be registered to that tenant; `quota_bytes` defaults to 10 GiB)
 
 List endpoints use cursor pagination (`?limit=&before_cursor=`) and return
 `{ items, nextCursor, hasMore }`. `GET /health` is unauthenticated.

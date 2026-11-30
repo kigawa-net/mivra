@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSessionToken } from '@mivra/auth';
+import { queries } from '@mivra/database';
 import worker, { type Env } from './index.js';
 
 const secret = 'admin-test-session-secret-key-1234567890';
@@ -216,6 +217,99 @@ describe('mivra-admin Worker', () => {
     const { env, prepare } = setup();
     expect((await request('/mailboxes?tenantId=tenant-1', env)).status).toBe(200);
     expect(prepare).toHaveBeenCalledWith(expect.stringContaining('WHERE tenant_id = ?'));
+  });
+
+
+  describe('mailbox provisioning', () => {
+    const tenant = { id: 'tenant-1', name: 'Example', status: 'active', created_at: stamp, updated_at: stamp };
+    const domain = {
+      id: 'domain-1', tenant_id: 'tenant-1', domain: 'example.com', status: 'verified',
+      verification_token: null, dkim_verified: 1, dmarc_verified: 1, created_at: stamp, updated_at: stamp,
+    };
+    const mailbox = {
+      id: 'mailbox-1', tenant_id: 'tenant-1', domain_id: 'domain-1', address: 'user@example.com',
+      quota_bytes: 10 * 1024 ** 3, used_bytes: 0, status: 'active', created_at: stamp, updated_at: stamp,
+    };
+
+    function mockProvisioning(overrides: { tenant?: unknown; domain?: unknown; existing?: unknown } = {}) {
+      vi.spyOn(queries, 'findTenantById').mockResolvedValue((overrides.tenant === undefined ? tenant : overrides.tenant) as never);
+      vi.spyOn(queries, 'findDomainByName').mockResolvedValue((overrides.domain === undefined ? domain : overrides.domain) as never);
+      vi.spyOn(queries, 'findMailboxByAddress').mockResolvedValue((overrides.existing ?? null) as never);
+      return vi.spyOn(queries, 'insertMailbox').mockResolvedValue(undefined);
+    }
+
+    it('creates a mailbox when the domain belongs to the tenant', async () => {
+      const { env } = setup();
+      const insert = mockProvisioning();
+      const response = await request('/mailboxes', env, { method: 'POST', body: { tenant_id: 'tenant-1', address: 'user@example.com' } });
+      expect(response.status).toBe(201);
+      expect(insert).toHaveBeenCalledOnce();
+      expect(insert.mock.calls[0][1]).toMatchObject({
+        tenant_id: 'tenant-1', domain_id: 'domain-1', address: 'user@example.com',
+        quota_bytes: 10 * 1024 ** 3, used_bytes: 0, status: 'active',
+      });
+    });
+
+    it('accepts a custom quota', async () => {
+      const { env } = setup();
+      const insert = mockProvisioning();
+      const response = await request('/mailboxes', env, { method: 'POST', body: { tenant_id: 'tenant-1', address: 'vip@example.com', quota_bytes: 1024 } });
+      expect(response.status).toBe(201);
+      expect(insert.mock.calls[0][1]).toMatchObject({ quota_bytes: 1024 });
+    });
+
+    it('rejects an invalid address, an unknown tenant, a foreign domain and a duplicate', async () => {
+      const { env } = setup();
+      mockProvisioning();
+      expect((await request('/mailboxes', env, { method: 'POST', body: { tenant_id: 'tenant-1', address: 'not-an-address' } })).status).toBe(400);
+      mockProvisioning({ tenant: null });
+      expect((await request('/mailboxes', env, { method: 'POST', body: { tenant_id: 'nope', address: 'user@example.com' } })).status).toBe(400);
+
+      mockProvisioning({ domain: { ...domain, tenant_id: 'tenant-2' } });
+      expect((await request('/mailboxes', env, { method: 'POST', body: { tenant_id: 'tenant-1', address: 'user@example.com' } })).status).toBe(400);
+
+      mockProvisioning({ existing: mailbox });
+      expect((await request('/mailboxes', env, { method: 'POST', body: { tenant_id: 'tenant-1', address: 'user@example.com' } })).status).toBe(409);
+    });
+
+    it('lists, adds and removes mailbox members', async () => {
+      const { env } = setup();
+      vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+      const list = vi.spyOn(queries, 'listMailboxMembers').mockResolvedValue([
+        { id: 'member-1', mailbox_id: 'mailbox-1', user_id: 'user-1', role: 'owner', created_at: stamp, email: 'u@example.com', name: null },
+      ]);
+      const insert = vi.spyOn(queries, 'insertMailboxMember').mockResolvedValue(undefined);
+      const remove = vi.spyOn(queries, 'deleteMailboxMember').mockResolvedValue(undefined);
+      vi.spyOn(queries, 'findUserById').mockResolvedValue({ id: 'user-2', tenant_id: 'tenant-1', oidc_issuer: 'i', oidc_subject: 's', email: 'v@example.com', name: null, role: 'mailbox_member', status: 'active', created_at: stamp, updated_at: stamp } as never);
+      vi.spyOn(queries, 'findMailboxMember').mockResolvedValue(null);
+
+      const listed = await request('/mailboxes/mailbox-1/members', env);
+      expect(listed.status).toBe(200);
+      expect(((await listed.json()) as { items: unknown[] }).items).toHaveLength(1);
+      expect(list).toHaveBeenCalledWith(expect.anything(), 'mailbox-1');
+
+      const added = await request('/mailboxes/mailbox-1/members', env, { method: 'POST', body: { user_id: 'user-2', role: 'member' } });
+      expect(added.status).toBe(201);
+      expect(insert.mock.calls[0][1]).toMatchObject({ mailbox_id: 'mailbox-1', user_id: 'user-2', role: 'member' });
+
+      const removed = await request('/mailboxes/mailbox-1/members/user-2', env, { method: 'DELETE' });
+      expect(removed.status).toBe(200);
+      expect(remove).toHaveBeenCalledWith(expect.anything(), 'mailbox-1', 'user-2');
+    });
+
+    it('rejects duplicate members and unknown users or mailboxes', async () => {
+      const { env } = setup();
+      vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+      vi.spyOn(queries, 'findUserById').mockResolvedValue({ id: 'user-2' } as never);
+      vi.spyOn(queries, 'findMailboxMember').mockResolvedValue({ id: 'member-1' } as never);
+      expect((await request('/mailboxes/mailbox-1/members', env, { method: 'POST', body: { user_id: 'user-2', role: 'member' } })).status).toBe(409);
+
+      vi.spyOn(queries, 'findUserById').mockResolvedValue(null);
+      expect((await request('/mailboxes/mailbox-1/members', env, { method: 'POST', body: { user_id: 'ghost', role: 'member' } })).status).toBe(400);
+
+      vi.spyOn(queries, 'findMailboxById').mockResolvedValue(null);
+      expect((await request('/mailboxes/missing/members', env)).status).toBe(404);
+    });
   });
 
   it('returns 404 for unknown routes', async () => {

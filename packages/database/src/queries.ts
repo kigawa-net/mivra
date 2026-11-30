@@ -36,6 +36,11 @@ export type Queries = {
   findMailboxById: (db: D1Database, id: string) => Promise<MailboxRow | null>;
   getMailboxesForUser: (db: D1Database, userId: string) => Promise<(MailboxRow & { member_role: MailboxMemberRow['role'] })[]>;
   verifyUserMailboxAccess: (db: D1Database, userId: string, mailboxId: string) => Promise<MailboxMemberRow['role'] | null>;
+  insertMailbox: (db: D1Database, mailbox: MailboxRow) => Promise<void>;
+  listMailboxMembers: (db: D1Database, mailboxId: string) => Promise<(MailboxMemberRow & { email: string; name: string | null })[]>;
+  findMailboxMember: (db: D1Database, mailboxId: string, userId: string) => Promise<MailboxMemberRow | null>;
+  insertMailboxMember: (db: D1Database, member: MailboxMemberRow) => Promise<void>;
+  deleteMailboxMember: (db: D1Database, mailboxId: string, userId: string) => Promise<void>;
   listMailboxMessages: (db: D1Database, mailboxId: string, folder: string, limit?: number, beforeCreatedAt?: string) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status'] })[]>;
   getMessageDetails: (db: D1Database, messageId: string) => Promise<{ message: MessageRow; addresses: MessageAddressRow[]; attachments: AttachmentRow[] } | null>;
   insertMessage: (db: D1Database, message: MessageRow) => Promise<void>;
@@ -213,6 +218,65 @@ export const queries: Queries = {
       .first<{ role: MailboxMemberRow['role'] }>();
 
     return res ? res.role : null;
+  },
+
+  async insertMailbox(db: D1Database, mailbox: MailboxRow): Promise<void> {
+    await db
+      .prepare(
+        'INSERT INTO mailboxes (id, tenant_id, domain_id, address, quota_bytes, used_bytes, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      )
+      .bind(
+        mailbox.id,
+        mailbox.tenant_id,
+        mailbox.domain_id,
+        mailbox.address,
+        mailbox.quota_bytes,
+        mailbox.used_bytes,
+        mailbox.status,
+        mailbox.created_at,
+        mailbox.updated_at
+      )
+      .run();
+  },
+
+  async listMailboxMembers(
+    db: D1Database,
+    mailboxId: string
+  ): Promise<(MailboxMemberRow & { email: string; name: string | null })[]> {
+    const res = await db
+      .prepare(
+        `SELECT mm.*, u.email, u.name
+         FROM mailbox_members mm
+         INNER JOIN users u ON u.id = mm.user_id
+         WHERE mm.mailbox_id = ?
+         ORDER BY mm.created_at ASC`
+      )
+      .bind(mailboxId)
+      .all<MailboxMemberRow & { email: string; name: string | null }>();
+    return res.results;
+  },
+
+  async findMailboxMember(db: D1Database, mailboxId: string, userId: string): Promise<MailboxMemberRow | null> {
+    return await db
+      .prepare('SELECT * FROM mailbox_members WHERE mailbox_id = ? AND user_id = ?')
+      .bind(mailboxId, userId)
+      .first<MailboxMemberRow>();
+  },
+
+  async insertMailboxMember(db: D1Database, member: MailboxMemberRow): Promise<void> {
+    await db
+      .prepare(
+        'INSERT INTO mailbox_members (id, mailbox_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)'
+      )
+      .bind(member.id, member.mailbox_id, member.user_id, member.role, member.created_at)
+      .run();
+  },
+
+  async deleteMailboxMember(db: D1Database, mailboxId: string, userId: string): Promise<void> {
+    await db
+      .prepare('DELETE FROM mailbox_members WHERE mailbox_id = ? AND user_id = ?')
+      .bind(mailboxId, userId)
+      .run();
   },
 
   // Message & MailboxMessage queries
