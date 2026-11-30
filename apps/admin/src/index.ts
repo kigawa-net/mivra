@@ -185,7 +185,11 @@ export default {
     try {
       if (request.method === 'GET' && pathname === '/audit') {
         const { limit, beforeCreatedAt } = getPagination(url);
-        const results = await queries.listAuditLog(env.DB, limit, beforeCreatedAt);
+        const results = await queries.listAuditLog(env.DB, limit, beforeCreatedAt, {
+          action: url.searchParams.get('action') ?? undefined,
+          actor: url.searchParams.get('actor') ?? undefined,
+          targetId: url.searchParams.get('targetId') ?? undefined,
+        });
         return jsonResponse(page(results, limit));
       }
       if (request.method === 'GET' && pathname === '/tenants') {
