@@ -1,6 +1,6 @@
 import {
   beginLogin, CALLBACK_PATH, canManagePlatform, completeLogin, LOGIN_PATH, loginUrl, parseSessionCookie,
-  serializeSessionCookie, verifySessionToken, type LoginFlowConfig, type SessionData,
+  serializeSessionCookie, verifyGitHubOidc, verifySessionToken, type LoginFlowConfig, type SessionData,
 } from '@mivra/auth';
 import { decodeCursor, encodeCursor, jsonResponse } from '@mivra/api';
 import { queries } from '@mivra/database';
@@ -14,6 +14,12 @@ export interface Env {
   RECEIVE_QUEUE: Queue<ReceiveQueueMessage>;
   /** Shared secret for the bulk import endpoint; the endpoint answers 503 when unset. */
   IMPORT_TOKEN?: string;
+  /** GitHub Actions OIDC: repository allowed to import (e.g. project-fusha/infra). */
+  GITHUB_OIDC_REPOSITORY?: string;
+  /** GitHub Actions OIDC: required ref (e.g. refs/heads/main). */
+  GITHUB_OIDC_REF?: string;
+  /** GitHub Actions OIDC: required audience, when the workflow requests a custom one. */
+  GITHUB_OIDC_AUDIENCE?: string;
   ENVIRONMENT: string;
   COOKIE_NAME: string;
   SESSION_SECRET: string;
@@ -245,6 +251,17 @@ export default {
         if (!env.IMPORT_TOKEN) return jsonResponse({ error: 'Import is not configured' }, 503);
         if (!timingSafeEqual(presented, env.IMPORT_TOKEN)) return jsonResponse({ error: 'Unauthorized' }, 401);
         importAuthorized = true;
+      } else {
+        // GitHub Actions can present its OIDC token instead of the shared secret.
+        const authorization = request.headers.get('Authorization') ?? '';
+        if (authorization.startsWith('Bearer ') && env.GITHUB_OIDC_REPOSITORY) {
+          const claims = await verifyGitHubOidc(authorization.slice('Bearer '.length), {
+            repository: env.GITHUB_OIDC_REPOSITORY,
+            ref: env.GITHUB_OIDC_REF,
+            audience: env.GITHUB_OIDC_AUDIENCE,
+          });
+          if (claims) importAuthorized = true;
+        }
       }
     }
 

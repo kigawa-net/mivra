@@ -66,6 +66,8 @@ ENVIRONMENT = "production"
 KEYCLOAK_ISSUER_URL = "https://user.kigawa.net/realms/kigawa-net"
 KEYCLOAK_CLIENT_ID = "mivra-admin"
 COOKIE_NAME = "mivra_session"
+GITHUB_OIDC_REPOSITORY = "project-fusha/infra"
+GITHUB_OIDC_REF = "refs/heads/main"
 # SESSION_SECRET is a Worker secret (wrangler secret put SESSION_SECRET --env production),
 # shared with the web Worker. Never commit its value.
 
