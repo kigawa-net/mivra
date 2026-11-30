@@ -46,6 +46,11 @@ export default function Mailboxes() {
     await run(async () => { await api('PATCH', `/mailboxes/${id}`, { status }); await list.reload(); });
   };
 
+  const remove = (m: Mailbox) => {
+    if (!window.confirm(`${m.address} を削除しますか?`)) return;
+    void run(async () => { await api('DELETE', `/mailboxes/${m.id}`); await list.reload(); });
+  };
+
   const saveQuota = (id: string) => {
     const gib = Number(quotaDraft);
     void run(async () => {
@@ -117,7 +122,10 @@ export default function Mailboxes() {
                     <button onClick={() => { setEditingQuota(m.id); setQuotaDraft(String(Math.round(m.quota_bytes / GIB))); }}>容量変更</button>
                   )}
                 </td>
-                <td><button onClick={() => void openMembers(m)}>メンバー</button></td>
+                <td>
+                  <button onClick={() => void openMembers(m)}>メンバー</button>{' '}
+                  <button onClick={() => remove(m)}>削除</button>
+                </td>
               </tr>
             ))}
           </tbody>

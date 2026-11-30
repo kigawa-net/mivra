@@ -344,6 +344,17 @@ export default {
         await audit(env, session, 'domain.updated', domainMatch[1]);
         return jsonResponse({ success: true, data: { id: domainMatch[1] } });
       }
+      if (request.method === 'DELETE' && domainMatch) {
+        const domain = await queries.findDomainById(env.DB, domainMatch[1]);
+        if (!domain) return jsonResponse({ error: 'Domain not found' }, 404);
+        // Deleting a domain cascades its mailboxes (FK), so require them to be gone first.
+        const mailboxes = await queries.countMailboxesForDomain(env.DB, domain.id);
+        if (mailboxes > 0) return jsonResponse({ error: 'Domain still has mailboxes' }, 409);
+        await queries.deleteDomain(env.DB, domain.id);
+        log('admin_domain_deleted', { id: domain.id });
+        await audit(env, session, 'domain.deleted', domain.id);
+        return jsonResponse({ success: true, data: { id: domain.id } });
+      }
 
       if (request.method === 'GET' && pathname === '/mailboxes') {
         const tenantId = url.searchParams.get('tenantId');
@@ -491,6 +502,21 @@ export default {
         log('admin_mailbox_updated', { id: mailboxMatch[1], fields: Object.keys(updates) });
         await audit(env, session, 'mailbox.updated', mailboxMatch[1]);
         return jsonResponse({ success: true, data: { id: mailboxMatch[1] } });
+      }
+      if (request.method === 'DELETE' && mailboxMatch) {
+        const mailbox = await queries.findMailboxById(env.DB, mailboxMatch[1]);
+        if (!mailbox) return jsonResponse({ error: 'Mailbox not found' }, 404);
+        // Refuse while data still points at the mailbox (delivery would silently break).
+        const [messages, aliases] = await Promise.all([
+          queries.countMailboxMessagesByMailbox(env.DB, mailbox.id),
+          queries.countAliasesForMailbox(env.DB, mailbox.id),
+        ]);
+        if (messages > 0) return jsonResponse({ error: 'Mailbox still has messages' }, 409);
+        if (aliases > 0) return jsonResponse({ error: 'Mailbox still has aliases' }, 409);
+        await queries.deleteMailbox(env.DB, mailbox.id);
+        log('admin_mailbox_deleted', { id: mailbox.id });
+        await audit(env, session, 'mailbox.deleted', mailbox.id);
+        return jsonResponse({ success: true, data: { id: mailbox.id } });
       }
       return jsonResponse({ error: 'Not found' }, 404);
     } catch (error) {

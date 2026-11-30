@@ -526,6 +526,71 @@ describe('mivra-admin Worker', () => {
     });
   });
 
+
+  describe('guarded deletes', () => {
+    const domain = {
+      id: 'domain-1', tenant_id: 'tenant-1', domain: 'example.com', status: 'verified',
+      verification_token: null, dkim_verified: 1, dmarc_verified: 1, created_at: stamp, updated_at: stamp,
+    };
+    const mailbox = {
+      id: 'mailbox-1', tenant_id: 'tenant-1', domain_id: 'domain-1', address: 'box@example.com',
+      quota_bytes: 1, used_bytes: 0, status: 'active', created_at: stamp, updated_at: stamp,
+    };
+
+    it('deletes a domain that has no mailboxes', async () => {
+      const { env } = setup();
+      vi.spyOn(queries, 'findDomainById').mockResolvedValue(domain as never);
+      vi.spyOn(queries, 'countMailboxesForDomain').mockResolvedValue(0);
+      const remove = vi.spyOn(queries, 'deleteDomain').mockResolvedValue(undefined);
+      const response = await request('/domains/domain-1', env, { method: 'DELETE' });
+      expect(response.status).toBe(200);
+      expect(remove).toHaveBeenCalledWith(expect.anything(), 'domain-1');
+    });
+
+    it('refuses to delete a domain that still has mailboxes', async () => {
+      const { env } = setup();
+      vi.spyOn(queries, 'findDomainById').mockResolvedValue(domain as never);
+      vi.spyOn(queries, 'countMailboxesForDomain').mockResolvedValue(2);
+      const remove = vi.spyOn(queries, 'deleteDomain').mockResolvedValue(undefined);
+      expect((await request('/domains/domain-1', env, { method: 'DELETE' })).status).toBe(409);
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('deletes an empty mailbox', async () => {
+      const { env } = setup();
+      vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+      vi.spyOn(queries, 'countMailboxMessagesByMailbox').mockResolvedValue(0);
+      vi.spyOn(queries, 'countAliasesForMailbox').mockResolvedValue(0);
+      const remove = vi.spyOn(queries, 'deleteMailbox').mockResolvedValue(undefined);
+      const response = await request('/mailboxes/mailbox-1', env, { method: 'DELETE' });
+      expect(response.status).toBe(200);
+      expect(remove).toHaveBeenCalledWith(expect.anything(), 'mailbox-1');
+    });
+
+    it('refuses to delete a mailbox with messages or aliases', async () => {
+      const { env } = setup();
+      vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+      const remove = vi.spyOn(queries, 'deleteMailbox').mockResolvedValue(undefined);
+
+      vi.spyOn(queries, 'countMailboxMessagesByMailbox').mockResolvedValue(1);
+      vi.spyOn(queries, 'countAliasesForMailbox').mockResolvedValue(0);
+      expect((await request('/mailboxes/mailbox-1', env, { method: 'DELETE' })).status).toBe(409);
+
+      vi.spyOn(queries, 'countMailboxMessagesByMailbox').mockResolvedValue(0);
+      vi.spyOn(queries, 'countAliasesForMailbox').mockResolvedValue(1);
+      expect((await request('/mailboxes/mailbox-1', env, { method: 'DELETE' })).status).toBe(409);
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('returns 404 for unknown ids', async () => {
+      const { env } = setup();
+      vi.spyOn(queries, 'findDomainById').mockResolvedValue(null);
+      vi.spyOn(queries, 'findMailboxById').mockResolvedValue(null);
+      expect((await request('/domains/missing', env, { method: 'DELETE' })).status).toBe(404);
+      expect((await request('/mailboxes/missing', env, { method: 'DELETE' })).status).toBe(404);
+    });
+  });
+
   it('returns 404 for unknown routes', async () => {
     const { env } = setup();
     expect((await request('/missing', env)).status).toBe(404);
