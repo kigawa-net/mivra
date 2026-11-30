@@ -264,7 +264,8 @@ export default {
         const domain: Omit<DomainRow, 'id' | 'created_at' | 'updated_at'> = {
           tenant_id: body.tenant_id, domain: body.domain,
           status: body.status === 'verified' || body.status === 'failed' || body.status === 'disabled' ? body.status : 'pending',
-          verification_token: typeof body.verification_token === 'string' ? body.verification_token : null,
+          // Generated so the operator has a TXT value to publish right away.
+          verification_token: typeof body.verification_token === 'string' && body.verification_token ? body.verification_token : `mivra-verify-${generateUuidV7()}`,
           dkim_verified: body.dkim_verified === 1 ? 1 : 0, dmarc_verified: body.dmarc_verified === 1 ? 1 : 0,
         };
         const id = await queries.createDomain(env.DB, domain);
@@ -274,9 +275,28 @@ export default {
       const domainMatch = pathname.match(/^\/domains\/([^/]+)$/);
       if (request.method === 'PATCH' && domainMatch) {
         const body: unknown = await request.json();
-        if (!validObject(body) || !['pending', 'verified', 'failed', 'disabled'].includes(String(body.status))) return jsonResponse({ error: 'Invalid status' }, 400);
-        await queries.updateDomainStatus(env.DB, domainMatch[1], body.status as DomainRow['status']);
-        log('admin_domain_status_updated', { id: domainMatch[1], status: body.status });
+        if (!validObject(body)) return jsonResponse({ error: 'Invalid body' }, 400);
+
+        const updates: { status?: DomainRow['status']; verification_token?: string | null; dkim_verified?: 0 | 1; dmarc_verified?: 0 | 1 } = {};
+        if (body.status !== undefined) {
+          if (!['pending', 'verified', 'failed', 'disabled'].includes(String(body.status))) return jsonResponse({ error: 'Invalid status' }, 400);
+          updates.status = body.status as DomainRow['status'];
+        }
+        if (body.verification_token !== undefined) {
+          if (body.verification_token !== null && typeof body.verification_token !== 'string') return jsonResponse({ error: 'Invalid verification_token' }, 400);
+          updates.verification_token = typeof body.verification_token === 'string' ? body.verification_token : null;
+        }
+        for (const flag of ['dkim_verified', 'dmarc_verified'] as const) {
+          const value = body[flag];
+          if (value === undefined) continue;
+          if (value === true || value === 1 || value === '1') updates[flag] = 1;
+          else if (value === false || value === 0 || value === '0') updates[flag] = 0;
+          else return jsonResponse({ error: `Invalid ${flag}` }, 400);
+        }
+        if (Object.keys(updates).length === 0) return jsonResponse({ error: 'No updatable fields' }, 400);
+
+        await queries.updateDomain(env.DB, domainMatch[1], updates);
+        log('admin_domain_updated', { id: domainMatch[1], fields: Object.keys(updates) });
         return jsonResponse({ success: true, data: { id: domainMatch[1] } });
       }
 

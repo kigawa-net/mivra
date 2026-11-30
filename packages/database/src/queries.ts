@@ -113,10 +113,15 @@ export type Queries = {
     db: D1Database,
     domain: Omit<DomainRow, 'id' | 'created_at' | 'updated_at'>
   ) => Promise<string>;
-  updateDomainStatus: (
+  updateDomain: (
     db: D1Database,
     domainId: string,
-    status: DomainRow['status']
+    updates: {
+      status?: DomainRow['status'];
+      verification_token?: string | null;
+      dkim_verified?: 0 | 1;
+      dmarc_verified?: 0 | 1;
+    }
   ) => Promise<void>;
 
   listMailboxes: (
@@ -819,16 +824,38 @@ export const queries: Queries = {
     return id;
   },
 
-  async updateDomainStatus(
+  async updateDomain(
     db: D1Database,
     domainId: string,
-    status: DomainRow['status']
+    updates: {
+      status?: DomainRow['status'];
+      verification_token?: string | null;
+      dkim_verified?: 0 | 1;
+      dmarc_verified?: 0 | 1;
+    }
   ): Promise<void> {
-    const now = new Date().toISOString();
-    await db
-      .prepare('UPDATE domains SET status = ?, updated_at = ? WHERE id = ?')
-      .bind(status, now, domainId)
-      .run();
+    const sets: string[] = [];
+    const params: (string | number | null)[] = [];
+    if (updates.status !== undefined) {
+      sets.push('status = ?');
+      params.push(updates.status);
+    }
+    if (updates.verification_token !== undefined) {
+      sets.push('verification_token = ?');
+      params.push(updates.verification_token);
+    }
+    if (updates.dkim_verified !== undefined) {
+      sets.push('dkim_verified = ?');
+      params.push(updates.dkim_verified);
+    }
+    if (updates.dmarc_verified !== undefined) {
+      sets.push('dmarc_verified = ?');
+      params.push(updates.dmarc_verified);
+    }
+    sets.push('updated_at = ?');
+    params.push(new Date().toISOString());
+    params.push(domainId);
+    await db.prepare(`UPDATE domains SET ${sets.join(', ')} WHERE id = ?`).bind(...params).run();
   },
 
   // Admin: Mailbox list

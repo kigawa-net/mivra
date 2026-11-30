@@ -114,7 +114,9 @@ require an authenticated `platform_admin` session:
 - Users: `GET/POST /users`, `PATCH/DELETE /users/:id` (filter with `?tenantId=`;
   `tenant_id` is required on create unless the role is `platform_admin`;
   `PATCH` accepts `status`, `role`, `tenant_id` and `name`)
-- Domains: `GET/POST /domains?tenantId=`, `PATCH /domains/:id`
+- Domains: `GET/POST /domains?tenantId=`, `PATCH /domains/:id` (`POST` generates a
+  `verification_token` when omitted; `PATCH` accepts `status`, `verification_token`,
+  `dkim_verified`, `dmarc_verified`)
 - Mailboxes: `GET/POST /mailboxes?tenantId=`, `PATCH /mailboxes/:id`,
   `GET/POST /mailboxes/:id/members`, `DELETE /mailboxes/:id/members/:userId`
   (`POST /mailboxes` requires `tenant_id` + `address` and the address domain must

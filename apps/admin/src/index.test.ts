@@ -258,13 +258,40 @@ describe('mivra-admin Worker', () => {
     expect(prepare).toHaveBeenCalledWith(expect.stringContaining('WHERE tenant_id = ?'));
   });
 
-  it('creates a domain', async () => {
+  it('creates a domain with a generated verification token', async () => {
     const { env, run, bind } = setup();
     const response = await request('/domains', env, { method: 'POST', body: { tenant_id: 'tenant-1', domain: 'example.com' } });
     expect(response.status).toBe(201);
     expect(await response.json()).toMatchObject({ success: true, data: { id: expect.any(String) } });
-    expect(bind).toHaveBeenCalledWith(expect.any(String), 'tenant-1', 'example.com', 'pending', null, 0, 0, expect.any(String), expect.any(String));
+    expect(bind).toHaveBeenCalledWith(expect.any(String), 'tenant-1', 'example.com', 'pending', expect.stringMatching(/^mivra-verify-/), 0, 0, expect.any(String), expect.any(String));
     expect(run).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a caller-supplied verification token', async () => {
+    const { env, bind } = setup();
+    await request('/domains', env, { method: 'POST', body: { tenant_id: 'tenant-1', domain: 'example.com', verification_token: 'my-token' } });
+    expect(bind).toHaveBeenCalledWith(expect.any(String), 'tenant-1', 'example.com', 'pending', 'my-token', 0, 0, expect.any(String), expect.any(String));
+  });
+
+  it('updates domain verification fields', async () => {
+    const { env } = setup();
+    const update = vi.spyOn(queries, 'updateDomain').mockResolvedValue(undefined);
+    const response = await request('/domains/domain-1', env, {
+      method: 'PATCH',
+      body: { status: 'verified', dkim_verified: true, dmarc_verified: 1, verification_token: 't' },
+    });
+    expect(response.status).toBe(200);
+    expect(update).toHaveBeenCalledWith(expect.anything(), 'domain-1', {
+      status: 'verified', dkim_verified: 1, dmarc_verified: 1, verification_token: 't',
+    });
+  });
+
+  it('rejects an empty or invalid domain update', async () => {
+    const { env } = setup();
+    vi.spyOn(queries, 'updateDomain').mockResolvedValue(undefined);
+    expect((await request('/domains/domain-1', env, { method: 'PATCH', body: {} })).status).toBe(400);
+    expect((await request('/domains/domain-1', env, { method: 'PATCH', body: { status: 'nope' } })).status).toBe(400);
+    expect((await request('/domains/domain-1', env, { method: 'PATCH', body: { dkim_verified: 'yes' } })).status).toBe(400);
   });
 
   it('lists mailboxes for a tenant', async () => {

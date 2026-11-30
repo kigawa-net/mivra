@@ -20,6 +20,7 @@ export default function Domains() {
     e.preventDefault();
     void run(async () => { await api('POST', '/domains', { tenant_id: tenantId, domain }); setDomain(''); });
   };
+  const patch = (d: Domain, fields: Record<string, unknown>) => run(() => api('PATCH', `/domains/${d.id}`, fields));
 
   return (
     <section>
@@ -34,12 +35,15 @@ export default function Domains() {
       <Notice error={error || list.error} />
       {tenantId ? (
         <table>
-          <thead><tr><th>ドメイン</th><th>状態</th><th>作成日時</th></tr></thead>
+          <thead><tr><th>ドメイン</th><th>状態</th><th>確認トークン (TXT)</th><th>DKIM</th><th>DMARC</th><th>作成日時</th></tr></thead>
           <tbody>
             {list.items.map((d) => (
               <tr key={d.id}>
                 <td>{d.domain}</td>
-                <td><StatusSelect value={d.status} options={STATUSES} onChange={(status) => void run(() => api('PATCH', `/domains/${d.id}`, { status }))} /></td>
+                <td><StatusSelect value={d.status} options={STATUSES} onChange={(status) => void patch(d, { status })} /></td>
+                <td><code>{d.verification_token ?? '—'}</code></td>
+                <td><input type="checkbox" checked={d.dkim_verified === 1} onChange={(e) => void patch(d, { dkim_verified: e.target.checked ? 1 : 0 })} /></td>
+                <td><input type="checkbox" checked={d.dmarc_verified === 1} onChange={(e) => void patch(d, { dmarc_verified: e.target.checked ? 1 : 0 })} /></td>
                 <td>{d.created_at}</td>
               </tr>
             ))}
