@@ -167,13 +167,17 @@ export default {
 
       if (request.method === 'GET' && pathname === '/users') {
         const { limit, beforeCreatedAt } = getPagination(url);
-        const results = await queries.listUsers(env.DB, limit, beforeCreatedAt);
+        const results = await queries.listUsers(env.DB, url.searchParams.get('tenantId') ?? undefined, limit, beforeCreatedAt);
         return jsonResponse(page(results, limit));
       }
       if (request.method === 'POST' && pathname === '/users') {
         const body: unknown = await request.json();
         if (!validObject(body) || typeof body.oidc_issuer !== 'string' || typeof body.oidc_subject !== 'string' || typeof body.email !== 'string' || !['platform_admin', 'tenant_admin', 'mailbox_owner', 'mailbox_member', 'viewer'].includes(String(body.role))) return jsonResponse({ error: 'Invalid user fields' }, 400);
+        const tenantId = typeof body.tenant_id === 'string' && body.tenant_id ? body.tenant_id : null;
+        if (!tenantId && body.role !== 'platform_admin') return jsonResponse({ error: 'tenant_id is required unless role is platform_admin' }, 400);
+        if (tenantId && !(await queries.findTenantById(env.DB, tenantId))) return jsonResponse({ error: 'Unknown tenant_id' }, 400);
         const user: Omit<UserRow, 'id' | 'created_at' | 'updated_at'> = {
+          tenant_id: tenantId,
           oidc_issuer: body.oidc_issuer, oidc_subject: body.oidc_subject, email: body.email,
           name: typeof body.name === 'string' ? body.name : null,
           role: body.role as UserRow['role'], status: body.status === 'suspended' ? 'suspended' : 'active',
