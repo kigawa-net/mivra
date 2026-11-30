@@ -524,6 +524,16 @@ describe('mivra-admin Worker', () => {
       expect(body.items[0].action).toBe('tenant.created');
       expect(list).toHaveBeenCalled();
     });
+
+    it('passes filters to the audit query', async () => {
+      const { env } = setup();
+      const list = vi.spyOn(queries, 'listAuditLog').mockResolvedValue([]);
+      const response = await request('/audit?action=user.&actor=kigawa&targetId=t1&limit=5', env);
+      expect(response.status).toBe(200);
+      expect(list).toHaveBeenCalledWith(expect.anything(), 5, undefined, {
+        action: 'user.', actor: 'kigawa', targetId: 't1',
+      });
+    });
   });
 
 

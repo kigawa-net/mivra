@@ -67,7 +67,8 @@ export type Queries = {
   listAuditLog: (
     db: D1Database,
     limit?: number,
-    beforeCreatedAt?: string
+    beforeCreatedAt?: string,
+    filters?: { action?: string; actor?: string; targetId?: string }
   ) => Promise<AuditLogRow[]>;
   listMailboxMessages: (db: D1Database, mailboxId: string, folder: string, limit?: number, beforeCreatedAt?: string) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status'] })[]>;
   getMessageDetails: (db: D1Database, messageId: string) => Promise<{ message: MessageRow; addresses: MessageAddressRow[]; attachments: AttachmentRow[] } | null>;
@@ -422,14 +423,30 @@ export const queries: Queries = {
   async listAuditLog(
     db: D1Database,
     limit = 50,
-    beforeCreatedAt?: string
+    beforeCreatedAt?: string,
+    filters: { action?: string; actor?: string; targetId?: string } = {}
   ): Promise<AuditLogRow[]> {
     let sql = 'SELECT * FROM admin_audit_log';
+    const conditions: string[] = [];
     const params: (string | number)[] = [];
     if (beforeCreatedAt) {
-      sql += ' WHERE created_at < ?';
+      conditions.push('created_at < ?');
       params.push(beforeCreatedAt);
     }
+    if (filters.action) {
+      // Prefix match so "user." selects every user.* action.
+      conditions.push('action LIKE ?');
+      params.push(`${filters.action}%`);
+    }
+    if (filters.actor) {
+      conditions.push('actor_email LIKE ?');
+      params.push(`%${filters.actor}%`);
+    }
+    if (filters.targetId) {
+      conditions.push('target_id = ?');
+      params.push(filters.targetId);
+    }
+    if (conditions.length) sql += ` WHERE ${conditions.join(' AND ')}`;
     sql += ' ORDER BY created_at DESC LIMIT ?';
     params.push(limit + 1);
     const res = await db.prepare(sql).bind(...params).all<AuditLogRow>();

@@ -129,7 +129,8 @@ require an authenticated `platform_admin` session:
   source domain must be registered to the tenant and the address must not already
   be a mailbox)
 - Audit log: `GET /audit` — durable record of admin mutations (actor, action,
-  target, time). Written automatically; an audit failure never fails the request.
+  target, time). Filters: `?action=` (prefix), `?actor=` (substring of the email),
+  `?targetId=` (exact). Written automatically; an audit failure never fails the request.
 
 List endpoints use cursor pagination (`?limit=&before_cursor=`) and return
 `{ items, nextCursor, hasMore }`. `GET /health` is unauthenticated.
