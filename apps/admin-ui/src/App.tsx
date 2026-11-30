@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { api } from './api';
 import Aliases from './pages/Aliases';
+import AuditLog from './pages/AuditLog';
 import Domains from './pages/Domains';
 import Mailboxes from './pages/Mailboxes';
 import Tenants from './pages/Tenants';
@@ -18,7 +19,7 @@ export default function App() {
       <header className="app-header">
         <strong className="brand">Mivra 管理</strong>
         <nav className="tabs">
-          {[['/tenants', 'テナント'], ['/users', 'ユーザー'], ['/domains', 'ドメイン'], ['/mailboxes', 'メールボックス'], ['/aliases', 'エイリアス']].map(([to, label]) => (
+          {[['/tenants', 'テナント'], ['/users', 'ユーザー'], ['/domains', 'ドメイン'], ['/mailboxes', 'メールボックス'], ['/aliases', 'エイリアス'], ['/audit', '監査ログ']].map(([to, label]) => (
             <NavLink key={to} to={to} className={({ isActive }) => (isActive ? 'active' : '')}>{label}</NavLink>
           ))}
         </nav>
@@ -35,6 +36,7 @@ export default function App() {
           <Route path="/domains" element={<Domains />} />
           <Route path="/mailboxes" element={<Mailboxes />} />
           <Route path="/aliases" element={<Aliases />} />
+          <Route path="/audit" element={<AuditLog />} />
           <Route path="*" element={<p className="empty">ページが見つかりません。</p>} />
         </Routes>
       </main>

@@ -6,6 +6,7 @@ export interface Domain { id: string; tenant_id: string; domain: string; status:
 export interface Mailbox { id: string; tenant_id: string; address: string; quota_bytes: number; used_bytes: number; status: 'active' | 'disabled'; created_at: string }
 export interface MailboxMember { id: string; mailbox_id: string; user_id: string; role: 'owner' | 'member' | 'viewer'; created_at: string; email: string; name: string | null }
 export interface Alias { id: string; tenant_id: string; source_address: string; mailbox_id: string; created_at: string; mailbox_address: string }
+export interface AuditLogEntry { id: string; actor_user_id: string; actor_email: string; action: string; target_id: string | null; created_at: string }
 
 export const ROLES = ['platform_admin', 'tenant_admin', 'mailbox_owner', 'mailbox_member', 'viewer'] as const;
 

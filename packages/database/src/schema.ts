@@ -64,6 +64,16 @@ export interface AliasRow {
   created_at: string;
 }
 
+/** One platform-admin mutation. Written by the admin Worker after a successful change. */
+export interface AuditLogRow {
+  id: string; // UUIDv7
+  actor_user_id: string;
+  actor_email: string;
+  action: string;
+  target_id: string | null;
+  created_at: string;
+}
+
 export interface MessageRow {
   id: string; // UUIDv7
   tenant_id: string;

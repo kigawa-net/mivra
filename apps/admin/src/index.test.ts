@@ -16,6 +16,7 @@ function setup() {
   const bind = vi.fn().mockReturnValue({ all, run, first });
   const prepare = vi.fn().mockReturnValue({ bind });
   const batch = vi.fn().mockResolvedValue([]);
+  vi.spyOn(queries, 'insertAuditLog').mockResolvedValue(undefined);
   const env: Env = { DB: { prepare, batch } as unknown as D1Database, ENVIRONMENT: 'test', COOKIE_NAME: 'mivra_session', SESSION_SECRET: secret };
   return { env, rows, all, first, run, bind, prepare, batch };
 }
@@ -478,6 +479,50 @@ describe('mivra-admin Worker', () => {
       const removed = await request('/aliases/alias-1', env, { method: 'DELETE' });
       expect(removed.status).toBe(200);
       expect(remove).toHaveBeenCalledWith(expect.anything(), 'alias-1');
+    });
+  });
+
+
+  describe('audit log', () => {
+    const entry = {
+      id: 'audit-1', actor_user_id: 'user-1', actor_email: 'admin@example.com',
+      action: 'tenant.created', target_id: 'tenant-1', created_at: stamp,
+    };
+
+    it('records a mutation with the acting admin', async () => {
+      const { env } = setup();
+      const insert = vi.spyOn(queries, 'insertAuditLog').mockResolvedValue(undefined);
+      const response = await request('/tenants', env, { method: 'POST', body: { name: 'Example' } });
+      expect(response.status).toBe(201);
+      expect(insert).toHaveBeenCalledOnce();
+      expect(insert.mock.calls[0][1]).toMatchObject({
+        actor_user_id: 'user-1', actor_email: 'admin@example.com', action: 'tenant.created',
+      });
+    });
+
+    it('records nothing for reads', async () => {
+      const { env } = setup();
+      const insert = vi.spyOn(queries, 'insertAuditLog').mockResolvedValue(undefined);
+      await request('/tenants', env);
+      expect(insert).not.toHaveBeenCalled();
+    });
+
+    it('does not fail the request when the audit insert fails', async () => {
+      const { env } = setup();
+      vi.spyOn(queries, 'insertAuditLog').mockRejectedValue(new Error('d1 down'));
+      const response = await request('/tenants', env, { method: 'POST', body: { name: 'Example' } });
+      expect(response.status).toBe(201);
+    });
+
+    it('lists audit entries newest first', async () => {
+      const { env } = setup();
+      const list = vi.spyOn(queries, 'listAuditLog').mockResolvedValue([entry]);
+      const response = await request('/audit?limit=10', env);
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as { items: typeof entry[] };
+      expect(body.items).toHaveLength(1);
+      expect(body.items[0].action).toBe('tenant.created');
+      expect(list).toHaveBeenCalled();
     });
   });
 

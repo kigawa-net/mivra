@@ -125,6 +125,8 @@ require an authenticated `platform_admin` session:
   (`POST /aliases` requires `tenant_id`, `source_address` and `mailbox_id`; the
   source domain must be registered to the tenant and the address must not already
   be a mailbox)
+- Audit log: `GET /audit` — durable record of admin mutations (actor, action,
+  target, time). Written automatically; an audit failure never fails the request.
 
 List endpoints use cursor pagination (`?limit=&before_cursor=`) and return
 `{ items, nextCursor, hasMore }`. `GET /health` is unauthenticated.
