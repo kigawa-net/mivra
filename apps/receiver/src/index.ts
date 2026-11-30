@@ -52,8 +52,10 @@ async function handleEmail(message: ForwardableEmailMessage, env: Env): Promise<
   const rawKey = StorageKeys.rawMessage(mailbox.tenant_id, messageId);
   const now = new Date().toISOString();
 
-  // 1. Persist raw RFC 5322 MIME stream to R2 storage
-  await putR2Object(env.MAIL_STORAGE, rawKey, message.raw, {
+  // 1. Persist raw RFC 5322 MIME stream to R2 storage. R2 requires a known length,
+  // so the stream is buffered first (inbound mail is limited to 25 MiB).
+  const raw = await new Response(message.raw).arrayBuffer();
+  await putR2Object(env.MAIL_STORAGE, rawKey, raw, {
     contentType: 'message/rfc822',
     customMetadata: {
       from: message.from,
