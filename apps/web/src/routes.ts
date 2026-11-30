@@ -92,6 +92,56 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       return successResponse(paginated);
     }
 
+    // 3b. Update a message inside a mailbox: PATCH /api/v1/mailboxes/:mailboxId/messages/:id
+    const mailboxMessageMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/messages\/([^/]+)$/);
+    if (mailboxMessageMatch && method === 'PATCH') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const [, mailboxId, messageRowId] = mailboxMessageMatch;
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canReadMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+
+      const row = await queries.findMailboxMessage(env.DB, mailboxId, messageRowId);
+      if (!row) {
+        throw new NotFoundError('Message', messageRowId);
+      }
+
+      const payload: unknown = await request.json().catch(() => null);
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw new ValidationError('body', 'Request body must be a JSON object');
+      }
+      const body = payload as Record<string, unknown>;
+      const updates: { is_read?: boolean; is_starred?: boolean; folder?: string } = {};
+      for (const flag of ['is_read', 'is_starred'] as const) {
+        if (body[flag] === undefined) continue;
+        if (body[flag] === true || body[flag] === 1) updates[flag] = true;
+        else if (body[flag] === false || body[flag] === 0) updates[flag] = false;
+        else throw new ValidationError(flag, 'must be a boolean');
+      }
+      if (body.folder !== undefined) {
+        const folders = ['inbox', 'sent', 'drafts', 'trash', 'junk', 'archive'];
+        if (typeof body.folder !== 'string' || !folders.includes(body.folder)) {
+          throw new ValidationError('folder', 'Unknown folder');
+        }
+        updates.folder = body.folder;
+      }
+      if (Object.keys(updates).length === 0) {
+        throw new ValidationError('body', 'No updatable fields');
+      }
+
+      await queries.updateMailboxMessage(env.DB, row.id, updates);
+      return successResponse({ id: row.id, ...updates });
+    }
+
     // 4. Message details: GET /api/v1/messages/:id
     const messageDetailsMatch = path.match(/^\/api\/v1\/messages\/([^/]+)$/);
     if (messageDetailsMatch && method === 'GET') {

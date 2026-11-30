@@ -22,6 +22,14 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const { data, loading, error } = useResource(load);
   const items = [...(data?.items ?? []), ...older];
   const canSend = user.role === 'platform_admin' || mailbox.member_role === 'owner' || mailbox.member_role === 'member';
+  async function act(mail: Mail, patch: { is_read?: number; is_starred?: number; folder?: string }) {
+    try {
+      await api.updateMessage(mailbox.id, mail.id, patch);
+      setOlder([]);
+      setHasMore(null);
+      setRevision(value => value + 1);
+    } catch (err) { setPagingError(err instanceof Error ? err.message : '更新に失敗しました。'); }
+  }
   async function more() {
     if (paging) return;
     setPaging(true);
@@ -50,7 +58,14 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
           {loading && <p className="empty" role="status">読み込み中…</p>}
           {error && <p className="error" role="alert">{error}</p>}
           {!loading && !error && items.length === 0 && <div className="empty"><span className="empty-icon">✉</span><h3>メールはありません</h3><p>このフォルダーに届いたメールがここに表示されます。</p></div>}
-          {items.map(mail => <Link key={mail.id} className={`message-row ${mail.message_id === messageId ? 'selected' : ''} ${mail.is_read ? '' : 'unread'}`} to={`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${folder}`}><div><strong>{mail.subject || '（件名なし）'}</strong><time>{new Date(mail.created_at).toLocaleDateString('ja-JP')}</time></div><small>{mail.is_read ? '既読' : '未読'}</small></Link>)}
+          {items.map(mail => <div key={mail.id} className={`message-row ${mail.message_id === messageId ? 'selected' : ''} ${mail.is_read ? '' : 'unread'}`}>
+            <Link className="message-link" to={`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${folder}`} onClick={() => { if (!mail.is_read) void act(mail, { is_read: 1 }); }}><div><strong>{mail.subject || '（件名なし）'}</strong><time>{new Date(mail.created_at).toLocaleDateString('ja-JP')}</time></div></Link>
+            <div className="message-actions">
+              <button title={mail.is_starred ? 'スターを外す' : 'スターを付ける'} onClick={() => void act(mail, { is_starred: mail.is_starred ? 0 : 1 })}>{mail.is_starred ? '★' : '☆'}</button>
+              <button title={mail.is_read ? '未読にする' : '既読にする'} onClick={() => void act(mail, { is_read: mail.is_read ? 0 : 1 })}>{mail.is_read ? '未読' : '既読'}</button>
+              <button title="ゴミ箱へ移動" disabled={folder === 'trash'} onClick={() => void act(mail, { folder: 'trash' })}>ゴミ箱</button>
+            </div>
+          </div>)}
           {data && (hasMore ?? data.hasMore) && <button className="load-more" disabled={paging} onClick={() => void more()}>{paging ? '読み込み中…' : '以前のメールを読み込む'}</button>}
           {pagingError && <p className="error" role="alert">{pagingError}</p>}
         </section>

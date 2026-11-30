@@ -109,3 +109,58 @@ describe('mailbox list scoping', () => {
     expect(forTenant).not.toHaveBeenCalled();
   });
 });
+
+describe('message actions', () => {
+  const mailbox = {
+    id: 'box-1', tenant_id: 'tenant-b', domain_id: 'domain', address: 'box@example.com',
+    quota_bytes: 1, used_bytes: 0, status: 'active', created_at: '', updated_at: '',
+  };
+  const row = {
+    id: 'mm-1', mailbox_id: 'box-1', message_id: 'message-1', folder: 'inbox',
+    is_read: 0, is_starred: 0, deleted_at: null, created_at: '',
+  };
+
+  function patch(body: unknown) {
+    return handleApiRequest(new Request('https://mail.example.com/api/v1/mailboxes/box-1/messages/mm-1', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json' },
+    }), env);
+  }
+
+  function allowMember() {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    vi.spyOn(queries, 'findMailboxMessage').mockResolvedValue(row as never);
+    return vi.spyOn(queries, 'updateMailboxMessage').mockResolvedValue(undefined);
+  }
+
+  it('marks a message read and starred', async () => {
+    const update = allowMember();
+    session('mailbox_member', 'tenant-b');
+    const response = await patch({ is_read: 1, is_starred: true });
+    expect(response.status).toBe(200);
+    expect(update).toHaveBeenCalledWith(expect.anything(), 'mm-1', { is_read: true, is_starred: true });
+  });
+
+  it('moves a message to another folder', async () => {
+    const update = allowMember();
+    session('mailbox_member', 'tenant-b');
+    expect((await patch({ folder: 'trash' })).status).toBe(200);
+    expect(update).toHaveBeenCalledWith(expect.anything(), 'mm-1', { folder: 'trash' });
+  });
+
+  it('rejects another tenant, a missing row, an unknown folder and an empty patch', async () => {
+    allowMember();
+    session('mailbox_member', 'tenant-a');
+    expect((await patch({ is_read: 1 })).status).toBe(403);
+
+    session('mailbox_member', 'tenant-b');
+    vi.spyOn(queries, 'findMailboxMessage').mockResolvedValue(null);
+    expect((await patch({ is_read: 1 })).status).toBe(404);
+
+    vi.spyOn(queries, 'findMailboxMessage').mockResolvedValue(row as never);
+    expect((await patch({ folder: 'nowhere' })).status).toBe(400);
+    expect((await patch({})).status).toBe(400);
+  });
+});
