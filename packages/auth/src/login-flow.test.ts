@@ -63,7 +63,7 @@ describe('login flow', () => {
     const state = new URL(begin.headers.get('Location')!).searchParams.get('state')!;
     const tx = cookieValue(begin, 'mivra_session_oidc');
 
-    const resolve = vi.fn().mockResolvedValue({ userId: 'user-1', email: 'u@example.com', role: 'mailbox_owner' });
+    const resolve = vi.fn().mockResolvedValue({ userId: 'user-1', email: 'u@example.com', role: 'mailbox_owner', tenantId: 'tenant-1' });
     const res = await completeLogin(
       new Request(`https://mail.example.com/auth/callback?code=abc&state=${state}`, { headers: { Cookie: tx } }),
       config,
@@ -74,6 +74,7 @@ describe('login flow', () => {
     expect(resolve).toHaveBeenCalledWith({ issuer: config.issuerUrl, subject: 'kc-sub', email: 'u@example.com', name: undefined });
     const session = await verifySessionToken(parseSessionCookie(cookieValue(res, 'mivra_session'), 'mivra_session')!, config.sessionSecret);
     expect(session?.userId).toBe('user-1');
+    expect(session?.tenantId).toBe('tenant-1');
     // PKCE verifier is sent to the token endpoint.
     expect(String(fetchMock.mock.calls[2][1].body)).toContain('code_verifier=');
   });

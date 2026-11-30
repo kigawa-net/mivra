@@ -1,7 +1,7 @@
 import { jsonResponse, successResponse, paginateResults, formatErrorResponse } from '@mivra/api';
 import { queries } from '@mivra/database';
 import { generateUuidV7, NotFoundError, ForbiddenError, ValidationError } from '@mivra/domain';
-import { canReadMailbox, canSendMailbox, serializeSessionCookie } from '@mivra/auth';
+import { canReadMailbox, canSendMailbox, canAccessTenant, serializeSessionCookie } from '@mivra/auth';
 import { StorageKeys, getR2ObjectText, putR2Object } from '@mivra/storage';
 import { requireAuth } from './middleware/auth.js';
 import { buildOutboundMime } from './send-mime.js';
@@ -47,6 +47,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         email: user.email,
         name: user.name,
         role: user.role,
+        tenantId: user.tenant_id,
         status: user.status,
       });
     }
@@ -63,6 +64,14 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     if (mailboxMessagesMatch && method === 'GET') {
       const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
       const mailboxId = mailboxMessagesMatch[1];
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
 
       const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
       if (!canReadMailbox(session.role, memberRole)) {
@@ -90,7 +99,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         throw new NotFoundError('Message', messageId);
       }
 
-      if (session.role !== 'platform_admin' && session.tenantId && session.tenantId !== details.message.tenant_id) {
+      if (!canAccessTenant(session.role, session.tenantId, details.message.tenant_id)) {
         throw new ForbiddenError('You do not have access to this message.');
       }
 
@@ -108,7 +117,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         throw new NotFoundError('Message', messageId);
       }
 
-      if (session.role !== 'platform_admin' && session.tenantId && session.tenantId !== details.message.tenant_id) {
+      if (!canAccessTenant(session.role, session.tenantId, details.message.tenant_id)) {
         throw new ForbiddenError('You do not have access to this message.');
       }
 
@@ -139,14 +148,17 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         throw new ValidationError('mailboxId', 'Missing required field: mailboxId');
       }
 
-      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
-      if (!canSendMailbox(session.role, memberRole)) {
-        throw new ForbiddenError('You do not have permission to send mail from this mailbox.');
-      }
-
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
       if (!mailbox) {
         throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have permission to send mail from this mailbox.');
+      }
+
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canSendMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have permission to send mail from this mailbox.');
       }
 
       const sendJobId = generateUuidV7();
