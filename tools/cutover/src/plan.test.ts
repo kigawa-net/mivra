@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { isUuidV7 } from '@mivra/domain';
 import type { DnsRecord } from './cloudflare.js';
-import { buildDmarc, buildSetupSql, mergeSpf, planMxChange, planRestore, planSpfCleanup } from './plan.js';
+import {
+  buildDmarc, buildSetupSql, extractSpfIncludes, mergeSpf, planMxChange, planRestore, planSpfCleanup,
+} from './plan.js';
 
 const rec = (over: Partial<DnsRecord>): DnsRecord => ({ id: 'x', type: 'MX', name: 'kigawa.net', content: '', ttl: 300, ...over });
 
@@ -47,6 +49,20 @@ describe('planRestore / planSpfCleanup', () => {
     const added = rec({ id: '2', type: 'TXT', content: 'v=spf1 include:_spf.mx.cloudflare.net ~all' });
     expect(planSpfCleanup(before, [...before, added])).toEqual([added]);
     expect(planSpfCleanup([], [added])).toEqual([]);
+  });
+});
+
+describe('extractSpfIncludes', () => {
+  it('extracts include mechanisms and ignores the rest', () => {
+    expect(extractSpfIncludes('"v=spf1 mx include:_spf.mx.cloudflare.net include:freee.co.jp ~all"'))
+      .toEqual(['include:_spf.mx.cloudflare.net', 'include:freee.co.jp']);
+    expect(extractSpfIncludes('v=spf1 ~all')).toEqual([]);
+  });
+  it('merges the Email Routing include into an existing record', () => {
+    const existing = 'v=spf1 a:www2160.sakura.ne.jp mx include:freee.co.jp ~all';
+    const routing = 'v=spf1 include:_spf.mx.cloudflare.net ~all';
+    expect(mergeSpf(existing, extractSpfIncludes(routing))).toBe(
+      'v=spf1 a:www2160.sakura.ne.jp mx include:freee.co.jp include:_spf.mx.cloudflare.net ~all');
   });
 });
 

@@ -70,9 +70,12 @@ pnpm --filter mivra-cutover start -- apply-email-routing --domain kigawa.net --w
 ```
 
 This backs up MX/SPF/DMARC (note the printed path), deletes the Sakura MX, enables Email Routing, creates its DNS,
-sets the catch-all to the Worker, and prints the result. Confirm there is still exactly **one** SPF record and it
-still contains `include:freee.co.jp` and `include:amazonses.com`.
+merges Email Routing's `include:_spf.mx.cloudflare.net` into the existing SPF (then removes the duplicate), sets the
+catch-all to the Worker, and prints the result. Confirm there is still exactly **one** SPF record and it contains
+`include:freee.co.jp`, `include:amazonses.com`, and `include:_spf.mx.cloudflare.net`.
 If Cloudflare reports it cannot enable Email Routing, enable it once in the dashboard (Email → Email Routing) and rerun.
+Before the switch, note the current catch-all (it was `kigawa01@outlook.jp` on kigawa.net); it is replaced by the
+Worker, so mail is not forwarded there after the switch.
 
 ## 6. Verification
 
@@ -105,6 +108,9 @@ pnpm --filter mivra-cutover start -- rollback --domain kigawa.net --backup ~/.lo
 Restores the MX (`0 kigawa.sakura.ne.jp`), SPF and DMARC from the backup and disables the catch-all. Wait for the
 TTL (300 s) to expire; verify with `dig`. Mail received by Mivra meanwhile stays in Mivra. If the tool is
 unavailable, do the same by hand in the Cloudflare dashboard.
+
+Cloudflare locks the DNS records it manages for Email Routing (MX/SPF/DKIM). Unlock them first
+(Email Routing → Settings → Unlock) if the API refuses to delete or replace them during rollback.
 
 ## Cautions
 

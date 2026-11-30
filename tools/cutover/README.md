@@ -46,8 +46,9 @@ Every `--apply` that changes DNS first writes `~/.local/state/mivra-cutover/<dom
 ## Cautions
 
 - Run `check` and the dry run first and read the planned deletions.
-- Email Routing's DNS setup can add its own SPF TXT. Two SPF records are invalid (and would break freee),
-  so `apply-email-routing` deletes any SPF record that appeared during setup **if an SPF existed before**. Verify with `check`.
+- Email Routing's DNS setup can add its own SPF TXT. Two SPF records are invalid, so `apply-email-routing`
+  merges Email Routing's includes (notably `include:_spf.mx.cloudflare.net`) into the existing SPF and then
+  deletes the duplicate. `include:freee.co.jp` and any sending includes are kept. Verify with `check`.
 - Rollback restores DNS from the backup file; changes made to those records after the backup are lost.
 - Disabling the catch-all makes Cloudflare drop mail to unmatched addresses; restore the MX first in a real rollback
   (rollback does both in one run).

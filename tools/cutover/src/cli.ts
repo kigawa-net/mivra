@@ -5,7 +5,7 @@ import {
   type CloudflareClient, type DnsRecord,
 } from './cloudflare.js';
 import {
-  buildDmarc, buildSetupSql, isSpfRecord, mergeSpf, planMxChange, planRestore, planSpfCleanup,
+  buildDmarc, buildSetupSql, extractSpfIncludes, isSpfRecord, mergeSpf, planMxChange, planRestore, planSpfCleanup,
 } from './plan.js';
 import { backupPath, loadBackup, saveBackup, type Backup } from './state.js';
 
@@ -117,10 +117,30 @@ async function cmdApplyEmailRouting(client: CloudflareClient, domain: string, wo
   console.log('Email Routing enabled');
   await createEmailRoutingDns(client, zoneId);
   console.log('Email Routing DNS created');
-  const afterSpf = (await fetchDnsState(client, zoneId, domain)).spf;
-  for (const r of planSpfCleanup(before.spf, afterSpf)) {
-    await deleteDnsRecord(client, zoneId, r.id);
-    console.log(`Removed duplicate SPF added by Email Routing (existing SPF kept): ${show(r)}`);
+  const after = await fetchDnsState(client, zoneId, domain);
+  const addedSpf = planSpfCleanup(before.spf, after.spf);
+  if (addedSpf.length > 0) {
+    // Email Routing adds "include:_spf.mx.cloudflare.net". Keep it by merging its includes into
+    // the existing record before removing the duplicate; otherwise routing SPF breaks.
+    const existing = after.spf.find((r) => before.spf.some((b) => b.id === r.id)) ?? before.spf[0];
+    const includes = addedSpf.flatMap((r) => extractSpfIncludes(r.content));
+    if (existing && includes.length > 0) {
+      const merged = mergeSpf(existing.content, includes);
+      if (after.spf.some((r) => r.id === existing.id)) {
+        await updateDnsRecord(client, zoneId, existing.id, {
+          type: 'TXT', name: existing.name, content: merged, ttl: existing.ttl,
+        });
+      } else {
+        await createDnsRecord(client, zoneId, {
+          type: 'TXT', name: existing.name, content: merged, ttl: existing.ttl,
+        });
+      }
+      console.log(`Merged Email Routing SPF includes into existing SPF: ${merged}`);
+    }
+    for (const r of addedSpf) {
+      await deleteDnsRecord(client, zoneId, r.id);
+      console.log(`Removed duplicate SPF added by Email Routing: ${show(r)}`);
+    }
   }
   await setCatchAllWorker(client, zoneId, worker);
   console.log(`Catch-all -> ${worker}`);

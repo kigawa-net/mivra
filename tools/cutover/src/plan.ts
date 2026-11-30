@@ -13,6 +13,11 @@ export function isSpfRecord(content: string): boolean {
   return /^v=spf1(\s|$)/i.test(unquote(content));
 }
 
+/** include: mechanisms in an SPF record, e.g. ["include:_spf.mx.cloudflare.net"]. */
+export function extractSpfIncludes(content: string): string[] {
+  return unquote(content).split(/\s+/).filter((token) => /^include:/i.test(token));
+}
+
 /**
  * Adds `include:` mechanisms to an existing SPF record, keeping every existing
  * mechanism (e.g. include:freee.co.jp) and its order. New includes are placed
