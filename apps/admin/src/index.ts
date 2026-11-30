@@ -4,10 +4,16 @@ import {
 } from '@mivra/auth';
 import { decodeCursor, encodeCursor, jsonResponse } from '@mivra/api';
 import { queries } from '@mivra/database';
+import { generateUuidV7, type ReceiveQueueMessage } from '@mivra/domain';
+import { StorageKeys, putR2Object } from '@mivra/storage';
 import type { DomainRow, MailboxRow, TenantRow, UserRow } from '@mivra/database';
 
 export interface Env {
   DB: D1Database;
+  MAIL_STORAGE: R2Bucket;
+  RECEIVE_QUEUE: Queue<ReceiveQueueMessage>;
+  /** Shared secret for the bulk import endpoint; the endpoint answers 503 when unset. */
+  IMPORT_TOKEN?: string;
   ENVIRONMENT: string;
   COOKIE_NAME: string;
   SESSION_SECRET: string;
@@ -97,6 +103,113 @@ function log(event: string, fields: Record<string, unknown> = {}) {
   console.log(JSON.stringify({ event, ...fields }));
 }
 
+const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
+const IMPORT_FOLDERS = ['inbox', 'sent', 'drafts', 'trash', 'junk', 'archive'] as const;
+const IMPORT_CONTENT_TYPES = ['message/rfc822', 'application/octet-stream'];
+
+function timingSafeEqual(a: string, b: string): boolean {
+  const encoder = new TextEncoder();
+  const x = encoder.encode(a);
+  const y = encoder.encode(b);
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return diff === 0;
+}
+
+function parseFlag(value: string | null): 0 | 1 | null {
+  if (value === null) return 0;
+  return value === '1' ? 1 : value === '0' ? 0 : null;
+}
+
+async function handleImportMessage(request: Request, env: Env, url: URL): Promise<Response> {
+  const params = url.searchParams;
+  const mailboxId = params.get('mailboxId');
+  const dedupKey = params.get('dedupKey');
+  const folder = params.get('folder') ?? 'inbox';
+  const isRead = parseFlag(params.get('isRead'));
+  const isStarred = parseFlag(params.get('isStarred'));
+  const receivedParam = params.get('receivedAt');
+  const receivedMs = receivedParam === null ? Date.now() : Date.parse(receivedParam);
+
+  if (!mailboxId) return jsonResponse({ error: 'mailboxId is required' }, 400);
+  if (!dedupKey || dedupKey.length > 200) return jsonResponse({ error: 'dedupKey is required (1-200 characters)' }, 400);
+  if (!(IMPORT_FOLDERS as readonly string[]).includes(folder)) return jsonResponse({ error: 'Invalid folder' }, 400);
+  if (isRead === null || isStarred === null) return jsonResponse({ error: 'isRead and isStarred must be 1 or 0' }, 400);
+  if (Number.isNaN(receivedMs)) return jsonResponse({ error: 'receivedAt must be an ISO 8601 date' }, 400);
+  const contentType = (request.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase();
+  if (!IMPORT_CONTENT_TYPES.includes(contentType)) return jsonResponse({ error: 'Content-Type must be message/rfc822 or application/octet-stream' }, 415);
+  const declared = Number.parseInt(request.headers.get('Content-Length') ?? '', 10);
+  if (declared > MAX_IMPORT_BYTES) return jsonResponse({ error: 'Message too large' }, 413);
+
+  const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+  if (!mailbox) return jsonResponse({ error: 'Mailbox not found' }, 404);
+  if (mailbox.status !== 'active') return jsonResponse({ error: 'Mailbox is not active' }, 409);
+
+  const raw = await request.arrayBuffer();
+  const size = raw.byteLength;
+  if (size === 0) return jsonResponse({ error: 'Body is empty' }, 400);
+  if (size > MAX_IMPORT_BYTES) return jsonResponse({ error: 'Message too large' }, 413);
+  if (mailbox.used_bytes + size > mailbox.quota_bytes) return jsonResponse({ error: 'Mailbox quota exceeded' }, 413);
+
+  const existing = await queries.findImportRecord(env.DB, mailbox.tenant_id, dedupKey);
+  if (existing) return jsonResponse({ status: 'duplicate', messageId: existing.message_id }, 200);
+
+  const messageId = generateUuidV7();
+  const receivedAt = new Date(receivedMs).toISOString();
+  const input = {
+    messageId,
+    mailboxMessageId: generateUuidV7(),
+    importRecordId: generateUuidV7(),
+    tenantId: mailbox.tenant_id,
+    mailboxId: mailbox.id,
+    r2RawKey: StorageKeys.rawMessage(mailbox.tenant_id, messageId),
+    sizeBytes: size,
+    folder: folder as (typeof IMPORT_FOLDERS)[number],
+    isRead,
+    isStarred,
+    receivedAt,
+    dedupKey,
+    importedAt: new Date().toISOString(),
+  };
+
+  // 1. Raw object first: D1 rows must never point at a missing object.
+  await putR2Object(env.MAIL_STORAGE, input.r2RawKey, raw, {
+    contentType: 'message/rfc822',
+    customMetadata: { tenantId: mailbox.tenant_id, mailboxId: mailbox.id, source: 'import' },
+  });
+
+  // 2. All D1 writes in one atomic batch. A concurrent import of the same dedupKey fails
+  //    on UNIQUE(tenant_id, dedup_key); then the R2 object is orphaned and removed.
+  try {
+    await env.DB.batch(queries.buildImportStatements(env.DB, input));
+  } catch (error) {
+    await env.MAIL_STORAGE.delete(input.r2RawKey).catch(() => undefined);
+    const raced = await queries.findImportRecord(env.DB, mailbox.tenant_id, dedupKey).catch(() => null);
+    if (raced) return jsonResponse({ status: 'duplicate', messageId: raced.message_id }, 200);
+    throw error;
+  }
+
+  // 3. Hand off to the parser. If that fails, compensate so the client can retry cleanly.
+  const payload: ReceiveQueueMessage = {
+    messageId,
+    tenantId: mailbox.tenant_id,
+    mailboxIds: [mailbox.id],
+    r2RawKey: input.r2RawKey,
+    receivedAt,
+  };
+  try {
+    await env.RECEIVE_QUEUE.send(payload);
+  } catch (error) {
+    await env.DB.batch(queries.buildImportRollbackStatements(env.DB, input)).catch((e) => console.error(JSON.stringify({ event: 'admin_import_rollback_failed', messageId, error: String(e) })));
+    await env.MAIL_STORAGE.delete(input.r2RawKey).catch(() => undefined);
+    console.error(JSON.stringify({ event: 'admin_import_enqueue_failed', messageId, error: error instanceof Error ? error.message : String(error) }));
+    return jsonResponse({ error: 'Failed to enqueue message for parsing' }, 502);
+  }
+
+  log('admin_message_imported', { messageId, mailboxId: mailbox.id, folder, size });
+  return jsonResponse({ status: 'imported', messageId }, 201);
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -113,13 +226,25 @@ export default {
       });
     }
 
-    const session = await requirePlatformAdmin(request, env, env.COOKIE_NAME);
-    if (isResponse(session)) {
+    // Bulk import: shared-secret token for the CLI; a platform_admin session is also accepted.
+    let importAuthorized = false;
+    if (request.method === 'POST' && pathname === '/import/messages') {
+      const presented = request.headers.get('X-Import-Token');
+      if (presented !== null) {
+        if (!env.IMPORT_TOKEN) return jsonResponse({ error: 'Import is not configured' }, 503);
+        if (!timingSafeEqual(presented, env.IMPORT_TOKEN)) return jsonResponse({ error: 'Unauthorized' }, 401);
+        importAuthorized = true;
+      }
+    }
+
+    const session = importAuthorized ? null : await requirePlatformAdmin(request, env, env.COOKIE_NAME);
+    if (session && isResponse(session)) {
       // Browser navigations go to the login screen; API clients keep the JSON 401.
       return wantsHtml(request) ? redirectToLogin(url) : session;
     }
 
     try {
+      if (request.method === 'POST' && pathname === '/import/messages') return await handleImportMessage(request, env, url);
       if (request.method === 'GET' && pathname === '/tenants') {
         const { limit, beforeCreatedAt } = getPagination(url);
         const results = await queries.listTenants(env.DB, limit, beforeCreatedAt);
@@ -128,7 +253,6 @@ export default {
       if (request.method === 'POST' && pathname === '/tenants') {
         const body: unknown = await request.json();
         if (!validObject(body) || typeof body.name !== 'string' || !body.name.trim()) return jsonResponse({ error: 'name is required' }, 400);
-        const { generateUuidV7 } = await import('@mivra/domain');
         const now = new Date().toISOString();
         const tenant: TenantRow = { id: generateUuidV7(), name: body.name.trim(), status: 'active', created_at: now, updated_at: now };
         await queries.insertTenant(env.DB, tenant);

@@ -3,6 +3,7 @@ import type {
   UserRow,
   DomainRow,
   MailboxRow,
+  ImportRecordRow,
   MailboxMemberRow,
   MessageRow,
   MailboxMessageRow,
@@ -110,7 +111,29 @@ export type Queries = {
     mailboxId: string,
     status: 'active' | 'disabled'
   ) => Promise<void>;
+
+  findImportRecord: (db: D1Database, tenantId: string, dedupKey: string) => Promise<ImportRecordRow | null>;
+  /** Statements that atomically store an imported message (run with db.batch). */
+  buildImportStatements: (db: D1Database, input: ImportMessageInput) => D1PreparedStatement[];
+  /** Statements that undo buildImportStatements (compensation when a later step fails). */
+  buildImportRollbackStatements: (db: D1Database, input: ImportMessageInput) => D1PreparedStatement[];
 };
+
+export interface ImportMessageInput {
+  messageId: string;
+  mailboxMessageId: string;
+  importRecordId: string;
+  tenantId: string;
+  mailboxId: string;
+  r2RawKey: string;
+  sizeBytes: number;
+  folder: ImportRecordRow['folder'];
+  isRead: 0 | 1;
+  isStarred: 0 | 1;
+  receivedAt: string;
+  dedupKey: string;
+  importedAt: string;
+}
 
 export const queries: Queries = {
   // Tenant queries
@@ -727,5 +750,45 @@ export const queries: Queries = {
       .prepare('UPDATE mailboxes SET status = ?, updated_at = ? WHERE id = ?')
       .bind(status, now, mailboxId)
       .run();
+  },
+
+  // Import queries
+  async findImportRecord(db: D1Database, tenantId: string, dedupKey: string): Promise<ImportRecordRow | null> {
+    return await db
+      .prepare('SELECT * FROM import_records WHERE tenant_id = ? AND dedup_key = ?')
+      .bind(tenantId, dedupKey)
+      .first<ImportRecordRow>();
+  },
+
+  buildImportStatements(db: D1Database, i: ImportMessageInput): D1PreparedStatement[] {
+    return [
+      db
+        .prepare(
+          'INSERT INTO messages (id, tenant_id, r2_raw_key, message_id_header, subject, size_bytes, parse_status, created_at) VALUES (?, ?, ?, NULL, NULL, ?, ?, ?)'
+        )
+        .bind(i.messageId, i.tenantId, i.r2RawKey, i.sizeBytes, 'stored', i.receivedAt),
+      db
+        .prepare(
+          'INSERT INTO mailbox_messages (id, mailbox_id, message_id, folder, is_read, is_starred, deleted_at, created_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)'
+        )
+        .bind(i.mailboxMessageId, i.mailboxId, i.messageId, i.folder, i.isRead, i.isStarred, i.receivedAt),
+      db
+        .prepare('UPDATE mailboxes SET used_bytes = used_bytes + ?, updated_at = ? WHERE id = ?')
+        .bind(i.sizeBytes, i.importedAt, i.mailboxId),
+      db
+        .prepare(
+          'INSERT INTO import_records (id, tenant_id, mailbox_id, dedup_key, message_id, folder, imported_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        )
+        .bind(i.importRecordId, i.tenantId, i.mailboxId, i.dedupKey, i.messageId, i.folder, i.importedAt),
+    ];
+  },
+
+  buildImportRollbackStatements(db: D1Database, i: ImportMessageInput): D1PreparedStatement[] {
+    return [
+      db.prepare('DELETE FROM import_records WHERE id = ?').bind(i.importRecordId),
+      db.prepare('UPDATE mailboxes SET used_bytes = MAX(used_bytes - ?, 0), updated_at = ? WHERE id = ?').bind(i.sizeBytes, i.importedAt, i.mailboxId),
+      db.prepare('DELETE FROM mailbox_messages WHERE id = ?').bind(i.mailboxMessageId),
+      db.prepare('DELETE FROM messages WHERE id = ?').bind(i.messageId),
+    ];
   },
 };
