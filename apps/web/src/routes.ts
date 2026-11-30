@@ -85,8 +85,10 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       const folder = url.searchParams.get('folder') ?? 'inbox';
       const limit = Math.min(parseInt(url.searchParams.get('limit') ?? '50', 10), 100);
       const before = url.searchParams.get('before') ?? undefined;
+      // Trim and cap so a pathological query cannot blow up the LIKE pattern.
+      const search = (url.searchParams.get('q') ?? '').trim().slice(0, 100) || undefined;
 
-      const items = await queries.listMailboxMessages(env.DB, mailboxId, folder, limit + 1, before);
+      const items = await queries.listMailboxMessages(env.DB, mailboxId, folder, limit + 1, before, search);
       const paginated = paginateResults(items, limit);
 
       return successResponse(paginated);

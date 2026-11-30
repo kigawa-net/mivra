@@ -71,7 +71,7 @@ export type Queries = {
     beforeCreatedAt?: string,
     filters?: { action?: string; actor?: string; targetId?: string }
   ) => Promise<AuditLogRow[]>;
-  listMailboxMessages: (db: D1Database, mailboxId: string, folder: string, limit?: number, beforeCreatedAt?: string) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status'] })[]>;
+  listMailboxMessages: (db: D1Database, mailboxId: string, folder: string, limit?: number, beforeCreatedAt?: string, search?: string) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status'] })[]>;
   getMessageDetails: (db: D1Database, messageId: string) => Promise<{ message: MessageRow; addresses: MessageAddressRow[]; attachments: AttachmentRow[] } | null>;
   insertMessage: (db: D1Database, message: MessageRow) => Promise<void>;
   insertMailboxMessage: (db: D1Database, mailboxMessage: MailboxMessageRow) => Promise<void>;
@@ -465,7 +465,8 @@ export const queries: Queries = {
     mailboxId: string,
     folder: string,
     limit = 50,
-    beforeCreatedAt?: string
+    beforeCreatedAt?: string,
+    search?: string
   ): Promise<
     (MailboxMessageRow & {
       subject: string | null;
@@ -473,13 +474,23 @@ export const queries: Queries = {
       parse_status: MessageRow['parse_status'];
     })[]
   > {
+    // A search spans every folder of the mailbox; otherwise the folder narrows the list.
+    const conditions = ['mm.mailbox_id = ?', 'mm.deleted_at IS NULL'];
+    const params: (string | number)[] = [mailboxId];
+    if (search) {
+      conditions.push('m.subject LIKE ?');
+      params.push(`%${search}%`);
+    } else {
+      conditions.push('mm.folder = ?');
+      params.push(folder);
+    }
+
     let sql = `
       SELECT mm.*, m.subject, m.size_bytes, m.parse_status
       FROM mailbox_messages mm
       INNER JOIN messages m ON m.id = mm.message_id
-      WHERE mm.mailbox_id = ? AND mm.folder = ? AND mm.deleted_at IS NULL
+      WHERE ${conditions.join(' AND ')}
     `;
-    const params: (string | number)[] = [mailboxId, folder];
 
     if (beforeCreatedAt) {
       sql += ' AND mm.created_at < ?';

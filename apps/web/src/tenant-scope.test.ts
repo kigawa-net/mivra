@@ -164,3 +164,29 @@ describe('message actions', () => {
     expect((await patch({})).status).toBe(400);
   });
 });
+
+describe('message search', () => {
+  const mailbox = {
+    id: 'box-1', tenant_id: 'tenant-b', domain_id: 'domain', address: 'box@example.com',
+    quota_bytes: 1, used_bytes: 0, status: 'active', created_at: '', updated_at: '',
+  };
+
+  it('passes a trimmed search term to the query', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    const list = vi.spyOn(queries, 'listMailboxMessages').mockResolvedValue([] as never);
+    session('mailbox_member', 'tenant-b');
+    const response = await get('/api/v1/mailboxes/box-1/messages?q=%20hello%20');
+    expect(response.status).toBe(200);
+    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', 'inbox', 51, undefined, 'hello');
+  });
+
+  it('omits a blank search', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    const list = vi.spyOn(queries, 'listMailboxMessages').mockResolvedValue([] as never);
+    session('mailbox_member', 'tenant-b');
+    await get('/api/v1/mailboxes/box-1/messages?q=%20%20');
+    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', 'inbox', 51, undefined, undefined);
+  });
+});
