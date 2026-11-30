@@ -28,3 +28,4 @@ coverage/
 
 # Vite SPA output
 apps/web/public/
+apps/admin/public/
