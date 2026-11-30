@@ -71,8 +71,13 @@ async function handleLogin(request: Request, env: Env, pathname: string): Promis
     sessionSecret: env.SESSION_SECRET,
   };
   if (pathname === LOGIN_PATH) return beginLogin(request, config);
-  return completeLogin(request, config, async ({ issuer, subject }) => {
-    const user = await queries.findUserByOidc(env.DB, issuer, subject);
+  return completeLogin(request, config, async ({ issuer, subject, email }) => {
+    let user = await queries.findUserByOidc(env.DB, issuer, subject);
+    // Users provisioned by email before their Keycloak subject was known.
+    if (!user && email) {
+      user = await queries.findUserByEmail(env.DB, email);
+      if (user) await queries.updateUserOidc(env.DB, user.id, issuer, subject);
+    }
     if (!user || user.status !== 'active' || !canManagePlatform(user.role)) return null;
     return { userId: user.id, email: user.email, role: user.role };
   });
