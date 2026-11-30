@@ -41,6 +41,20 @@ export function canManageTenant(userRole: UserRole): boolean {
 }
 
 /**
+ * Tenant boundary check. platform_admin is platform-wide; every other role must carry a
+ * tenant claim that matches the resource's tenant. A session without a tenant claim is
+ * denied on purpose (legacy cookies must re-login).
+ */
+export function canAccessTenant(
+  userRole: UserRole,
+  sessionTenantId: string | undefined,
+  resourceTenantId: string
+): boolean {
+  if (userRole === 'platform_admin') return true;
+  return Boolean(sessionTenantId) && sessionTenantId === resourceTenantId;
+}
+
+/**
  * Checks if a user can read emails from a mailbox given global role and mailbox member role.
  */
 export function canReadMailbox(globalRole: UserRole, mailboxRole: MailboxRole | null): boolean {

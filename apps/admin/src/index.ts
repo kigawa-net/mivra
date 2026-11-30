@@ -80,7 +80,7 @@ async function handleLogin(request: Request, env: Env, pathname: string): Promis
   return completeLogin(request, config, async ({ issuer, subject }) => {
     const user = await queries.findUserByOidc(env.DB, issuer, subject);
     if (!user || user.status !== 'active' || !canManagePlatform(user.role)) return null;
-    return { userId: user.id, email: user.email, role: user.role };
+    return { userId: user.id, email: user.email, role: user.role, tenantId: user.tenant_id ?? undefined };
   });
 }
 
