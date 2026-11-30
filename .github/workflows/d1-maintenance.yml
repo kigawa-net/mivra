@@ -53,12 +53,11 @@ jobs:
         env:
           SQL: ${{ inputs.sql }}
         run: |
-          printf '%s\n' "$SQL" > /tmp/maintenance.sql
-          echo "--- SQL ---"
-          cat /tmp/maintenance.sql
+          # pnpm --filter の cwd は apps/web になるため、--config はその配下からの相対パス。
+          # --file だと結果行が表示されないため --command で実行する(複数文は不可)。
           pnpm --filter mivra-web exec wrangler d1 execute DB \
             --remote \
-            --config apps/web/wrangler.toml \
+            --config wrangler.toml \
             --env "${{ inputs.environment }}" \
-            --file /tmp/maintenance.sql \
+            --command "$SQL" \
             --json
