@@ -145,9 +145,29 @@ describe('mivra-admin Worker', () => {
 
   it('updates tenant status', async () => {
     const { env } = setup();
+    const update = vi.spyOn(queries, 'updateTenant').mockResolvedValue(undefined);
     const response = await request('/tenants/tenant-1', env, { method: 'PATCH', body: { status: 'suspended' } });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ success: true, data: { id: 'tenant-1' } });
+    expect(update).toHaveBeenCalledWith(expect.anything(), 'tenant-1', { status: 'suspended' });
+  });
+
+  it('renames a tenant', async () => {
+    const { env } = setup();
+    const update = vi.spyOn(queries, 'updateTenant').mockResolvedValue(undefined);
+    expect((await request('/tenants/tenant-1', env, { method: 'PATCH', body: { name: '  New Name  ' } })).status).toBe(200);
+    expect(update).toHaveBeenCalledWith(expect.anything(), 'tenant-1', { name: 'New Name' });
+    expect((await request('/tenants/tenant-1', env, { method: 'PATCH', body: { name: '   ' } })).status).toBe(400);
+    expect((await request('/tenants/tenant-1', env, { method: 'PATCH', body: {} })).status).toBe(400);
+  });
+
+  it('updates a mailbox quota', async () => {
+    const { env } = setup();
+    const update = vi.spyOn(queries, 'updateMailbox').mockResolvedValue(undefined);
+    expect((await request('/mailboxes/mailbox-1', env, { method: 'PATCH', body: { quota_bytes: 2048 } })).status).toBe(200);
+    expect(update).toHaveBeenCalledWith(expect.anything(), 'mailbox-1', { quota_bytes: 2048 });
+    expect((await request('/mailboxes/mailbox-1', env, { method: 'PATCH', body: { quota_bytes: 0 } })).status).toBe(400);
+    expect((await request('/mailboxes/mailbox-1', env, { method: 'PATCH', body: {} })).status).toBe(400);
   });
 
   it('lists users with an optional tenant filter', async () => {
