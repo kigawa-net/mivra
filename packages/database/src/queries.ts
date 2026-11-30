@@ -5,6 +5,7 @@ import type {
   MailboxRow,
   MailboxMemberRow,
   AliasRow,
+  AuditLogRow,
   MessageRow,
   MailboxMessageRow,
   MessageAddressRow,
@@ -50,6 +51,13 @@ export type Queries = {
   ) => Promise<(AliasRow & { mailbox_address: string })[]>;
   insertAlias: (db: D1Database, alias: AliasRow) => Promise<void>;
   deleteAlias: (db: D1Database, id: string) => Promise<void>;
+
+  insertAuditLog: (db: D1Database, entry: AuditLogRow) => Promise<void>;
+  listAuditLog: (
+    db: D1Database,
+    limit?: number,
+    beforeCreatedAt?: string
+  ) => Promise<AuditLogRow[]>;
   listMailboxMessages: (db: D1Database, mailboxId: string, folder: string, limit?: number, beforeCreatedAt?: string) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status'] })[]>;
   getMessageDetails: (db: D1Database, messageId: string) => Promise<{ message: MessageRow; addresses: MessageAddressRow[]; attachments: AttachmentRow[] } | null>;
   insertMessage: (db: D1Database, message: MessageRow) => Promise<void>;
@@ -332,6 +340,33 @@ export const queries: Queries = {
 
   async deleteAlias(db: D1Database, id: string): Promise<void> {
     await db.prepare('DELETE FROM aliases WHERE id = ?').bind(id).run();
+  },
+
+  // Admin audit log
+  async insertAuditLog(db: D1Database, entry: AuditLogRow): Promise<void> {
+    await db
+      .prepare(
+        'INSERT INTO admin_audit_log (id, actor_user_id, actor_email, action, target_id, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+      )
+      .bind(entry.id, entry.actor_user_id, entry.actor_email, entry.action, entry.target_id, entry.created_at)
+      .run();
+  },
+
+  async listAuditLog(
+    db: D1Database,
+    limit = 50,
+    beforeCreatedAt?: string
+  ): Promise<AuditLogRow[]> {
+    let sql = 'SELECT * FROM admin_audit_log';
+    const params: (string | number)[] = [];
+    if (beforeCreatedAt) {
+      sql += ' WHERE created_at < ?';
+      params.push(beforeCreatedAt);
+    }
+    sql += ' ORDER BY created_at DESC LIMIT ?';
+    params.push(limit + 1);
+    const res = await db.prepare(sql).bind(...params).all<AuditLogRow>();
+    return res.results;
   },
 
   // Message & MailboxMessage queries

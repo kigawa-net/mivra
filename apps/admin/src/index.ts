@@ -50,7 +50,7 @@ function wantsHtml(request: Request): boolean {
   return request.method === 'GET' && (request.headers.get('Accept') ?? '').includes('text/html');
 }
 
-const API_PATH = /^\/(tenants|users|domains|mailboxes|aliases)(\/|$)/;
+const API_PATH = /^\/(tenants|users|domains|mailboxes|aliases|audit)(\/|$)/;
 
 /** Serve the built admin UI. The SPA shell is returned for client-side routes; other files pass through. */
 async function serveUi(request: Request, assets: Fetcher, shell: boolean): Promise<Response> {
@@ -129,6 +129,29 @@ function log(event: string, fields: Record<string, unknown> = {}) {
   console.log(JSON.stringify({ event, ...fields }));
 }
 
+/**
+ * Durable record of a platform-admin mutation. Failures are swallowed (and logged) so an
+ * audit problem never turns a completed change into an error for the caller.
+ */
+async function audit(env: Env, session: SessionData, action: string, targetId?: string | null): Promise<void> {
+  try {
+    await queries.insertAuditLog(env.DB, {
+      id: generateUuidV7(),
+      actor_user_id: session.userId,
+      actor_email: session.email,
+      action,
+      target_id: targetId ?? null,
+      created_at: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error(JSON.stringify({
+      event: 'audit_log_failed',
+      action,
+      error: error instanceof Error ? error.message : String(error),
+    }));
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -160,6 +183,11 @@ export default {
     if (env.ASSETS && wantsHtml(request) && (pathname === '/' || API_PATH.test(pathname))) return serveUi(request, env.ASSETS, true);
 
     try {
+      if (request.method === 'GET' && pathname === '/audit') {
+        const { limit, beforeCreatedAt } = getPagination(url);
+        const results = await queries.listAuditLog(env.DB, limit, beforeCreatedAt);
+        return jsonResponse(page(results, limit));
+      }
       if (request.method === 'GET' && pathname === '/tenants') {
         const { limit, beforeCreatedAt } = getPagination(url);
         const results = await queries.listTenants(env.DB, limit, beforeCreatedAt);
@@ -172,6 +200,7 @@ export default {
         const tenant: TenantRow = { id: generateUuidV7(), name: body.name.trim(), status: 'active', created_at: now, updated_at: now };
         await queries.insertTenant(env.DB, tenant);
         log('admin_tenant_created', { id: tenant.id });
+        await audit(env, session, 'tenant.created', tenant.id);
         return jsonResponse({ success: true, data: { id: tenant.id } }, 201);
       }
 
@@ -191,6 +220,7 @@ export default {
         if (Object.keys(updates).length === 0) return jsonResponse({ error: 'No updatable fields' }, 400);
         await queries.updateTenant(env.DB, tenantMatch[1], updates);
         log('admin_tenant_updated', { id: tenantMatch[1], fields: Object.keys(updates) });
+        await audit(env, session, 'tenant.updated', tenantMatch[1]);
         return jsonResponse({ success: true, data: { id: tenantMatch[1] } });
       }
 
@@ -213,6 +243,7 @@ export default {
         };
         const id = await queries.createUser(env.DB, user);
         log('admin_user_created', { id });
+        await audit(env, session, 'user.created', id);
         return jsonResponse({ success: true, data: { id } }, 201);
       }
       const userMatch = pathname.match(/^\/users\/([^/]+)$/);
@@ -253,11 +284,13 @@ export default {
 
         await queries.updateUser(env.DB, user.id, updates);
         log('admin_user_updated', { id: user.id, fields: Object.keys(updates) });
+        await audit(env, session, 'user.updated', user.id);
         return jsonResponse({ success: true, data: { id: user.id } });
       }
       if (request.method === 'DELETE' && userMatch) {
         await queries.deleteUser(env.DB, userMatch[1]);
         log('admin_user_deleted', { id: userMatch[1] });
+        await audit(env, session, 'user.deleted', userMatch[1]);
         return jsonResponse({ success: true, data: { id: userMatch[1] } });
       }
 
@@ -280,6 +313,7 @@ export default {
         };
         const id = await queries.createDomain(env.DB, domain);
         log('admin_domain_created', { id });
+        await audit(env, session, 'domain.created', id);
         return jsonResponse({ success: true, data: { id } }, 201);
       }
       const domainMatch = pathname.match(/^\/domains\/([^/]+)$/);
@@ -307,6 +341,7 @@ export default {
 
         await queries.updateDomain(env.DB, domainMatch[1], updates);
         log('admin_domain_updated', { id: domainMatch[1], fields: Object.keys(updates) });
+        await audit(env, session, 'domain.updated', domainMatch[1]);
         return jsonResponse({ success: true, data: { id: domainMatch[1] } });
       }
 
@@ -350,6 +385,7 @@ export default {
         };
         await queries.insertMailbox(env.DB, mailbox);
         log('admin_mailbox_created', { id: mailbox.id, tenantId: tenant.id });
+        await audit(env, session, 'mailbox.created', mailbox.id);
         return jsonResponse({ success: true, data: { id: mailbox.id } }, 201);
       }
 
@@ -374,6 +410,7 @@ export default {
           const member = { id: generateUuidV7(), mailbox_id: mailboxId, user_id: user.id, role: body.role as 'owner' | 'member' | 'viewer', created_at: new Date().toISOString() };
           await queries.insertMailboxMember(env.DB, member);
           log('admin_mailbox_member_added', { mailboxId, userId: user.id, role: member.role });
+          await audit(env, session, 'mailbox.member_added', mailboxId);
           return jsonResponse({ success: true, data: { id: member.id } }, 201);
         }
         return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, POST' } });
@@ -384,6 +421,7 @@ export default {
         const [, mailboxId, userId] = mailboxMemberDeleteMatch;
         await queries.deleteMailboxMember(env.DB, mailboxId, userId);
         log('admin_mailbox_member_removed', { mailboxId, userId });
+        await audit(env, session, 'mailbox.member_removed', mailboxId);
         return jsonResponse({ success: true, data: { mailboxId, userId } });
       }
 
@@ -423,12 +461,14 @@ export default {
         const alias = { id: generateUuidV7(), tenant_id: tenant.id, source_address: sourceAddress, mailbox_id: mailbox.id, created_at: new Date().toISOString() };
         await queries.insertAlias(env.DB, alias);
         log('admin_alias_created', { id: alias.id, tenantId: tenant.id, mailboxId: mailbox.id });
+        await audit(env, session, 'alias.created', alias.id);
         return jsonResponse({ success: true, data: { id: alias.id } }, 201);
       }
       const aliasMatch = pathname.match(/^\/aliases\/([^/]+)$/);
       if (request.method === 'DELETE' && aliasMatch) {
         await queries.deleteAlias(env.DB, aliasMatch[1]);
         log('admin_alias_deleted', { id: aliasMatch[1] });
+        await audit(env, session, 'alias.deleted', aliasMatch[1]);
         return jsonResponse({ success: true, data: { id: aliasMatch[1] } });
       }
 
@@ -449,6 +489,7 @@ export default {
         if (Object.keys(updates).length === 0) return jsonResponse({ error: 'No updatable fields' }, 400);
         await queries.updateMailbox(env.DB, mailboxMatch[1], updates);
         log('admin_mailbox_updated', { id: mailboxMatch[1], fields: Object.keys(updates) });
+        await audit(env, session, 'mailbox.updated', mailboxMatch[1]);
         return jsonResponse({ success: true, data: { id: mailboxMatch[1] } });
       }
       return jsonResponse({ error: 'Not found' }, 404);
