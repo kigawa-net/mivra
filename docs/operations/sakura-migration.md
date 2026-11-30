@@ -37,10 +37,11 @@ This document covers **only the import of existing mail** from the Sakura mailbo
 ```bash
 pnpm install
 read -rs MIVRA_IMAP_PASSWORD; export MIVRA_IMAP_PASSWORD
+read -rs MIVRA_IMPORT_TOKEN; export MIVRA_IMPORT_TOKEN   # do not pass --token: pnpm echoes the command line
 
 # 1. Dry run
 pnpm --filter mivra-imap-import start -- --host xxx.sakura.ne.jp --user me@example.com \
-  --mailbox-id <uuid> --api-url https://mivra-admin.kigawa.net --token <token> --dry-run
+  --mailbox-id <uuid> --api-url https://mivra-admin.kigawa.net --dry-run
 # 2. Small trial
 pnpm --filter mivra-imap-import start -- ... --folder INBOX --limit 5
 # 3. Full import

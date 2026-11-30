@@ -9,6 +9,7 @@ const NAME_TO_FOLDER: Record<string, MivraFolder> = {
   sent: 'sent',
   'sent items': 'sent',
   '送信済み': 'sent',
+  draft: 'drafts',
   drafts: 'drafts',
   '下書き': 'drafts',
   trash: 'trash',

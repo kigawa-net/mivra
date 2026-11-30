@@ -8,6 +8,7 @@ describe('mapFolder', () => {
     ['Sent', 'sent'],
     ['Sent Items', 'sent'],
     ['送信済み', 'sent'],
+    ['Draft', 'drafts'],
     ['Drafts', 'drafts'],
     ['下書き', 'drafts'],
     ['Trash', 'trash'],

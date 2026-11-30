@@ -23,29 +23,31 @@ You need:
 The password is read from the environment only; it is never accepted as an argument.
 
 ```bash
-export MIVRA_IMAP_PASSWORD='...'          # avoid shell history, e.g. read -rs MIVRA_IMAP_PASSWORD
+read -rs MIVRA_IMAP_PASSWORD; export MIVRA_IMAP_PASSWORD
+read -rs MIVRA_IMPORT_TOKEN; export MIVRA_IMPORT_TOKEN   # do not pass --token: pnpm echoes the command line
 
 # 1. Dry run: lists folders and counts what would be sent, sends nothing
 pnpm --filter mivra-imap-import start -- \
   --host xxx.sakura.ne.jp --user me@example.com --mailbox-id <uuid> \
-  --api-url https://mivra-admin.kigawa.net --token <token> --dry-run
+  --api-url https://mivra-admin.kigawa.net --dry-run
 
 # 2. Try a few messages of a single folder
 pnpm --filter mivra-imap-import start -- \
   --host xxx.sakura.ne.jp --user me@example.com --mailbox-id <uuid> \
-  --api-url https://mivra-admin.kigawa.net --token <token> --folder INBOX --limit 5
+  --api-url https://mivra-admin.kigawa.net --folder INBOX --limit 5
 
 # 3. Everything
 pnpm --filter mivra-imap-import start -- \
   --host xxx.sakura.ne.jp --user me@example.com --mailbox-id <uuid> \
-  --api-url https://mivra-admin.kigawa.net --token <token>
+  --api-url https://mivra-admin.kigawa.net
 ```
 
 | Option | Meaning |
 | --- | --- |
 | `--host`, `--user` | IMAP server and login (required) |
 | `--port` | IMAPS port, default 993 |
-| `--mailbox-id`, `--api-url`, `--token` | Target mailbox and admin API (required unless `--dry-run`). `--token` can also come from `MIVRA_IMPORT_TOKEN` |
+| `--mailbox-id`, `--api-url` | Target mailbox and admin API (required unless `--dry-run`) |
+| `MIVRA_IMPORT_TOKEN` | Import token (env var; preferred over `--token`, which pnpm echoes) |
 | `--folder <path>` | Only this IMAP folder (exact path as listed, e.g. `INBOX`) |
 | `--limit <n>` | Stop after n messages (counted across folders) |
 | `--since <date>` | Only messages with INTERNALDATE on/after this ISO date (e.g. `2020-01-01`) |
