@@ -129,6 +129,7 @@ function parseFlag(value: string | null): 0 | 1 | null {
 async function handleImportMessage(request: Request, env: Env, url: URL): Promise<Response> {
   const params = url.searchParams;
   const mailboxId = params.get('mailboxId');
+  const address = params.get('address')?.trim().toLowerCase();
   const dedupKey = params.get('dedupKey');
   const folder = params.get('folder') ?? 'inbox';
   const isRead = parseFlag(params.get('isRead'));
@@ -136,7 +137,8 @@ async function handleImportMessage(request: Request, env: Env, url: URL): Promis
   const receivedParam = params.get('receivedAt');
   const receivedMs = receivedParam === null ? Date.now() : Date.parse(receivedParam);
 
-  if (!mailboxId) return jsonResponse({ error: 'mailboxId is required' }, 400);
+  if (!mailboxId && !address) return jsonResponse({ error: 'mailboxId or address is required' }, 400);
+  if (mailboxId && address) return jsonResponse({ error: 'Specify either mailboxId or address, not both' }, 400);
   if (!dedupKey || dedupKey.length > 200) return jsonResponse({ error: 'dedupKey is required (1-200 characters)' }, 400);
   if (!(IMPORT_FOLDERS as readonly string[]).includes(folder)) return jsonResponse({ error: 'Invalid folder' }, 400);
   if (isRead === null || isStarred === null) return jsonResponse({ error: 'isRead and isStarred must be 1 or 0' }, 400);
@@ -146,7 +148,10 @@ async function handleImportMessage(request: Request, env: Env, url: URL): Promis
   const declared = Number.parseInt(request.headers.get('Content-Length') ?? '', 10);
   if (declared > MAX_IMPORT_BYTES) return jsonResponse({ error: 'Message too large' }, 413);
 
-  const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+  // External-domain relays resolve the mailbox from the envelope recipient.
+  const mailbox = mailboxId
+    ? await queries.findMailboxById(env.DB, mailboxId)
+    : await queries.findMailboxByAddress(env.DB, address as string);
   if (!mailbox) return jsonResponse({ error: 'Mailbox not found' }, 404);
   if (mailbox.status !== 'active') return jsonResponse({ error: 'Mailbox is not active' }, 409);
 

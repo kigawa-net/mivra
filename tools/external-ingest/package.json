@@ -1,0 +1,10 @@
+{
+  "name": "mivra-external-ingest",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit"
+  }
+}

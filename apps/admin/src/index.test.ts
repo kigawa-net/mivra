@@ -223,6 +223,19 @@ describe('POST /import/messages', () => {
     expect(send).toHaveBeenCalledWith({ messageId: json.messageId, tenantId: 'tenant-1', mailboxIds: ['mb-1'], r2RawKey: rawKey, receivedAt: '2020-01-02T03:04:05.000Z' });
   });
 
+  it('resolves the mailbox from the envelope address', async () => {
+    const { env, send } = importSetup();
+    const response = await importRequest(env, 'address=Ruriko@Kigawa.net&dedupKey=ext:1', { token: 'import-secret' });
+    expect(response.status).toBe(201);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'tenant-1', mailboxIds: ['mb-1'] }));
+  });
+
+  it('rejects mailboxId and address together', async () => {
+    const { env } = importSetup();
+    const response = await importRequest(env, 'mailboxId=mb-1&address=ruriko@kigawa.net&dedupKey=ext:2', { token: 'import-secret' });
+    expect(response.status).toBe(400);
+  });
+
   it('accepts a platform_admin session', async () => {
     const { env } = importSetup();
     const sessionToken = await createSessionToken({ userId: 'user-1', email: 'admin@example.com', role: 'platform_admin' }, secret);

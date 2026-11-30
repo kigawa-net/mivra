@@ -1,0 +1,13 @@
+name = "external-domain-mail-relay"
+main = "src/index.ts"
+compatibility_date = "2026-11-30"
+
+[observability]
+enabled = true
+
+[vars]
+# Mivra admin Worker. Override per environment if needed.
+MIVRA_ADMIN_URL = "https://mivra-admin.kigawa.net"
+
+# MIVRA_IMPORT_TOKEN is a Worker secret:
+#   wrangler secret put MIVRA_IMPORT_TOKEN
