@@ -8,6 +8,7 @@ import type { DomainRow, MailboxRow, TenantRow, UserRow } from '@mivra/database'
 
 export interface Env {
   DB: D1Database;
+  ASSETS?: Fetcher;
   ENVIRONMENT: string;
   COOKIE_NAME: string;
   SESSION_SECRET: string;
@@ -43,6 +44,17 @@ function isResponse(value: SessionData | Response): value is Response {
 
 function wantsHtml(request: Request): boolean {
   return request.method === 'GET' && (request.headers.get('Accept') ?? '').includes('text/html');
+}
+
+const API_PATH = /^\/(tenants|users|domains|mailboxes)(\/|$)/;
+
+/** Serve the built admin UI. The SPA shell is returned for client-side routes; other files pass through. */
+async function serveUi(request: Request, assets: Fetcher, shell: boolean): Promise<Response> {
+  if (!shell) return assets.fetch(request);
+  const response = await assets.fetch(new Request(new URL('/index.html', request.url), request));
+  const headers = new Headers(response.headers);
+  headers.set('Cache-Control', 'no-store');
+  return new Response(response.body, { status: response.status, headers });
 }
 
 function redirectToLogin(url: URL): Response {
@@ -113,11 +125,19 @@ export default {
       });
     }
 
+    // Static UI files (JS/CSS/...) need no session; API-shaped paths never reach the asset binding.
+    if (env.ASSETS && (request.method === 'GET' || request.method === 'HEAD') && pathname !== '/' && !API_PATH.test(pathname)) {
+      return serveUi(request, env.ASSETS, false);
+    }
+
     const session = await requirePlatformAdmin(request, env, env.COOKIE_NAME);
     if (isResponse(session)) {
       // Browser navigations go to the login screen; API clients keep the JSON 401.
       return wantsHtml(request) ? redirectToLogin(url) : session;
     }
+
+    // Authenticated browser navigation (Accept: text/html) gets the SPA; API clients fall through to JSON.
+    if (env.ASSETS && wantsHtml(request) && (pathname === '/' || API_PATH.test(pathname))) return serveUi(request, env.ASSETS, true);
 
     try {
       if (request.method === 'GET' && pathname === '/tenants') {

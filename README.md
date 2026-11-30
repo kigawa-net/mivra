@@ -5,7 +5,7 @@ Mivra is a modern, high-reliability, multi-domain and multi-tenant webmail platf
 ## Overview & Architecture
 
 - **Web & API Worker (`apps/web`)**: Serves web static assets and REST API endpoints (`/api/v1/*`), with Keycloak OIDC authentication (authorization code + PKCE). Unauthenticated browser requests are redirected to the Keycloak login page; API requests receive JSON 401s.
-- **Admin Worker (`apps/admin`)**: Platform-admin operations API (user and mailbox management) with the same Keycloak OIDC flow. The web and admin Workers share `SESSION_SECRET` and the `mivra_session` cookie, so a login on either Worker authenticates requests on both.
+- **Admin Worker (`apps/admin`)**: Platform-admin operations API (user and mailbox management) with the same Keycloak OIDC flow. The web and admin Workers share `SESSION_SECRET` and the `mivra_session` cookie, so a login on either Worker authenticates requests on both. The Worker also serves the admin SPA (`apps/admin-ui`) at `/`: browser navigations (`Accept: text/html`) get the UI shell, while API clients (`Accept: application/json`) get JSON on the same paths.
 - **Receiver Worker (`apps/receiver`)**: Receives incoming emails from Cloudflare Email Routing, validates recipient and mailbox quotas, saves raw MIME `.eml` to Cloudflare R2, and enqueues parsing jobs.
 - **Parser Worker (`apps/parser`)**: Consumes incoming mail events from Cloudflare Queues, parses MIME headers and body parts, stores attachments in Cloudflare R2, and commits metadata to Cloudflare D1.
 - **Sender Worker (`apps/sender`)**: Consumes outbound mail jobs from Cloudflare Queues and reliably delivers raw MIME messages via Amazon SES API v2.
@@ -16,6 +16,7 @@ Mivra is a modern, high-reliability, multi-domain and multi-tenant webmail platf
 .
 ├── apps/
 │   ├── admin/        # Platform-admin Worker (user & mailbox management)
+│   ├── admin-ui/     # React / Vite admin SPA (served by the admin Worker)
 │   ├── web/          # API Worker & generated SPA assets
 │   ├── web-ui/       # React / Vite mailbox SPA
 │   ├── receiver/     # Email Routing receiver Worker

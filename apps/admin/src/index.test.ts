@@ -54,6 +54,57 @@ describe('mivra-admin Worker', () => {
     expect(response.headers.get('Location')).toBe('/auth/login?returnTo=%2Ftenants%3Flimit%3D5');
   });
 
+  describe('admin UI (SPA)', () => {
+    function withAssets(env: Env) {
+      const fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
+        if (path === '/index.html') return new Response('<html><div id="root"></div></html>', { headers: { 'Content-Type': 'text/html' } });
+        if (path === '/assets/app.js') return new Response('console.log(1)', { headers: { 'Content-Type': 'text/javascript' } });
+        return new Response('Not found', { status: 404 });
+      });
+      return { ...env, ASSETS: { fetch } as unknown as Fetcher };
+    }
+    async function get(path: string, env: Env, accept: string) {
+      const token = await createSessionToken({ userId: 'user-1', email: 'admin@example.com', role: 'platform_admin' }, secret);
+      return worker.fetch(new Request(`https://admin.example.com${path}`, { headers: { Cookie: `${env.COOKIE_NAME}=${token}`, Accept: accept } }), env);
+    }
+
+    it('serves index.html for authenticated HTML navigations, including API-shaped paths', async () => {
+      const { env } = setup();
+      const withUi = withAssets(env);
+      for (const path of ['/', '/tenants', '/users', '/domains', '/mailboxes']) {
+        const response = await get(path, withUi, 'text/html,application/xhtml+xml');
+        expect(response.status).toBe(200);
+        expect(response.headers.get('Content-Type')).toContain('text/html');
+        expect(await response.text()).toContain('id="root"');
+      }
+    });
+
+    it('keeps returning JSON for the same paths when Accept is application/json', async () => {
+      const { env } = setup();
+      const response = await get('/tenants', withAssets(env), 'application/json');
+      expect(response.headers.get('Content-Type')).toContain('application/json');
+      expect(await response.json()).toMatchObject({ items: [{ id: 'tenant-1' }] });
+    });
+
+    it('serves static assets without a session and still redirects unauthenticated HTML navigations', async () => {
+      const { env } = setup();
+      const withUi = withAssets(env);
+      const asset = await worker.fetch(new Request('https://admin.example.com/assets/app.js', { headers: { Accept: '*/*' } }), withUi);
+      expect(asset.status).toBe(200);
+      expect(await asset.text()).toBe('console.log(1)');
+      const nav = await worker.fetch(new Request('https://admin.example.com/users', { headers: { Accept: 'text/html' } }), withUi);
+      expect(nav.status).toBe(302);
+      expect(nav.headers.get('Location')).toBe('/auth/login?returnTo=%2Fusers');
+    });
+
+    it('does not let POST to an API path fall into the SPA', async () => {
+      const { env } = setup();
+      const response = await request('/tenants', withAssets(env), { method: 'POST', body: { name: 'X' } });
+      expect(response.status).toBe(201);
+    });
+  });
+
   it('clears the session cookie and returns to login on logout', async () => {
     const { env } = setup();
     const response = await worker.fetch(new Request('https://admin.example.com/auth/logout', { method: 'POST' }), env);
