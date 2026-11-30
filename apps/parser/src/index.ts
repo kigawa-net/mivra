@@ -87,7 +87,7 @@ async function parseMimeMessage(rawEml: string): Promise<ParsedMessage> {
   if (!root) throw new Error('Failed to parse MIME structure');
   const result: ParsedMessage = {
     messageIdHeader: extractHeaderValue(root.headers, 'message-id'),
-    subject: extractHeaderValue(root.headers, 'subject'),
+    subject: decodeMimeWords(extractHeaderValue(root.headers, 'subject')),
     attachments: [],
     bodyText: null,
     bodyHtml: null,
@@ -126,6 +126,42 @@ async function parseMimeMessage(rawEml: string): Promise<ParsedMessage> {
     result.bodyHtml = `<pre>${escapeHtml(result.bodyText)}</pre>`;
   }
   return result;
+}
+
+/** Decodes RFC 2047 encoded-words (e.g. =?ISO-2022-JP?B?...?=) in header values. */
+export function decodeMimeWords(value: string | null): string | null {
+  if (value === null) return null;
+  // Adjacent encoded-words separated only by whitespace are one logical value (RFC 2047 6.2).
+  const joined = value.replace(/(\?=)\s+(=\?)/g, '$1$2');
+  return joined.replace(
+    /=\?([^?]+)\?([BbQq])\?([^?]*)\?=/g,
+    (match, charset: string, encoding: string, text: string) => {
+      try {
+        const bytes = encoding.toUpperCase() === 'B'
+          ? Uint8Array.from(atob(text), (char) => char.charCodeAt(0))
+          : decodeQuotedPrintableWord(text);
+        return new TextDecoder(charset).decode(bytes);
+      } catch {
+        return match;
+      }
+    }
+  );
+}
+
+/** RFC 2047 "Q" encoding: "_" is a space and "=XX" is a raw byte. */
+function decodeQuotedPrintableWord(text: string): Uint8Array {
+  const normalized = text.replace(/_/g, ' ');
+  const bytes: number[] = [];
+  for (let i = 0; i < normalized.length; i++) {
+    const pair = normalized.slice(i + 1, i + 3);
+    if (normalized[i] === '=' && /^[0-9a-fA-F]{2}$/.test(pair)) {
+      bytes.push(Number.parseInt(pair, 16));
+      i += 2;
+    } else {
+      bytes.push(normalized.charCodeAt(i));
+    }
+  }
+  return Uint8Array.from(bytes);
 }
 
 function splitHeaders(rawEml: string): { headers: string; body: string } {
@@ -265,7 +301,7 @@ function parseMessageAddresses(rawEml: string, messageId = ''): MessageAddressRo
       const parsed = parseEmailAddress(entry);
       if (parsed) addresses.push({
         id: crypto.randomUUID(), message_id: messageId, type,
-        address: parsed.address, display_name: parsed.displayName,
+        address: parsed.address, display_name: decodeMimeWords(parsed.displayName),
       });
     }
   }
