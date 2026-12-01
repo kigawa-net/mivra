@@ -34,6 +34,8 @@ export const api = {
   },
   details: (id: string, signal?: AbortSignal) => request<MessageDetails>(`/messages/${encodeURIComponent(id)}`, { signal }),
   body: (id: string, signal?: AbortSignal) => request<{ content: string }>(`/messages/${encodeURIComponent(id)}/body?format=text`, { signal }),
+  emptyTrash: (mailboxId: string) =>
+    request<{ deleted: number; remaining: number }>(`/mailboxes/${encodeURIComponent(mailboxId)}/trash/empty`, { method: 'POST' }),
   deleteMessage: (mailboxId: string, id: string) =>
     request<{ id: string }>(`/mailboxes/${encodeURIComponent(mailboxId)}/messages/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   updateMessage: (mailboxId: string, id: string, patch: { is_read?: number; is_starred?: number; folder?: string }) =>

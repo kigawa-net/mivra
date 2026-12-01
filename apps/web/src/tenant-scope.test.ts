@@ -272,3 +272,51 @@ describe('permanent delete', () => {
     expect((await del(storageEnv(vi.fn()))).status).toBe(404);
   });
 });
+
+describe('empty trash', () => {
+  const mailbox = {
+    id: 'box-1', tenant_id: 'tenant-b', domain_id: 'domain', address: 'box@example.com',
+    quota_bytes: 1000, used_bytes: 100, status: 'active', created_at: '', updated_at: '',
+  };
+  const row = (id: string, messageId: string, size: number) => ({
+    id, mailbox_id: 'box-1', message_id: messageId, folder: 'trash',
+    is_read: 1, is_starred: 0, deleted_at: null, created_at: '', size_bytes: size,
+  });
+
+  function post(envWithStorage: Env) {
+    return handleApiRequest(new Request('https://mail.example.com/api/v1/mailboxes/box-1/trash/empty', {
+      method: 'POST',
+    }), envWithStorage);
+  }
+
+  it('deletes placements, frees quota and purges orphaned messages', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    vi.spyOn(queries, 'listTrashMessages').mockResolvedValue([row('mm-1', 'm-1', 10), row('mm-2', 'm-2', 5)] as never);
+    const removePlacement = vi.spyOn(queries, 'deleteMailboxMessage').mockResolvedValue(undefined);
+    const decrement = vi.spyOn(queries, 'decrementMailboxUsedBytes').mockResolvedValue(undefined);
+    vi.spyOn(queries, 'countMailboxMessagesForMessage').mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+    vi.spyOn(queries, 'findMessageById').mockResolvedValue({ id: 'm-1', tenant_id: 'tenant-b', size_bytes: 10 } as never);
+    vi.spyOn(queries, 'findMessageAttachments').mockResolvedValue([{ id: 'att-1' }] as never);
+    const deleteMessage = vi.spyOn(queries, 'deleteMessage').mockResolvedValue(undefined);
+    vi.spyOn(queries, 'countTrashMessages').mockResolvedValue(0);
+    const storageDelete = vi.fn().mockResolvedValue(undefined);
+    session('mailbox_member', 'tenant-b');
+
+    const response = await post({ ...env, MAIL_STORAGE: { delete: storageDelete } } as unknown as Env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, data: { deleted: 2, remaining: 0 } });
+    expect(removePlacement).toHaveBeenCalledTimes(2);
+    expect(decrement).toHaveBeenCalledWith(expect.anything(), 'box-1', 15);
+    expect(deleteMessage).toHaveBeenCalledOnce();
+    expect(deleteMessage).toHaveBeenCalledWith(expect.anything(), 'tenant-b', 'm-1');
+    expect(storageDelete.mock.calls[0][0]).toContain('tenants/tenant-b/messages/m-1/raw.eml');
+  });
+
+  it('rejects another tenant', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'listTrashMessages').mockResolvedValue([] as never);
+    session('mailbox_member', 'tenant-a');
+    expect((await post({ ...env, MAIL_STORAGE: { delete: vi.fn() } } as unknown as Env)).status).toBe(403);
+  });
+});
