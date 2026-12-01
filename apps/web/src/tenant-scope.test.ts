@@ -320,3 +320,57 @@ describe('empty trash', () => {
     expect((await post({ ...env, MAIL_STORAGE: { delete: vi.fn() } } as unknown as Env)).status).toBe(403);
   });
 });
+
+describe('attachment download', () => {
+  const message = {
+    id: 'message-1', tenant_id: 'tenant-b', r2_raw_key: 'raw', message_id_header: null,
+    subject: 'hello', size_bytes: 10, parse_status: 'ready', created_at: '',
+  };
+  const attachment = {
+    id: 'att-1', message_id: 'message-1', r2_key: 'tenants/tenant-b/messages/message-1/attachments/att-1',
+    filename: 'report.pdf', content_type: 'application/pdf', size_bytes: 3,
+    content_id: null, is_inline: 0, created_at: '',
+  };
+
+  function storageEnv(get: ReturnType<typeof vi.fn>) {
+    return { ...env, MAIL_STORAGE: { get } } as unknown as Env;
+  }
+
+  function getFile(envWithStorage: Env, id = 'att-1') {
+    return handleApiRequest(new Request(`https://mail.example.com/api/v1/messages/message-1/attachments/${id}`), envWithStorage);
+  }
+
+  function allow(attachments: unknown[] = [attachment]) {
+    vi.spyOn(queries, 'getMessageDetails').mockResolvedValue({ message, addresses: [], attachments } as never);
+  }
+
+  it('streams the attachment with a download filename', async () => {
+    allow();
+    const get = vi.fn().mockResolvedValue({ body: new Response('abc').body });
+    session('mailbox_member', 'tenant-b');
+
+    const response = await getFile(storageEnv(get));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Type')).toBe('application/pdf');
+    expect(response.headers.get('Content-Disposition')).toContain('filename="report.pdf"');
+    expect(get).toHaveBeenCalledWith('tenants/tenant-b/messages/message-1/attachments/att-1');
+  });
+
+  it('rejects another tenant, an unknown attachment and a missing object', async () => {
+    allow();
+    session('mailbox_member', 'tenant-a');
+    expect((await getFile(storageEnv(vi.fn()))).status).toBe(403);
+
+    session('mailbox_member', 'tenant-b');
+    expect((await getFile(storageEnv(vi.fn()), 'nope')).status).toBe(404);
+
+    const get = vi.fn().mockResolvedValue(null);
+    expect((await getFile(storageEnv(get))).status).toBe(404);
+  });
+
+  it('returns 404 when the message does not exist', async () => {
+    vi.spyOn(queries, 'getMessageDetails').mockResolvedValue(null);
+    session('mailbox_member', 'tenant-b');
+    expect((await getFile(storageEnv(vi.fn()))).status).toBe(404);
+  });
+});

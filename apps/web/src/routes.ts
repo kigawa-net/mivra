@@ -309,6 +309,41 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       });
     }
 
+    // 5b. Attachment download: GET /api/v1/messages/:id/attachments/:attachmentId
+    const attachmentMatch = path.match(/^\/api\/v1\/messages\/([^/]+)\/attachments\/([^/]+)$/);
+    if (attachmentMatch && method === 'GET') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const [, messageId, attachmentId] = attachmentMatch;
+
+      const details = await queries.getMessageDetails(env.DB, messageId);
+      if (!details) {
+        throw new NotFoundError('Message', messageId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, details.message.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this message.');
+      }
+
+      const attachment = details.attachments.find((item) => item.id === attachmentId);
+      if (!attachment) {
+        throw new NotFoundError('Attachment', attachmentId);
+      }
+      const object = await env.MAIL_STORAGE.get(attachment.r2_key);
+      if (!object) {
+        throw new NotFoundError('Attachment', attachmentId);
+      }
+
+      // Strip characters that would break the quoted filename; keep the UTF-8 form for real names.
+      const fallbackName = attachment.filename.replace(/["\\\r\n]/g, '_');
+      return new Response(object.body, {
+        headers: {
+          'Content-Type': attachment.content_type || 'application/octet-stream',
+          'Content-Disposition': `attachment; filename="${fallbackName}"; filename*=UTF-8''${encodeURIComponent(attachment.filename)}`,
+          'Content-Length': String(attachment.size_bytes),
+          'Cache-Control': 'private, no-store',
+        },
+      });
+    }
+
     // 6. Send email request: POST /api/v1/messages/send
     if (path === '/api/v1/messages/send' && method === 'POST') {
       const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
