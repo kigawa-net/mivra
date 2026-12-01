@@ -52,7 +52,8 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const { data, loading, error } = useResource(load);
   const loadCounts = useCallback((signal: AbortSignal) => api.counts(mailbox.id, signal), [mailbox.id, revision]);
   const { data: counts } = useResource(loadCounts);
-  const loadAliases = useCallback((signal: AbortSignal) => api.aliases(mailbox.id, signal), [mailbox.id, revision]);
+  const composerOpen = composing || reply !== null || draft !== null;
+  const loadAliases = useCallback((signal: AbortSignal) => api.aliases(mailbox.id, signal), [mailbox.id, revision, composerOpen]);
   const { data: aliases, error: aliasesError } = useResource(loadAliases);
   const aliasAddresses = useMemo(() => (aliases ?? []).map((a) => a.source_address), [aliases]);
   const fromOptions = useMemo(() => [mailbox.address, ...aliasAddresses], [mailbox.address, aliasAddresses]);
