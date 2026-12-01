@@ -645,6 +645,18 @@ describe('mivra-admin Worker', () => {
     });
   });
 
+
+  describe('dashboard stats', () => {
+    it('returns platform-wide counts', async () => {
+      const { env } = setup();
+      const stats = { tenants: 2, users: 5, suspendedUsers: 1, domains: 3, mailboxes: 7, messages: 42 };
+      vi.spyOn(queries, 'getAdminStats').mockResolvedValue(stats);
+      const response = await request('/stats', env);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(stats);
+    });
+  });
+
   it('returns 404 for unknown routes', async () => {
     const { env } = setup();
     expect((await request('/missing', env)).status).toBe(404);
