@@ -111,6 +111,7 @@ export type Queries = {
   findMessageAttachments: (db: D1Database, messageId: string) => Promise<AttachmentRow[]>;
   deleteMessage: (db: D1Database, tenantId: string, messageId: string) => Promise<void>;
   insertMessageAddress: (db: D1Database, address: MessageAddressRow) => Promise<void>;
+  searchContacts: (db: D1Database, tenantId: string, query: string, limit?: number) => Promise<{ address: string; display_name: string | null }[]>;
   deleteMessageAddresses: (db: D1Database, messageId: string) => Promise<void>;
   updateMessageSubjectAndSize: (db: D1Database, messageId: string, subject: string | null, sizeBytes: number) => Promise<void>;
   insertAttachment: (db: D1Database, attachment: AttachmentRow) => Promise<void>;
@@ -947,6 +948,27 @@ export const queries: Queries = {
   },
 
   // MessageAddress queries
+  async searchContacts(
+    db: D1Database,
+    tenantId: string,
+    query: string,
+    limit = 20
+  ): Promise<{ address: string; display_name: string | null }[]> {
+    const res = await db
+      .prepare(
+        `SELECT DISTINCT ma.address, ma.display_name
+         FROM message_addresses ma
+         INNER JOIN messages m ON m.id = ma.message_id
+         WHERE m.tenant_id = ? AND ma.type IN ('from', 'to', 'cc')
+           AND (ma.address LIKE ? OR ma.display_name LIKE ?)
+         ORDER BY ma.address
+         LIMIT ?`
+      )
+      .bind(tenantId, `%${query}%`, `%${query}%`, limit)
+      .all<{ address: string; display_name: string | null }>();
+    return res.results;
+  },
+
   async deleteMessageAddresses(db: D1Database, messageId: string): Promise<void> {
     await db.prepare('DELETE FROM message_addresses WHERE message_id = ?').bind(messageId).run();
   },
