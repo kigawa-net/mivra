@@ -82,3 +82,23 @@ describe('attachments', () => {
     expect(() => buildOutboundMime({ ...base, attachments: [{ filename: 'a\r\nBcc: x', contentType: 'text/plain', data }] }, 'me@example.com')).toThrow();
   });
 });
+
+describe('threading headers', () => {
+  const base = { to: ['a@example.com'], subject: 'Re: hi', text: 'hello' };
+
+  it('adds In-Reply-To and References for a reply', () => {
+    const mime = buildOutboundMime({ ...base, inReplyTo: '<orig@example.com>' }, 'me@example.com');
+    expect(mime).toContain('In-Reply-To: <orig@example.com>');
+    expect(mime).toContain('References: <orig@example.com>');
+  });
+
+  it('omits them for a new mail', () => {
+    const mime = buildOutboundMime(base, 'me@example.com');
+    expect(mime).not.toContain('In-Reply-To:');
+  });
+
+  it('rejects a malformed inReplyTo', () => {
+    expect(() => buildOutboundMime({ ...base, inReplyTo: 'orig@example.com' }, 'me@example.com')).toThrow();
+    expect(() => buildOutboundMime({ ...base, inReplyTo: '<a@b>\r\nBcc: x@y' }, 'me@example.com')).toThrow();
+  });
+});
