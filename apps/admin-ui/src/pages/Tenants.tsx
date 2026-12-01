@@ -1,17 +1,25 @@
 import { useState, type FormEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api, type Status, type Tenant } from '../api';
 import { EmptyState, LoadMore, Notice, PageHeader, StatusSelect, TableWrap } from '../components';
 import { formatDateTime } from '../format';
-import { errorText, usePagedList } from '../hooks';
+import { errorText, usePagedList, useStoredTenant } from '../hooks';
 
 const STATUSES: readonly Status[] = ['active', 'suspended', 'deleted'];
 
 export default function Tenants() {
   const list = usePagedList<Tenant>('/tenants', {});
+  const navigate = useNavigate();
+  const [, setStoredTenant] = useStoredTenant();
   const [name, setName] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const [draftName, setDraftName] = useState('');
   const [error, setError] = useState('');
+
+  const openRelated = (tenantId: string, path: string) => {
+    setStoredTenant(tenantId);
+    navigate(path);
+  };
 
   const run = async (action: () => Promise<unknown>) => {
     setError('');
@@ -57,7 +65,14 @@ export default function Tenants() {
                         <button onClick={() => setEditing(null)}>キャンセル</button>
                       </>
                     ) : (
-                      <button onClick={() => { setEditing(t.id); setDraftName(t.name); }}>名前を変更</button>
+                      <>
+                        <span className="row-links">
+                          <button type="button" className="link-button" title="このテナントのユーザー" onClick={() => openRelated(t.id, '/users')}>ユーザー</button>
+                          <button type="button" className="link-button" title="このテナントのメールボックス" onClick={() => openRelated(t.id, '/mailboxes')}>メールボックス</button>
+                          <button type="button" className="link-button" title="このテナントのドメイン" onClick={() => openRelated(t.id, '/domains')}>ドメイン</button>
+                        </span>
+                        <button onClick={() => { setEditing(t.id); setDraftName(t.name); }}>名前を変更</button>
+                      </>
                     )}
                   </div>
                 </td>
