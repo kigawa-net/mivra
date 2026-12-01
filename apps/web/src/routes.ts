@@ -652,6 +652,26 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       });
     }
 
+    // 5a2. Other messages in the same conversation: GET /api/v1/messages/:id/thread
+    const threadMatch = path.match(/^\/api\/v1\/messages\/([^/]+)\/thread$/);
+    if (threadMatch && method === 'GET') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const messageId = threadMatch[1];
+
+      const details = await queries.getMessageDetails(env.DB, messageId);
+      if (!details) {
+        throw new NotFoundError('Message', messageId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, details.message.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this message.');
+      }
+      const threadKey = details.message.thread_key ?? null;
+      const items = threadKey
+        ? await queries.listThreadMessages(env.DB, details.message.tenant_id, threadKey)
+        : [];
+      return successResponse(items);
+    }
+
     // 5b. Attachment download: GET /api/v1/messages/:id/attachments/:attachmentId
     const attachmentMatch = path.match(/^\/api\/v1\/messages\/([^/]+)\/attachments\/([^/]+)$/);
     if (attachmentMatch && method === 'GET') {

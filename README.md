@@ -77,7 +77,9 @@ downloaded from `GET /api/v1/messages/:id/attachments/:attachmentId`. The reader
 has 返信 / 全員に返信 / 転送 buttons that open the composer prefilled (recipients,
 `Re:`/`Fwd:` subject and a quoted body); replies also send `In-Reply-To` and
 `References` so other clients can thread them; inbound mail keeps those headers in
-`messages.in_reply_to` / `references_header` for future thread views. HTML mail can be viewed in a sandboxed
+`messages.in_reply_to` / `references_header`, and every message gets a
+`thread_key`; the reader lists the other messages in the same conversation
+(`GET /api/v1/messages/:id/thread`). HTML mail can be viewed in a sandboxed
 iframe: scripts and remote resources are blocked unless the reader opts into
 loading external images. Inline images (`cid:`) are fetched with the session
 cookie and embedded as `data:` URLs (up to 2 MB). The composer can save drafts (`POST/PATCH

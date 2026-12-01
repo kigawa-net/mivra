@@ -4,7 +4,7 @@ export interface Mail { id: string; message_id: string; subject: string | null; 
 export interface MailboxAlias { id: string; source_address: string; created_at: string }
 export interface Page<T> { items: T[]; hasMore: boolean; nextCursor: string | null }
 export interface MessageDetails {
-  message: { id: string; subject: string | null; created_at: string; message_id_header: string | null };
+  message: { id: string; subject: string | null; created_at: string; message_id_header: string | null; thread_key?: string | null };
   addresses: { id: string; type: string; address: string; display_name: string | null }[];
   attachments: { id: string; filename: string; size_bytes: number; content_id: string | null; is_inline: number }[];
 }
@@ -53,6 +53,8 @@ export const api = {
     if (unreadOnly) params.set('unread', '1');
     return request<Page<Mail>>(`/mailboxes/${encodeURIComponent(id)}/messages?${params}`, { signal });
   },
+  thread: (id: string, signal?: AbortSignal) =>
+    request<{ id: string; subject: string | null; created_at: string; from_address: string | null }[]>(`/messages/${encodeURIComponent(id)}/thread`, { signal }),
   details: (id: string, signal?: AbortSignal) => request<MessageDetails>(`/messages/${encodeURIComponent(id)}`, { signal }),
   body: (id: string, format: 'text' | 'html' = 'text', signal?: AbortSignal) =>
     request<{ content: string }>(`/messages/${encodeURIComponent(id)}/body?format=${format}`, { signal }),

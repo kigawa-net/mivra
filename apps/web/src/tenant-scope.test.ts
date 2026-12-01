@@ -618,3 +618,33 @@ describe('contact suggestions', () => {
     expect((await contacts('alice')).status).toBe(403);
   });
 });
+
+describe('thread view', () => {
+  const message = {
+    id: 'message-1', tenant_id: 'tenant-b', r2_raw_key: 'raw', message_id_header: '<root@example.com>',
+    thread_key: '<root@example.com>', subject: 'hello', size_bytes: 1, parse_status: 'ready', created_at: '',
+  };
+
+  it('lists the other messages in the conversation', async () => {
+    vi.spyOn(queries, 'getMessageDetails').mockResolvedValue({ message, addresses: [], attachments: [] } as never);
+    const list = vi.spyOn(queries, 'listThreadMessages').mockResolvedValue([
+      { id: 'message-2', subject: 'Re: hello', created_at: '', from_address: 'a@example.com' },
+    ] as never);
+    session('mailbox_member', 'tenant-b');
+
+    const response = await handleApiRequest(new Request('https://mail.example.com/api/v1/messages/message-1/thread'), env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, data: [{ id: 'message-2' }] });
+    expect(list).toHaveBeenCalledWith(expect.anything(), 'tenant-b', '<root@example.com>');
+  });
+
+  it('rejects another tenant and unknown messages', async () => {
+    vi.spyOn(queries, 'getMessageDetails').mockResolvedValue({ message, addresses: [], attachments: [] } as never);
+    session('mailbox_member', 'tenant-a');
+    expect((await handleApiRequest(new Request('https://mail.example.com/api/v1/messages/message-1/thread'), env)).status).toBe(403);
+
+    vi.spyOn(queries, 'getMessageDetails').mockResolvedValue(null);
+    session('mailbox_member', 'tenant-b');
+    expect((await handleApiRequest(new Request('https://mail.example.com/api/v1/messages/nope/thread'), env)).status).toBe(404);
+  });
+});
