@@ -140,6 +140,12 @@ Decisions that keep the bill near zero:
 Expected cost at 10,000 emails/month: about **$1.00** for sending, $0 for SNS (inside
 the free tier), and $0 for inbound.
 
+## Migration runbooks
+
+- [`sakura-migration.md`](./sakura-migration.md): importing existing mail from a Sakura mailbox over IMAP.
+- [`sakura-cutover.md`](./sakura-cutover.md): switching MX to Cloudflare Email Routing and outbound to SES.
+- [`external-domain-ingest.md`](./external-domain-ingest.md): receiving mail for a domain whose Cloudflare zone is in another account (relay Worker).
+
 ## Monitoring & Observability
 
 - Workers observability logs and distributed traces are enabled in `wrangler.toml` for all Workers.
