@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, type Mail, type Mailbox as MailboxInfo, type User } from '../api/client';
 import { useResource } from '../hooks/useResource';
@@ -39,6 +39,10 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const { data, loading, error } = useResource(load);
   const loadCounts = useCallback((signal: AbortSignal) => api.counts(mailbox.id, signal), [mailbox.id, revision]);
   const { data: counts } = useResource(loadCounts);
+  const loadAliases = useCallback((signal: AbortSignal) => api.aliases(mailbox.id, signal), [mailbox.id, revision]);
+  const { data: aliases } = useResource(loadAliases);
+  const aliasAddresses = useMemo(() => (aliases ?? []).map((a) => a.source_address), [aliases]);
+  const fromOptions = useMemo(() => [mailbox.address, ...aliasAddresses], [mailbox.address, aliasAddresses]);
   const items = [...(data?.items ?? []), ...older];
   const selected = messageId ? items.find(item => item.message_id === messageId) : undefined;
   const markedRef = useRef<string | null>(null);
@@ -158,6 +162,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         <button disabled={loading || paging} onClick={() => { setOlder([]); setHasMore(null); setRevision(value => value + 1); }}>更新</button></div>
       {(composing || reply || draft) ? <Compose
         mailbox={mailbox}
+        fromOptions={fromOptions}
         initial={draft ?? reply ?? undefined}
         title={draft ? '下書き' : reply ? '返信' : undefined}
         draftMailboxMessageId={draft?.mailboxMessageId}
@@ -191,7 +196,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
           {data && (hasMore ?? data.hasMore) && <button className="load-more" disabled={paging} onClick={() => void more()}>{paging ? '読み込み中…' : '以前のメールを読み込む'}</button>}
           {pagingError && <p className="error" role="alert">{pagingError}</p>}
         </section>
-        <section className="message-detail" aria-label="メール本文">{messageId ? <MessageView key={messageId} id={messageId} selfAddress={mailbox.address} isRead={selected?.is_read} onReply={(draft) => { setComposing(false); setReply(draft); }} /> : <div className="empty reader-placeholder"><span className="empty-icon">↗</span><h2>メールを選択</h2><p>一覧からメールを選んで、内容を確認できます。</p></div>}</section>
+        <section className="message-detail" aria-label="メール本文">{messageId ? <MessageView key={messageId} id={messageId} selfAddress={mailbox.address} aliasAddresses={aliasAddresses} isRead={selected?.is_read} onReply={(draft) => { setComposing(false); setReply(draft); }} /> : <div className="empty reader-placeholder"><span className="empty-icon">↗</span><h2>メールを選択</h2><p>一覧からメールを選んで、内容を確認できます。</p></div>}</section>
       </div>}
     </main>
   </>;

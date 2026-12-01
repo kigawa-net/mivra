@@ -77,7 +77,9 @@ The sender Worker and the SES events Worker both need AWS resources that are not
 managed by this repository yet. Order of operations:
 
 1. **Verify the sending domain / address** in SES in the region used by `mivra-sender`.
-   Until this is done SES rejects outbound mail.
+   Until this is done SES rejects outbound mail. Alias domains count as
+   sending domains: every domain used in an alias `source_address` must be
+   verified too (domain-level verification covers all its addresses).
 2. **Create an SES configuration set** and add an SNS event destination for
    `Delivery`, `Bounce`, `Complaint`, and `Reject`. Point it at an SNS topic in the
    same region.
