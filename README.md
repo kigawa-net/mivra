@@ -113,7 +113,7 @@ threading. `DELETE` on the same path permanently removes
 a message that is already in the trash: when no other mailbox references it, the
 R2 objects (raw, body text/HTML, attachments) are deleted too. `POST
 /api/v1/mailboxes/:id/trash/empty` purges up to 100 trashed messages per call and
-returns `{ deleted, remaining }`.
+returns `{ deleted, remaining }` (the UI repeats the call until the trash is empty).
 
 ```bash
 # Generate apps/web/public/index.html and hashed assets
