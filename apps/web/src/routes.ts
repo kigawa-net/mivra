@@ -819,6 +819,8 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
           tenant_id: mailbox.tenant_id,
           r2_raw_key: rawKey,
           message_id_header: sentMessageId,
+          in_reply_to: typeof body.inReplyTo === 'string' ? body.inReplyTo : null,
+          references_header: typeof body.inReplyTo === 'string' ? body.inReplyTo : null,
           subject: typeof body.subject === 'string' ? body.subject : null,
           size_bytes: sizeBytes,
           parse_status: 'ready',

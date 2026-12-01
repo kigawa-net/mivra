@@ -82,6 +82,8 @@ async function handleEmail(message: ForwardableEmailMessage, env: Env): Promise<
     tenant_id: mailbox.tenant_id,
     r2_raw_key: rawKey,
     message_id_header: message.headers.get('message-id'),
+    in_reply_to: message.headers.get('in-reply-to'),
+    references_header: message.headers.get('references'),
     subject: message.headers.get('subject'),
     size_bytes: message.rawSize,
     parse_status: 'stored',

@@ -79,6 +79,10 @@ export interface MessageRow {
   tenant_id: string;
   r2_raw_key: string;
   message_id_header: string | null;
+  /** Message-ID this message replies to (threading). */
+  in_reply_to?: string | null;
+  /** Space-separated References header (threading). */
+  references_header?: string | null;
   subject: string | null;
   size_bytes: number;
   parse_status: 'receiving' | 'stored' | 'parsing' | 'ready' | 'parse_failed';

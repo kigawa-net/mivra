@@ -676,13 +676,15 @@ export const queries: Queries = {
   async insertMessage(db: D1Database, message: MessageRow): Promise<void> {
     await db
       .prepare(
-        'INSERT INTO messages (id, tenant_id, r2_raw_key, message_id_header, subject, size_bytes, parse_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO messages (id, tenant_id, r2_raw_key, message_id_header, in_reply_to, references_header, subject, size_bytes, parse_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       )
       .bind(
         message.id,
         message.tenant_id,
         message.r2_raw_key,
         message.message_id_header,
+        message.in_reply_to ?? null,
+        message.references_header ?? null,
         message.subject,
         message.size_bytes,
         message.parse_status,
