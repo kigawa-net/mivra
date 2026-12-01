@@ -4,7 +4,7 @@ import { generateUuidV7, NotFoundError, ForbiddenError, ValidationError } from '
 import { canReadMailbox, canSendMailbox, canAccessTenant, serializeSessionCookie } from '@mivra/auth';
 import { StorageKeys, getR2ObjectText, putR2Object } from '@mivra/storage';
 import { requireAuth } from './middleware/auth.js';
-import { buildOutboundMime } from './send-mime.js';
+import { buildOutboundMime, parseAttachments } from './send-mime.js';
 
 export interface Env {
   ASSETS?: Fetcher;
@@ -17,6 +17,84 @@ export interface Env {
   COOKIE_NAME: string;
   SESSION_SECRET?: string;
   KEYCLOAK_CLIENT_SECRET?: string;
+}
+
+/**
+ * Removes one mailbox placement and, when no other mailbox still holds the message,
+ * the message row plus its R2 objects. Returns whether the message was purged.
+ */
+async function purgePlacement(
+  env: Env,
+  mailbox: { id: string; tenant_id: string },
+  row: { id: string; message_id: string }
+): Promise<boolean> {
+  const message = await queries.findMessageById(env.DB, row.message_id, mailbox.tenant_id);
+  const attachments = message ? await queries.findMessageAttachments(env.DB, message.id) : [];
+
+  await queries.deleteMailboxMessage(env.DB, row.id);
+  if (message) {
+    await queries.decrementMailboxUsedBytes(env.DB, mailbox.id, message.size_bytes);
+  }
+
+  const remaining = await queries.countMailboxMessagesForMessage(env.DB, row.message_id);
+  const purged = remaining === 0 && Boolean(message);
+  if (purged && message) {
+    await queries.deleteMessage(env.DB, mailbox.tenant_id, message.id);
+    const keys = [
+      StorageKeys.rawMessage(mailbox.tenant_id, message.id),
+      StorageKeys.messageBodyText(mailbox.tenant_id, message.id),
+      StorageKeys.messageBodyHtml(mailbox.tenant_id, message.id),
+      ...attachments.map((attachment) => StorageKeys.attachment(mailbox.tenant_id, message.id, attachment.id)),
+    ];
+    try {
+      await env.MAIL_STORAGE.delete(keys);
+    } catch (error) {
+      // The database rows are already gone; log so the orphaned objects can be swept later.
+      console.error(JSON.stringify({
+        event: 'message_purge_r2_failed',
+        messageId: message.id,
+        error: error instanceof Error ? error.message : String(error),
+      }));
+    }
+  }
+  return purged;
+}
+
+/** Validates the shape of a draft payload. Recipients may be empty for a draft. */
+function draftFields(body: Record<string, unknown>): { to: string[]; cc: string[]; subject: string; text: string } {
+  const list = (value: unknown, field: string): string[] => {
+    if (value === undefined) return [];
+    if (!Array.isArray(value) || value.some((item) => typeof item !== 'string' || !item.trim())) {
+      throw new ValidationError(field, `${field} must be an array of non-empty strings`);
+    }
+    return (value as string[]).map((item) => item.trim());
+  };
+  const subject = body.subject ?? '';
+  const text = body.text ?? '';
+  if (typeof subject !== 'string' || subject.length > 998) {
+    throw new ValidationError('subject', 'subject must be a string of at most 998 characters');
+  }
+  if (typeof text !== 'string') {
+    throw new ValidationError('text', 'text must be a string');
+  }
+  return { to: list(body.to, 'to'), cc: list(body.cc, 'cc'), subject, text };
+}
+
+async function insertDraftAddresses(env: Env, messageId: string, from: string, to: string[], cc: string[]): Promise<void> {
+  const rows = [
+    { type: 'from' as const, address: from },
+    ...to.map((address) => ({ type: 'to' as const, address })),
+    ...cc.map((address) => ({ type: 'cc' as const, address })),
+  ];
+  for (const row of rows) {
+    await queries.insertMessageAddress(env.DB, {
+      id: generateUuidV7(),
+      message_id: messageId,
+      type: row.type,
+      address: row.address,
+      display_name: null,
+    });
+  }
 }
 
 export async function handleApiRequest(request: Request, env: Env): Promise<Response> {
@@ -92,6 +170,61 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       const paginated = paginateResults(items, limit);
 
       return successResponse(paginated);
+    }
+
+    // 3a. Unread counts per folder: GET /api/v1/mailboxes/:id/counts
+    const countsMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/counts$/);
+    if (countsMatch && method === 'GET') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const mailboxId = countsMatch[1];
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canReadMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+
+      const counts: Record<string, number> = {};
+      for (const row of await queries.countUnreadByFolder(env.DB, mailboxId)) {
+        counts[row.folder] = row.count;
+      }
+      return successResponse(counts);
+    }
+
+    // 3a2. Mark every unread message in a folder as read: POST /api/v1/mailboxes/:id/read-all
+    const readAllMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/read-all$/);
+    if (readAllMatch && method === 'POST') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const mailboxId = readAllMatch[1];
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canReadMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+
+      const payload: unknown = await request.json().catch(() => null);
+      const folder = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? (payload as Record<string, unknown>).folder
+        : undefined;
+      if (typeof folder !== 'string' || !['inbox', 'sent', 'drafts', 'trash', 'junk', 'archive'].includes(folder)) {
+        throw new ValidationError('folder', 'Unknown folder');
+      }
+
+      await queries.markFolderRead(env.DB, mailboxId, folder);
+      return successResponse({ folder });
     }
 
     // 3b. Update a message inside a mailbox: PATCH /api/v1/mailboxes/:mailboxId/messages/:id
@@ -170,36 +303,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         throw new ValidationError('folder', 'Move the message to trash first.');
       }
 
-      const message = await queries.findMessageById(env.DB, row.message_id, mailbox.tenant_id);
-      const attachments = message ? await queries.findMessageAttachments(env.DB, message.id) : [];
-
-      await queries.deleteMailboxMessage(env.DB, row.id);
-      if (message) {
-        await queries.decrementMailboxUsedBytes(env.DB, mailbox.id, message.size_bytes);
-      }
-
-      const remaining = await queries.countMailboxMessagesForMessage(env.DB, row.message_id);
-      const purged = remaining === 0 && Boolean(message);
-      if (purged && message) {
-        await queries.deleteMessage(env.DB, mailbox.tenant_id, message.id);
-        const keys = [
-          StorageKeys.rawMessage(mailbox.tenant_id, message.id),
-          StorageKeys.messageBodyText(mailbox.tenant_id, message.id),
-          StorageKeys.messageBodyHtml(mailbox.tenant_id, message.id),
-          ...attachments.map((attachment) => StorageKeys.attachment(mailbox.tenant_id, message.id, attachment.id)),
-        ];
-        try {
-          await env.MAIL_STORAGE.delete(keys);
-        } catch (error) {
-          // The database rows are already gone; log so the orphaned objects can be swept later.
-          console.error(JSON.stringify({
-            event: 'message_purge_r2_failed',
-            messageId: message.id,
-            error: error instanceof Error ? error.message : String(error),
-          }));
-        }
-      }
-
+      const purged = await purgePlacement(env, mailbox, row);
       return successResponse({ id: row.id, purged });
     }
 
@@ -263,6 +367,115 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       return successResponse({ deleted: rows.length, remaining: await queries.countTrashMessages(env.DB, mailboxId) });
     }
 
+    // 3e. Drafts: POST /api/v1/mailboxes/:id/drafts (create), PATCH .../drafts/:mailboxMessageId (update)
+    const draftCreateMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/drafts$/);
+    if (draftCreateMatch && method === 'POST') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const mailboxId = draftCreateMatch[1];
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canSendMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have permission to save drafts in this mailbox.');
+      }
+
+      const payload: unknown = await request.json().catch(() => null);
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw new ValidationError('body', 'Request body must be a JSON object');
+      }
+      const fields = draftFields(payload as Record<string, unknown>);
+      const id = generateUuidV7();
+      const mailboxMessageId = generateUuidV7();
+      const now = new Date().toISOString();
+      const size = new TextEncoder().encode(fields.text).length;
+
+      await putR2Object(
+        env.MAIL_STORAGE,
+        StorageKeys.messageBodyText(mailbox.tenant_id, id),
+        fields.text,
+        { contentType: 'text/plain; charset=utf-8' }
+      );
+      await queries.insertMessage(env.DB, {
+        id,
+        tenant_id: mailbox.tenant_id,
+        r2_raw_key: StorageKeys.rawMessage(mailbox.tenant_id, id),
+        message_id_header: null,
+        subject: fields.subject || null,
+        size_bytes: size,
+        parse_status: 'ready',
+        created_at: now,
+      });
+      await insertDraftAddresses(env, id, mailbox.address, fields.to, fields.cc);
+      await queries.insertMailboxMessage(env.DB, {
+        id: mailboxMessageId,
+        mailbox_id: mailbox.id,
+        message_id: id,
+        folder: 'drafts',
+        is_read: 1,
+        is_starred: 0,
+        deleted_at: null,
+        created_at: now,
+      });
+      await queries.incrementMailboxUsedBytes(env.DB, mailbox.id, size);
+      return jsonResponse({ success: true, data: { id, mailboxMessageId } }, 201);
+    }
+
+    const draftUpdateMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/drafts\/([^/]+)$/);
+    if (draftUpdateMatch && method === 'PATCH') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const [, mailboxId, draftId] = draftUpdateMatch;
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canSendMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have permission to save drafts in this mailbox.');
+      }
+
+      const row = await queries.findMailboxMessage(env.DB, mailboxId, draftId);
+      if (!row || row.folder !== 'drafts') {
+        throw new NotFoundError('Draft', draftId);
+      }
+      const message = await queries.findMessageById(env.DB, row.message_id, mailbox.tenant_id);
+      if (!message) {
+        throw new NotFoundError('Draft', draftId);
+      }
+
+      const payload: unknown = await request.json().catch(() => null);
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw new ValidationError('body', 'Request body must be a JSON object');
+      }
+      const fields = draftFields(payload as Record<string, unknown>);
+      const size = new TextEncoder().encode(fields.text).length;
+
+      await putR2Object(
+        env.MAIL_STORAGE,
+        StorageKeys.messageBodyText(mailbox.tenant_id, message.id),
+        fields.text,
+        { contentType: 'text/plain; charset=utf-8' }
+      );
+      await queries.updateMessageSubjectAndSize(env.DB, message.id, fields.subject || null, size);
+      await queries.deleteMessageAddresses(env.DB, message.id);
+      await insertDraftAddresses(env, message.id, mailbox.address, fields.to, fields.cc);
+
+      const delta = size - message.size_bytes;
+      if (delta > 0) await queries.incrementMailboxUsedBytes(env.DB, mailbox.id, delta);
+      else if (delta < 0) await queries.decrementMailboxUsedBytes(env.DB, mailbox.id, -delta);
+
+      return successResponse({ id: message.id, mailboxMessageId: row.id });
+    }
+
     // 4. Message details: GET /api/v1/messages/:id
     const messageDetailsMatch = path.match(/^\/api\/v1\/messages\/([^/]+)$/);
     if (messageDetailsMatch && method === 'GET') {
@@ -306,6 +519,41 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         messageId,
         format,
         content: content ?? '',
+      });
+    }
+
+    // 5b. Attachment download: GET /api/v1/messages/:id/attachments/:attachmentId
+    const attachmentMatch = path.match(/^\/api\/v1\/messages\/([^/]+)\/attachments\/([^/]+)$/);
+    if (attachmentMatch && method === 'GET') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const [, messageId, attachmentId] = attachmentMatch;
+
+      const details = await queries.getMessageDetails(env.DB, messageId);
+      if (!details) {
+        throw new NotFoundError('Message', messageId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, details.message.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this message.');
+      }
+
+      const attachment = details.attachments.find((item) => item.id === attachmentId);
+      if (!attachment) {
+        throw new NotFoundError('Attachment', attachmentId);
+      }
+      const object = await env.MAIL_STORAGE.get(attachment.r2_key);
+      if (!object) {
+        throw new NotFoundError('Attachment', attachmentId);
+      }
+
+      // Strip characters that would break the quoted filename; keep the UTF-8 form for real names.
+      const fallbackName = attachment.filename.replace(/["\\\r\n]/g, '_');
+      return new Response(object.body, {
+        headers: {
+          'Content-Type': attachment.content_type || 'application/octet-stream',
+          'Content-Disposition': `attachment; filename="${fallbackName}"; filename*=UTF-8''${encodeURIComponent(attachment.filename)}`,
+          'Content-Length': String(attachment.size_bytes),
+          'Cache-Control': 'private, no-store',
+        },
       });
     }
 
@@ -378,6 +626,97 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         console.error({ event: 'send_enqueue_failed', sendJobId, error: message });
         await queries.updateSendJobStatus(env.DB, sendJobId, 'failed', null, message);
         throw error;
+      }
+
+      // Keep a copy in this mailbox's Sent folder. The message is already queued, so a
+      // failure here is logged and must not turn a successful send into an error.
+      try {
+        const messageId = generateUuidV7();
+        const rawKey = StorageKeys.rawMessage(mailbox.tenant_id, messageId);
+        const sizeBytes = new TextEncoder().encode(rawMime).length;
+        await putR2Object(env.MAIL_STORAGE, rawKey, rawMime, { contentType: 'message/rfc822' });
+        await putR2Object(
+          env.MAIL_STORAGE,
+          StorageKeys.messageBodyText(mailbox.tenant_id, messageId),
+          typeof body.text === 'string' ? body.text : '',
+          { contentType: 'text/plain; charset=utf-8' }
+        );
+        await queries.insertMessage(env.DB, {
+          id: messageId,
+          tenant_id: mailbox.tenant_id,
+          r2_raw_key: rawKey,
+          message_id_header: null,
+          subject: typeof body.subject === 'string' ? body.subject : null,
+          size_bytes: sizeBytes,
+          parse_status: 'ready',
+          created_at: now,
+        });
+        for (const attachment of parseAttachments(body.attachments)) {
+          const attachmentId = generateUuidV7();
+          const bytes = Uint8Array.from(atob(attachment.data), (char) => char.charCodeAt(0));
+          const key = StorageKeys.attachment(mailbox.tenant_id, messageId, attachmentId);
+          await putR2Object(env.MAIL_STORAGE, key, bytes, { contentType: attachment.contentType });
+          await queries.insertAttachment(env.DB, {
+            id: attachmentId,
+            message_id: messageId,
+            r2_key: key,
+            filename: attachment.filename,
+            content_type: attachment.contentType,
+            size_bytes: bytes.length,
+            content_id: null,
+            is_inline: 0,
+            created_at: now,
+          });
+        }
+        const asList = (value: unknown): string[] => Array.isArray(value)
+          ? value.filter((item): item is string => typeof item === 'string')
+          : typeof value === 'string' ? [value] : [];
+        const addresses: { type: 'from' | 'to' | 'cc'; address: string }[] = [
+          { type: 'from', address: mailbox.address },
+          ...asList(body.to).map((address) => ({ type: 'to' as const, address })),
+          ...asList(body.cc).map((address) => ({ type: 'cc' as const, address })),
+        ];
+        for (const item of addresses) {
+          await queries.insertMessageAddress(env.DB, {
+            id: generateUuidV7(),
+            message_id: messageId,
+            type: item.type,
+            address: item.address,
+            display_name: null,
+          });
+        }
+        await queries.insertMailboxMessage(env.DB, {
+          id: generateUuidV7(),
+          mailbox_id: mailbox.id,
+          message_id: messageId,
+          folder: 'sent',
+          is_read: 1,
+          is_starred: 0,
+          deleted_at: null,
+          created_at: now,
+        });
+        await queries.incrementMailboxUsedBytes(env.DB, mailbox.id, sizeBytes);
+      } catch (error) {
+        console.error(JSON.stringify({
+          event: 'sent_copy_failed',
+          sendJobId,
+          error: error instanceof Error ? error.message : String(error),
+        }));
+      }
+
+      // The draft this mail was sent from is no longer needed.
+      const draftId = typeof body.draftMailboxMessageId === 'string' ? body.draftMailboxMessageId : null;
+      if (draftId) {
+        try {
+          const draft = await queries.findMailboxMessage(env.DB, mailbox.id, draftId);
+          if (draft) await purgePlacement(env, mailbox, draft);
+        } catch (error) {
+          console.error(JSON.stringify({
+            event: 'draft_cleanup_failed',
+            sendJobId,
+            error: error instanceof Error ? error.message : String(error),
+          }));
+        }
       }
 
       return jsonResponse(

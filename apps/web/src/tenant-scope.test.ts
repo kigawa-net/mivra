@@ -320,3 +320,198 @@ describe('empty trash', () => {
     expect((await post({ ...env, MAIL_STORAGE: { delete: vi.fn() } } as unknown as Env)).status).toBe(403);
   });
 });
+
+describe('attachment download', () => {
+  const message = {
+    id: 'message-1', tenant_id: 'tenant-b', r2_raw_key: 'raw', message_id_header: null,
+    subject: 'hello', size_bytes: 10, parse_status: 'ready', created_at: '',
+  };
+  const attachment = {
+    id: 'att-1', message_id: 'message-1', r2_key: 'tenants/tenant-b/messages/message-1/attachments/att-1',
+    filename: 'report.pdf', content_type: 'application/pdf', size_bytes: 3,
+    content_id: null, is_inline: 0, created_at: '',
+  };
+
+  function storageEnv(get: ReturnType<typeof vi.fn>) {
+    return { ...env, MAIL_STORAGE: { get } } as unknown as Env;
+  }
+
+  function getFile(envWithStorage: Env, id = 'att-1') {
+    return handleApiRequest(new Request(`https://mail.example.com/api/v1/messages/message-1/attachments/${id}`), envWithStorage);
+  }
+
+  function allow(attachments: unknown[] = [attachment]) {
+    vi.spyOn(queries, 'getMessageDetails').mockResolvedValue({ message, addresses: [], attachments } as never);
+  }
+
+  it('streams the attachment with a download filename', async () => {
+    allow();
+    const get = vi.fn().mockResolvedValue({ body: new Response('abc').body });
+    session('mailbox_member', 'tenant-b');
+
+    const response = await getFile(storageEnv(get));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Type')).toBe('application/pdf');
+    expect(response.headers.get('Content-Disposition')).toContain('filename="report.pdf"');
+    expect(get).toHaveBeenCalledWith('tenants/tenant-b/messages/message-1/attachments/att-1');
+  });
+
+  it('rejects another tenant, an unknown attachment and a missing object', async () => {
+    allow();
+    session('mailbox_member', 'tenant-a');
+    expect((await getFile(storageEnv(vi.fn()))).status).toBe(403);
+
+    session('mailbox_member', 'tenant-b');
+    expect((await getFile(storageEnv(vi.fn()), 'nope')).status).toBe(404);
+
+    const get = vi.fn().mockResolvedValue(null);
+    expect((await getFile(storageEnv(get))).status).toBe(404);
+  });
+
+  it('returns 404 when the message does not exist', async () => {
+    vi.spyOn(queries, 'getMessageDetails').mockResolvedValue(null);
+    session('mailbox_member', 'tenant-b');
+    expect((await getFile(storageEnv(vi.fn()))).status).toBe(404);
+  });
+});
+
+describe('unread counts', () => {
+  const mailbox = {
+    id: 'box-1', tenant_id: 'tenant-b', domain_id: 'domain', address: 'box@example.com',
+    quota_bytes: 1, used_bytes: 0, status: 'active', created_at: '', updated_at: '',
+  };
+
+  function getCounts() {
+    return handleApiRequest(new Request('https://mail.example.com/api/v1/mailboxes/box-1/counts'), env);
+  }
+
+  it('returns unread counts per folder', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    vi.spyOn(queries, 'countUnreadByFolder').mockResolvedValue([
+      { folder: 'inbox', count: 3 },
+      { folder: 'junk', count: 1 },
+    ] as never);
+    session('mailbox_member', 'tenant-b');
+    const response = await getCounts();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, data: { inbox: 3, junk: 1 } });
+  });
+
+  it('rejects another tenant', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    session('mailbox_member', 'tenant-a');
+    expect((await getCounts()).status).toBe(403);
+  });
+});
+
+describe('drafts', () => {
+  const mailbox = {
+    id: 'box-1', tenant_id: 'tenant-b', domain_id: 'domain', address: 'me@example.com',
+    quota_bytes: 1000, used_bytes: 0, status: 'active', created_at: '', updated_at: '',
+  };
+
+  function draftEnv() {
+    return { ...env, MAIL_STORAGE: { put: vi.fn().mockResolvedValue({ key: 'k' }) } } as unknown as Env;
+  }
+
+  function create(body: unknown) {
+    return handleApiRequest(new Request('https://mail.example.com/api/v1/mailboxes/box-1/drafts', {
+      method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
+    }), draftEnv());
+  }
+
+  function update(id: string, body: unknown) {
+    return handleApiRequest(new Request(`https://mail.example.com/api/v1/mailboxes/box-1/drafts/${id}`, {
+      method: 'PATCH', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
+    }), draftEnv());
+  }
+
+  function allowDraftAccess() {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('owner');
+    return {
+      insertMessage: vi.spyOn(queries, 'insertMessage').mockResolvedValue(undefined),
+      insertAddress: vi.spyOn(queries, 'insertMessageAddress').mockResolvedValue(undefined),
+      insertPlacement: vi.spyOn(queries, 'insertMailboxMessage').mockResolvedValue(undefined),
+      increment: vi.spyOn(queries, 'incrementMailboxUsedBytes').mockResolvedValue(undefined),
+      decrement: vi.spyOn(queries, 'decrementMailboxUsedBytes').mockResolvedValue(undefined),
+    };
+  }
+
+  it('creates a draft in the drafts folder', async () => {
+    const spies = allowDraftAccess();
+    session('mailbox_owner', 'tenant-b');
+
+    const response = await create({ to: ['a@example.com'], cc: ['b@example.com'], subject: 'hello', text: 'body' });
+    expect(response.status).toBe(201);
+    const body = (await response.json()) as { data: { id: string; mailboxMessageId: string } };
+    expect(body.data.id).toBeTruthy();
+
+    expect(spies.insertMessage.mock.calls[0][1]).toMatchObject({ subject: 'hello', size_bytes: 4 });
+    expect(spies.insertPlacement.mock.calls[0][1]).toMatchObject({ folder: 'drafts', is_read: 1 });
+    expect(spies.insertAddress.mock.calls.map((call) => call[1].type)).toEqual(['from', 'to', 'cc']);
+    expect(spies.increment).toHaveBeenCalledWith(expect.anything(), 'box-1', 4);
+  });
+
+  it('updates a draft and adjusts the used bytes', async () => {
+    const spies = allowDraftAccess();
+    vi.spyOn(queries, 'findMailboxMessage').mockResolvedValue({ id: 'mm-1', message_id: 'm-1', folder: 'drafts' } as never);
+    vi.spyOn(queries, 'findMessageById').mockResolvedValue({ id: 'm-1', tenant_id: 'tenant-b', size_bytes: 4 } as never);
+    const updateMessage = vi.spyOn(queries, 'updateMessageSubjectAndSize').mockResolvedValue(undefined);
+    const clearAddresses = vi.spyOn(queries, 'deleteMessageAddresses').mockResolvedValue(undefined);
+    session('mailbox_owner', 'tenant-b');
+
+    const response = await update('mm-1', { to: ['a@example.com'], subject: 'edited', text: 'longer body' });
+    expect(response.status).toBe(200);
+    expect(updateMessage).toHaveBeenCalledWith(expect.anything(), 'm-1', 'edited', 11);
+    expect(clearAddresses).toHaveBeenCalledWith(expect.anything(), 'm-1');
+    expect(spies.increment).toHaveBeenCalledWith(expect.anything(), 'box-1', 7);
+  });
+
+  it('rejects non-drafts and non-members', async () => {
+    allowDraftAccess();
+    vi.spyOn(queries, 'findMailboxMessage').mockResolvedValue({ id: 'mm-1', message_id: 'm-1', folder: 'inbox' } as never);
+    session('mailbox_owner', 'tenant-b');
+    expect((await update('mm-1', { text: 'x' })).status).toBe(404);
+
+    session('mailbox_member', 'tenant-b');
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('viewer');
+    expect((await create({ text: 'x' })).status).toBe(403);
+  });
+});
+
+describe('mark all read', () => {
+  const mailbox = {
+    id: 'box-1', tenant_id: 'tenant-b', domain_id: 'domain', address: 'box@example.com',
+    quota_bytes: 1, used_bytes: 0, status: 'active', created_at: '', updated_at: '',
+  };
+
+  function post(body: unknown) {
+    return handleApiRequest(new Request('https://mail.example.com/api/v1/mailboxes/box-1/read-all', {
+      method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
+    }), env);
+  }
+
+  it('marks the folder read', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    const mark = vi.spyOn(queries, 'markFolderRead').mockResolvedValue(undefined);
+    session('mailbox_member', 'tenant-b');
+
+    const response = await post({ folder: 'inbox' });
+    expect(response.status).toBe(200);
+    expect(mark).toHaveBeenCalledWith(expect.anything(), 'box-1', 'inbox');
+  });
+
+  it('rejects an unknown folder and another tenant', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    session('mailbox_member', 'tenant-b');
+    expect((await post({ folder: 'nowhere' })).status).toBe(400);
+    expect((await post({})).status).toBe(400);
+
+    session('mailbox_member', 'tenant-a');
+    expect((await post({ folder: 'inbox' })).status).toBe(403);
+  });
+});

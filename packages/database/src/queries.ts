@@ -91,13 +91,18 @@ export type Queries = {
   deleteMailboxMessage: (db: D1Database, id: string) => Promise<void>;
   countMailboxMessagesForMessage: (db: D1Database, messageId: string) => Promise<number>;
   decrementMailboxUsedBytes: (db: D1Database, mailboxId: string, bytes: number) => Promise<void>;
+  incrementMailboxUsedBytes: (db: D1Database, mailboxId: string, bytes: number) => Promise<void>;
   listTrashMessages: (db: D1Database, mailboxId: string, limit?: number) => Promise<(MailboxMessageRow & { size_bytes: number })[]>;
   countTrashMessages: (db: D1Database, mailboxId: string) => Promise<number>;
+  countUnreadByFolder: (db: D1Database, mailboxId: string) => Promise<{ folder: string; count: number }[]>;
+  markFolderRead: (db: D1Database, mailboxId: string, folder: string) => Promise<void>;
   findMessageById: (db: D1Database, messageId: string, tenantId: string) => Promise<MessageRow | null>;
   findMessageAddresses: (db: D1Database, messageId: string) => Promise<MessageAddressRow[]>;
   findMessageAttachments: (db: D1Database, messageId: string) => Promise<AttachmentRow[]>;
   deleteMessage: (db: D1Database, tenantId: string, messageId: string) => Promise<void>;
   insertMessageAddress: (db: D1Database, address: MessageAddressRow) => Promise<void>;
+  deleteMessageAddresses: (db: D1Database, messageId: string) => Promise<void>;
+  updateMessageSubjectAndSize: (db: D1Database, messageId: string, subject: string | null, sizeBytes: number) => Promise<void>;
   insertAttachment: (db: D1Database, attachment: AttachmentRow) => Promise<void>;
 
   listTenants: (
@@ -761,12 +766,40 @@ export const queries: Queries = {
     return res.results;
   },
 
+  async markFolderRead(db: D1Database, mailboxId: string, folder: string): Promise<void> {
+    await db
+      .prepare("UPDATE mailbox_messages SET is_read = 1 WHERE mailbox_id = ? AND folder = ? AND is_read = 0 AND deleted_at IS NULL")
+      .bind(mailboxId, folder)
+      .run();
+  },
+
+  async countUnreadByFolder(db: D1Database, mailboxId: string): Promise<{ folder: string; count: number }[]> {
+    const res = await db
+      .prepare(
+        `SELECT folder, COUNT(*) as count
+         FROM mailbox_messages
+         WHERE mailbox_id = ? AND is_read = 0 AND deleted_at IS NULL
+         GROUP BY folder`
+      )
+      .bind(mailboxId)
+      .all<{ folder: string; count: number }>();
+    return res.results;
+  },
+
   async countTrashMessages(db: D1Database, mailboxId: string): Promise<number> {
     const res = await db
       .prepare("SELECT COUNT(*) as count FROM mailbox_messages WHERE mailbox_id = ? AND folder = 'trash'")
       .bind(mailboxId)
       .first<{ count: number }>();
     return res?.count ?? 0;
+  },
+
+  async incrementMailboxUsedBytes(db: D1Database, mailboxId: string, bytes: number): Promise<void> {
+    if (bytes <= 0) return;
+    await db
+      .prepare('UPDATE mailboxes SET used_bytes = used_bytes + ?, updated_at = ? WHERE id = ?')
+      .bind(bytes, new Date().toISOString(), mailboxId)
+      .run();
   },
 
   async decrementMailboxUsedBytes(db: D1Database, mailboxId: string, bytes: number): Promise<void> {
@@ -860,6 +893,22 @@ export const queries: Queries = {
   },
 
   // MessageAddress queries
+  async deleteMessageAddresses(db: D1Database, messageId: string): Promise<void> {
+    await db.prepare('DELETE FROM message_addresses WHERE message_id = ?').bind(messageId).run();
+  },
+
+  async updateMessageSubjectAndSize(
+    db: D1Database,
+    messageId: string,
+    subject: string | null,
+    sizeBytes: number
+  ): Promise<void> {
+    await db
+      .prepare('UPDATE messages SET subject = ?, size_bytes = ? WHERE id = ?')
+      .bind(subject, sizeBytes, messageId)
+      .run();
+  },
+
   async insertMessageAddress(db: D1Database, address: MessageAddressRow): Promise<void> {
     await db
       .prepare(

@@ -7,7 +7,8 @@ export interface MessageDetails {
   addresses: { id: string; type: string; address: string; display_name: string | null }[];
   attachments: { id: string; filename: string; size_bytes: number }[];
 }
-export interface SendMail { mailboxId: string; to: string[]; cc: string[]; subject: string; text: string; clientRequestId: string }
+export interface SendAttachment { filename: string; contentType: string; data: string }
+export interface SendMail { mailboxId: string; to: string[]; cc: string[]; subject: string; text: string; clientRequestId: string; draftMailboxMessageId?: string; attachments?: SendAttachment[] }
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -24,6 +25,10 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   me: () => request<User>('/me'),
   mailboxes: (signal?: AbortSignal) => request<Mailbox[]>('/mailboxes', { signal }),
+  counts: (id: string, signal?: AbortSignal) => request<Record<string, number>>(`/mailboxes/${encodeURIComponent(id)}/counts`, { signal }),
+  readAll: (id: string, folder: string) => request<{ folder: string }>(`/mailboxes/${encodeURIComponent(id)}/read-all`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder }),
+  }),
   messages: (id: string, folder: string, before?: string, signal?: AbortSignal, q?: string) => {
     const params = new URLSearchParams({ folder, limit: '50' });
     // The current API's `before` parameter expects the last row's timestamp.
@@ -33,7 +38,8 @@ export const api = {
     return request<Page<Mail>>(`/mailboxes/${encodeURIComponent(id)}/messages?${params}`, { signal });
   },
   details: (id: string, signal?: AbortSignal) => request<MessageDetails>(`/messages/${encodeURIComponent(id)}`, { signal }),
-  body: (id: string, signal?: AbortSignal) => request<{ content: string }>(`/messages/${encodeURIComponent(id)}/body?format=text`, { signal }),
+  body: (id: string, format: 'text' | 'html' = 'text', signal?: AbortSignal) =>
+    request<{ content: string }>(`/messages/${encodeURIComponent(id)}/body?format=${format}`, { signal }),
   emptyTrash: (mailboxId: string) =>
     request<{ deleted: number; remaining: number }>(`/mailboxes/${encodeURIComponent(mailboxId)}/trash/empty`, { method: 'POST' }),
   deleteMessage: (mailboxId: string, id: string) =>
@@ -41,6 +47,14 @@ export const api = {
   updateMessage: (mailboxId: string, id: string, patch: { is_read?: number; is_starred?: number; folder?: string }) =>
     request<{ id: string }>(`/mailboxes/${encodeURIComponent(mailboxId)}/messages/${encodeURIComponent(id)}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
+    }),
+  createDraft: (mailboxId: string, draft: { to: string[]; cc: string[]; subject: string; text: string }) =>
+    request<{ id: string; mailboxMessageId: string }>(`/mailboxes/${encodeURIComponent(mailboxId)}/drafts`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft),
+    }),
+  updateDraft: (mailboxId: string, mailboxMessageId: string, draft: { to: string[]; cc: string[]; subject: string; text: string }) =>
+    request<{ id: string; mailboxMessageId: string }>(`/mailboxes/${encodeURIComponent(mailboxId)}/drafts/${encodeURIComponent(mailboxMessageId)}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft),
     }),
   send: (mail: SendMail) => request<{ sendJobId: string; status: string }>('/messages/send', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mail),

@@ -1,29 +1,150 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { api } from '../api/client';
 import { useResource } from '../hooks/useResource';
+import type { ComposeDraft } from './Compose';
 
-export function MessageView({ id }: { id: string }) {
+export function MessageView({ id, selfAddress, onReply }: { id: string; selfAddress: string; onReply: (draft: ComposeDraft) => void }) {
+  const [showHtml, setShowHtml] = useState(false);
+  const [html, setHtml] = useState<string | null>(null);
+  const [loadingHtml, setLoadingHtml] = useState(false);
+  const [allowImages, setAllowImages] = useState(false);
   const load = useCallback(async (signal: AbortSignal) => {
-    const [details, body] = await Promise.all([api.details(id, signal), api.body(id, signal)]);
+    const [details, body] = await Promise.all([api.details(id, signal), api.body(id, 'text', signal)]);
     return { details, body };
   }, [id]);
   const { data, loading, error } = useResource(load);
+  async function toggleHtml() {
+    if (showHtml) {
+      setShowHtml(false);
+      return;
+    }
+    setShowHtml(true);
+    if (html !== null) return;
+    setLoadingHtml(true);
+    try {
+      const result = await api.body(id, 'html');
+      setHtml(result.content);
+    } catch {
+      setHtml('');
+    } finally {
+      setLoadingHtml(false);
+    }
+  }
   if (loading) return <p role="status" className="empty">メールを読み込み中…</p>;
   if (error) return <p role="alert" className="error">{error}</p>;
   if (!data) return null;
   const { details, body } = data;
   return <article className="reader">
     <span className="eyebrow">MESSAGE</span>
-    <h2>{details.message.subject || '（件名なし）'}</h2>
+    <div className="reader-heading">
+      <h2>{details.message.subject || '（件名なし）'}</h2>
+      <span className="reader-actions">
+        <button onClick={() => onReply(replyDraft(details, body.content))}>返信</button>
+        <button onClick={() => onReply(replyAllDraft(details, body.content, selfAddress))}>全員に返信</button>
+        <button onClick={() => onReply(forwardDraft(details, body.content))}>転送</button>
+      </span>
+    </div>
     <time>{new Date(details.message.created_at).toLocaleString('ja-JP')}</time>
     <dl>{['from', 'to', 'cc'].map(type => {
       const addresses = details.addresses.filter(address => address.type === type);
       return addresses.length > 0 && <div key={type}><dt>{type.toUpperCase()}</dt><dd>{addresses.map(a => a.display_name ? `${a.display_name} <${a.address}>` : a.address).join(', ')}</dd></div>;
     })}</dl>
-    <pre className="message-body">{body.content || 'テキスト本文はありません。'}</pre>
+    <div className="body-toolbar">
+      <button onClick={() => void toggleHtml()}>{showHtml ? 'テキストで表示' : 'HTMLで表示'}</button>
+      {showHtml && <label className="inline-check"><input type="checkbox" checked={allowImages} onChange={(e) => setAllowImages(e.target.checked)} />外部画像を読み込む</label>}
+    </div>
+    {showHtml
+      ? (loadingHtml
+        ? <p className="empty" role="status">HTML を読み込み中…</p>
+        : html
+          ? <iframe className="message-html" sandbox="" title="HTML 本文" srcDoc={sandboxedHtml(html, allowImages)} />
+          : <p className="empty">HTML 本文はありません。</p>)
+      : <pre className="message-body">{body.content || 'テキスト本文はありません。'}</pre>}
     {details.attachments.length > 0 && <section className="attachments"><h3>添付ファイル</h3>
-      <p className="muted">添付ファイルのダウンロードには現在対応していません。</p>
-      <ul>{details.attachments.map(file => <li key={file.id}>{file.filename} <small>({Math.ceil(file.size_bytes / 1024)} KB)</small></li>)}</ul>
+      <ul>{details.attachments.map(file => <li key={file.id}>
+        <a href={`/api/v1/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(file.id)}`} download={file.filename}>{file.filename}</a> <small>({Math.ceil(file.size_bytes / 1024)} KB)</small>
+      </li>)}</ul>
     </section>}
   </article>;
+}
+
+const quote = (body: string) => (body ? body.split('\n').map(line => `> ${line}`).join('\n') : '');
+
+function replyDraft(
+  details: { message: { subject: string | null; created_at: string }; addresses: { type: string; address: string; display_name: string | null }[] },
+  body: string,
+): ComposeDraft {
+  const from = details.addresses.find(address => address.type === 'from');
+  const subject = details.message.subject ?? '';
+  return {
+    to: from?.address ?? '',
+    subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
+    text: `\n\n${new Date(details.message.created_at).toLocaleString('ja-JP')} に ${from?.display_name || from?.address || ''} さんが書きました:\n${quote(body)}`,
+  };
+}
+
+function replyAllDraft(
+  details: { message: { subject: string | null; created_at: string }; addresses: { type: string; address: string; display_name: string | null }[] },
+  body: string,
+  selfAddress: string,
+): ComposeDraft {
+  const from = details.addresses.find(address => address.type === 'from');
+  const recipients = details.addresses
+    .filter(address => address.type === 'to' || address.type === 'cc')
+    .map(address => address.address);
+  const seen = new Set<string>();
+  const to = [from?.address, ...recipients]
+    .filter((address): address is string => Boolean(address))
+    .filter(address => {
+      const key = address.toLowerCase();
+      if (key === selfAddress.toLowerCase() || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+
+  const subject = details.message.subject ?? '';
+  return {
+    to: to.join(', '),
+    subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
+    text: `\n\n${new Date(details.message.created_at).toLocaleString('ja-JP')} に ${from?.display_name || from?.address || ''} さんが書きました:\n${quote(body)}`,
+  };
+}
+
+function forwardDraft(
+  details: {
+    message: { subject: string | null; created_at: string };
+    addresses: { type: string; address: string; display_name: string | null }[];
+  },
+  body: string,
+): ComposeDraft {
+  const describe = (type: string) => details.addresses
+    .filter(address => address.type === type)
+    .map(address => address.display_name ? `${address.display_name} <${address.address}>` : address.address)
+    .join(', ');
+  const subject = details.message.subject ?? '';
+  const header = [
+    '---------- 転送されたメッセージ ----------',
+    `日時: ${new Date(details.message.created_at).toLocaleString('ja-JP')}`,
+    `差出人: ${describe('from')}`,
+    `宛先: ${describe('to')}`,
+    describe('cc') ? `Cc: ${describe('cc')}` : '',
+    `件名: ${subject}`,
+    '',
+  ].filter(line => line !== '').join('\n');
+
+  return {
+    to: '',
+    subject: /^fwd:/i.test(subject) ? subject : `Fwd: ${subject}`,
+    text: `\n\n${header}\n${quote(body)}`,
+  };
+}
+
+/**
+ * HTML mail is untrusted. Render it in a sandboxed iframe (no scripts, no same-origin)
+ * and block every remote resource unless the reader opts into loading images.
+ */
+function sandboxedHtml(html: string, allowImages: boolean): string {
+  const images = allowImages ? 'https: data:' : 'data:';
+  const policy = `default-src 'none'; style-src 'unsafe-inline'; img-src ${images}; font-src data:`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"></head><body>${html}</body></html>`;
 }

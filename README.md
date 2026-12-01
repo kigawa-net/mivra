@@ -72,13 +72,26 @@ requests (API 401) redirect the browser to the Keycloak login page; see the
 Authentication section below.
 
 The message list shows the From address; the search box (`?q=`) matches the
-subject or the From address/display name across every folder.
+subject or the From address/display name across every folder. Attachments are
+downloaded from `GET /api/v1/messages/:id/attachments/:attachmentId`. The reader
+has 返信 / 全員に返信 / 転送 buttons that open the composer prefilled (recipients,
+`Re:`/`Fwd:` subject and a quoted body). HTML mail can be viewed in a sandboxed
+iframe: scripts and remote resources are blocked unless the reader opts into
+loading external images. The composer can save drafts (`POST/PATCH
+/api/v1/mailboxes/:id/drafts`); clicking a draft in the Drafts folder reopens it
+in the composer, and sending it deletes the draft. Files picked in the composer
+are sent as `multipart/mixed` attachments (base64, up to 10 MB in total) and the
+sent copy keeps them downloadable.
 
 Message actions in the list (mark read/unread, star, move to trash) call
 `PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` with `is_read`,
-`is_starred` or `folder`. `DELETE` on the same path permanently removes a message
-that is already in the trash: when no other mailbox references it, the R2 objects
-(raw, body text/HTML, attachments) are deleted too. `POST
+`is_starred` or `folder`. Unread counts per folder come from
+`GET /api/v1/mailboxes/:id/counts` and are shown as badges in the sidebar;
+`POST /api/v1/mailboxes/:id/read-all` marks a whole folder read. A
+successful send also stores a copy in the mailbox's Sent folder (best effort; a
+copy failure never fails the send). `DELETE` on the same path permanently removes
+a message that is already in the trash: when no other mailbox references it, the
+R2 objects (raw, body text/HTML, attachments) are deleted too. `POST
 /api/v1/mailboxes/:id/trash/empty` purges up to 100 trashed messages per call and
 returns `{ deleted, remaining }`.
 

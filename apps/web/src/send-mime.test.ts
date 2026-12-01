@@ -51,3 +51,34 @@ describe('outbound MIME construction', () => {
     expect(() => buildOutboundMime(body, 'sender@example.com')).toThrow();
   });
 });
+
+describe('attachments', () => {
+  const base = { to: ['a@example.com'], subject: 'hi', text: 'hello' };
+  const data = btoa('attachment body');
+
+  it('wraps the body and attachments in multipart/mixed', () => {
+    const mime = buildOutboundMime({ ...base, attachments: [{ filename: 'report.txt', contentType: 'text/plain', data }] }, 'me@example.com');
+    expect(mime).toContain('Content-Type: multipart/mixed; boundary="mivra_mixed_');
+    expect(mime).toContain('Content-Disposition: attachment; filename="report.txt"');
+    expect(mime).toContain('Content-Type: text/plain; name="report.txt"');
+    expect(mime).toContain(data);
+    expect(mime.trimEnd().endsWith('--')).toBe(true);
+  });
+
+  it('nests multipart/alternative when html is present', () => {
+    const mime = buildOutboundMime({
+      ...base, html: '<p>hi</p>',
+      attachments: [{ filename: 'a.bin', contentType: 'application/octet-stream', data }],
+    }, 'me@example.com');
+    expect(mime).toContain('Content-Type: multipart/alternative; boundary="mivra_alt_');
+    expect(mime).toContain('Content-Type: multipart/mixed; boundary="mivra_mixed_');
+  });
+
+  it('rejects invalid attachment payloads', () => {
+    expect(() => buildOutboundMime({ ...base, attachments: 'nope' }, 'me@example.com')).toThrow();
+    expect(() => buildOutboundMime({ ...base, attachments: [{ filename: '', contentType: 'text/plain', data }] }, 'me@example.com')).toThrow();
+    expect(() => buildOutboundMime({ ...base, attachments: [{ filename: 'a', contentType: 'nope', data }] }, 'me@example.com')).toThrow();
+    expect(() => buildOutboundMime({ ...base, attachments: [{ filename: 'a', contentType: 'text/plain', data: 'not base64!!' }] }, 'me@example.com')).toThrow();
+    expect(() => buildOutboundMime({ ...base, attachments: [{ filename: 'a\r\nBcc: x', contentType: 'text/plain', data }] }, 'me@example.com')).toThrow();
+  });
+});

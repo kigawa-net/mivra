@@ -56,6 +56,56 @@ function mimePart(type: 'plain' | 'html', value: string): string {
   return `Content-Type: text/${type}; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${encoded}\r\n`;
 }
 
+/** An outbound attachment, already base64 encoded by the caller. */
+export interface OutboundAttachment {
+  filename: string;
+  contentType: string;
+  data: string;
+}
+
+const MAX_ATTACHMENTS = 20;
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+
+/** Validates the `attachments` field of a send request. */
+export function parseAttachments(value: unknown): OutboundAttachment[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new ValidationError('attachments', 'attachments must be an array');
+  if (value.length > MAX_ATTACHMENTS) {
+    throw new ValidationError('attachments', `At most ${MAX_ATTACHMENTS} attachments are allowed`);
+  }
+  let totalBytes = 0;
+  return value.map((raw) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new ValidationError('attachments', 'Each attachment must be an object');
+    }
+    const item = raw as Record<string, unknown>;
+    if (typeof item.filename !== 'string' || !item.filename.trim()) {
+      throw new ValidationError('attachments.filename', 'filename is required');
+    }
+    const filename = headerValue(item.filename.trim(), 'attachments.filename');
+    if (typeof item.contentType !== 'string' ||
+        !/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+\/[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(item.contentType)) {
+      throw new ValidationError('attachments.contentType', 'contentType must be a MIME type');
+    }
+    if (typeof item.data !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(item.data)) {
+      throw new ValidationError('attachments.data', 'data must be base64');
+    }
+    totalBytes += Math.floor((item.data.length * 3) / 4);
+    if (totalBytes > MAX_ATTACHMENT_BYTES) {
+      throw new ValidationError('attachments', 'attachments are too large');
+    }
+    return { filename, contentType: item.contentType, data: item.data };
+  });
+}
+
+function attachmentPart(attachment: OutboundAttachment): string {
+  const name = encodedHeader(attachment.filename);
+  const wrapped = attachment.data.replace(/\s+/g, '').match(/.{1,76}/g)?.join('\r\n') ?? '';
+  return `Content-Type: ${attachment.contentType}; name="${name}"\r\n` +
+    `Content-Disposition: attachment; filename="${name}"\r\n` +
+    `Content-Transfer-Encoding: base64\r\n\r\n${wrapped}\r\n`;
+}
+
 /** Preserve caller-provided MIME or construct a UTF-8 message from compose fields. */
 export function buildOutboundMime(body: Record<string, unknown>, from: string): string {
   const raw = optionalString(body.raw, 'raw');
@@ -96,6 +146,24 @@ export function buildOutboundMime(body: Record<string, unknown>, from: string): 
       }
       headers.push(`${name}: ${encodedHeader(headerValue(value, 'headers'))}`);
     }
+  }
+
+  const attachments = parseAttachments(body.attachments);
+
+  if (attachments.length > 0) {
+    const mixed = `mivra_mixed_${crypto.randomUUID()}`;
+    headers.push(`Content-Type: multipart/mixed; boundary="${mixed}"`);
+    let bodyEntity: string;
+    if (html !== undefined) {
+      const alt = `mivra_alt_${crypto.randomUUID()}`;
+      bodyEntity = `Content-Type: multipart/alternative; boundary="${alt}"\r\n\r\n` +
+        `--${alt}\r\n${mimePart('plain', text ?? html.replace(/<[^>]*>/g, ''))}` +
+        `--${alt}\r\n${mimePart('html', html)}--${alt}--\r\n`;
+    } else {
+      bodyEntity = mimePart('plain', text ?? '');
+    }
+    const parts = attachments.map((attachment) => `--${mixed}\r\n${attachmentPart(attachment)}`).join('');
+    return `${headers.join('\r\n')}\r\n\r\n--${mixed}\r\n${bodyEntity}${parts}--${mixed}--\r\n`;
   }
 
   if (html !== undefined) {
