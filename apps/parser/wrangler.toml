@@ -33,6 +33,10 @@ VAPID_PRIVATE_KEY = "{\"key_ops\":[\"sign\"],\"ext\":true,\"kty\":\"EC\",\"x\":\
 name = "mivra-parser-staging"
 [env.staging.vars]
 ENVIRONMENT = "staging"
+# Staging VAPID identity (private key lives in the VAPID_PRIVATE_KEY secret).
+VAPID_PUBLIC_KEY = "BKydsvULySA1o9tu1_FG43IrvNw68qVsLd3LWOovKt_r394ktU-T5dYfjMgRt7a9HmlclDvUbQdE2tMfBxZamFc"
+VAPID_SUBJECT = "mailto:admin@example.com"
+# VAPID_PRIVATE_KEY is a Worker secret (wrangler secret put VAPID_PRIVATE_KEY --env staging).
 
 [[env.staging.d1_databases]]
 binding = "DB"

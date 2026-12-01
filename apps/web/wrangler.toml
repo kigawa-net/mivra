@@ -51,6 +51,9 @@ KEYCLOAK_ISSUER_URL = "https://user.kigawa.net/realms/kigawa-net"
 KEYCLOAK_CLIENT_ID = "mivra-web"
 COOKIE_NAME = "mivra_session_staging"
 # SESSION_SECRET is a Worker secret (wrangler secret put SESSION_SECRET --env staging).
+# Staging VAPID public key for Web Push (private key lives in the
+# mivra-parser-staging VAPID_PRIVATE_KEY secret).
+VAPID_PUBLIC_KEY = "BKydsvULySA1o9tu1_FG43IrvNw68qVsLd3LWOovKt_r394ktU-T5dYfjMgRt7a9HmlclDvUbQdE2tMfBxZamFc"
 
 [[env.staging.d1_databases]]
 binding = "DB"
