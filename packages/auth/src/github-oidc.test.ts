@@ -11,8 +11,13 @@ function encodeJson(value: unknown): string {
   return base64Url(new TextEncoder().encode(JSON.stringify(value)));
 }
 
+interface TestJwk extends JsonWebKey {
+  kid?: string;
+  alg?: string;
+}
+
 interface Fixture {
-  jwks: { keys: JsonWebKey[] };
+  jwks: { keys: TestJwk[] };
   sign: (claims: Record<string, unknown>) => Promise<string>;
 }
 
@@ -28,8 +33,8 @@ beforeAll(async () => {
     },
     true,
     ['sign', 'verify'],
-  );
-  const publicJwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
+  ) as CryptoKeyPair;
+  const publicJwk = await crypto.subtle.exportKey('jwk', pair.publicKey) as TestJwk;
   fixture = {
     jwks: { keys: [{ ...publicJwk, kid: 'test-kid', alg: 'RS256' }] },
     async sign(claims) {
