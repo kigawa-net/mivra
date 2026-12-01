@@ -49,6 +49,22 @@ export function TableWrap({ children }: { children: ReactNode }) {
   return <div className="table-wrap">{children}</div>;
 }
 
+export function SearchBox({ value, onChange, onSearch, placeholder = '検索', busy = false }: {
+  value: string;
+  onChange: (value: string) => void;
+  onSearch: (value: string) => void;
+  placeholder?: string;
+  busy?: boolean;
+}) {
+  return (
+    <form className="search-box" role="search" onSubmit={(event) => { event.preventDefault(); onSearch(value.trim()); }}>
+      <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={placeholder} />
+      <button type="submit" disabled={busy}>検索</button>
+      {value && <button type="button" onClick={() => { onChange(''); onSearch(''); }}>解除</button>}
+    </form>
+  );
+}
+
 export function LoadMore({ hasMore, loading, onClick }: { hasMore: boolean; loading: boolean; onClick: () => void }) {
   if (loading) return <p className="load-state" role="status"><span className="spinner" aria-hidden="true" />読み込み中…</p>;
   return hasMore ? <button className="load-more" onClick={onClick}>さらに読み込む</button> : null;

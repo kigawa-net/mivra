@@ -216,6 +216,12 @@ input[type="checkbox"] { width: auto; accent-color: var(--accent); }
 .tenant-picker { max-width: 340px; margin-bottom: 4px; }
 input.quota-input { width: 6em; }
 
+.list-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 4px 0 0; }
+.list-filters .tenant-picker { margin-bottom: 0; }
+.search-box { display: flex; flex: 1 1 240px; max-width: 420px; gap: 6px; }
+.search-box input { flex: 1; min-width: 0; }
+.search-box button { flex: 0 0 auto; }
+
 /* ---------------------------------------------------------------------------
    Tables
 --------------------------------------------------------------------------- */
@@ -418,5 +424,7 @@ a.stat:hover .stat-arrow, a.stat:focus-visible .stat-arrow { opacity: 1; }
   h1 { font-size: 22px; }
   .inline-form label { flex-basis: 100%; }
   .inline-form button { flex: 1; }
+  .list-filters { flex-direction: column; align-items: stretch; }
+  .search-box { max-width: none; flex: 0 0 auto; }
   .stat-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 }

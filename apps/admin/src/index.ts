@@ -384,7 +384,8 @@ export default {
       }
       if (request.method === 'GET' && pathname === '/tenants') {
         const { limit, beforeCreatedAt } = getPagination(url);
-        const results = await queries.listTenants(env.DB, limit, beforeCreatedAt);
+        const search = url.searchParams.get('q')?.trim() || undefined;
+        const results = await queries.listTenants(env.DB, limit, beforeCreatedAt, search);
         return jsonResponse(page(results, limit));
       }
       if (request.method === 'POST' && pathname === '/tenants') {
@@ -420,7 +421,8 @@ export default {
 
       if (request.method === 'GET' && pathname === '/users') {
         const { limit, beforeCreatedAt } = getPagination(url);
-        const results = await queries.listUsers(env.DB, url.searchParams.get('tenantId') ?? undefined, limit, beforeCreatedAt);
+        const search = url.searchParams.get('q')?.trim() || undefined;
+        const results = await queries.listUsers(env.DB, url.searchParams.get('tenantId') ?? undefined, limit, beforeCreatedAt, search);
         return jsonResponse(page(results, limit));
       }
       if (request.method === 'POST' && pathname === '/users') {
@@ -492,7 +494,8 @@ export default {
         const tenantId = url.searchParams.get('tenantId');
         if (!tenantId) return jsonResponse({ error: 'tenantId is required' }, 400);
         const { limit, beforeCreatedAt } = getPagination(url);
-        const results = await queries.listDomains(env.DB, tenantId, limit, beforeCreatedAt);
+        const search = url.searchParams.get('q')?.trim() || undefined;
+        const results = await queries.listDomains(env.DB, tenantId, limit, beforeCreatedAt, search);
         return jsonResponse(page(results, limit));
       }
       if (request.method === 'POST' && pathname === '/domains') {
@@ -554,7 +557,8 @@ export default {
         const tenantId = url.searchParams.get('tenantId');
         if (!tenantId) return jsonResponse({ error: 'tenantId is required' }, 400);
         const { limit, beforeCreatedAt } = getPagination(url);
-        const results = await queries.listMailboxes(env.DB, tenantId, limit, beforeCreatedAt);
+        const search = url.searchParams.get('q')?.trim() || undefined;
+        const results = await queries.listMailboxes(env.DB, tenantId, limit, beforeCreatedAt, search);
         return jsonResponse(page(results, limit));
       }
       if (request.method === 'POST' && pathname === '/mailboxes') {

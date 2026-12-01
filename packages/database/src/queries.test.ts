@@ -145,3 +145,29 @@ describe('Database Queries', () => {
     expect(latest?.subject).toBe('Hello');
   });
 });
+
+describe('Admin list search', () => {
+  it('adds LIKE conditions and escapes wildcards', async () => {
+    const mockAll = vi.fn().mockResolvedValue({ results: [] });
+    const mockBind = vi.fn().mockReturnValue({ all: mockAll });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    await queries.listTenants(mockDb, 10, undefined, '50%off');
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('name LIKE ?'));
+    expect(mockBind).toHaveBeenLastCalledWith('%50\\%off%', '%50\\%off%', 11);
+
+    await queries.listUsers(mockDb, undefined, 10, undefined, 'aoi');
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('email LIKE ?'));
+    expect(mockBind).toHaveBeenLastCalledWith('%aoi%', '%aoi%', '%aoi%', 11);
+
+    await queries.listDomains(mockDb, 't1', 10, undefined, 'example');
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('domain LIKE ?'));
+    expect(mockBind).toHaveBeenLastCalledWith('t1', '%example%', 11);
+
+    await queries.listMailboxes(mockDb, 't1', 10, undefined, 'info');
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('address LIKE ?'));
+    expect(mockBind).toHaveBeenLastCalledWith('t1', '%info%', 11);
+  });
+});
+

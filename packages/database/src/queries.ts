@@ -21,6 +21,11 @@ import type {
  * Type-safe query helper functions for Cloudflare D1 Database operations.
  */
 
+/** Escapes LIKE wildcards so a search for `%` or `_` is matched literally. */
+function likePattern(value: string): string {
+  return `%${value.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+}
+
 export interface QueryResult<T> {
   results: T[];
   success: boolean;
@@ -132,7 +137,8 @@ export type Queries = {
   listTenants: (
     db: D1Database,
     limit?: number,
-    beforeCreatedAt?: string
+    beforeCreatedAt?: string,
+    search?: string
   ) => Promise<TenantRow[]>;
   updateTenant: (
     db: D1Database,
@@ -145,7 +151,8 @@ export type Queries = {
     db: D1Database,
     tenantId?: string,
     limit?: number,
-    beforeCreatedAt?: string
+    beforeCreatedAt?: string,
+    search?: string
   ) => Promise<UserRow[]>;
   createUser: (
     db: D1Database,
@@ -167,7 +174,8 @@ export type Queries = {
     db: D1Database,
     tenantId: string,
     limit?: number,
-    beforeCreatedAt?: string
+    beforeCreatedAt?: string,
+    search?: string
   ) => Promise<DomainRow[]>;
   createDomain: (
     db: D1Database,
@@ -188,7 +196,8 @@ export type Queries = {
     db: D1Database,
     tenantId: string,
     limit?: number,
-    beforeCreatedAt?: string
+    beforeCreatedAt?: string,
+    search?: string
   ) => Promise<MailboxRow[]>;
   updateMailbox: (
     db: D1Database,
@@ -1135,15 +1144,22 @@ export const queries: Queries = {
   async listTenants(
     db: D1Database,
     limit = 50,
-    beforeCreatedAt?: string
+    beforeCreatedAt?: string,
+    search?: string
   ): Promise<TenantRow[]> {
     let sql = 'SELECT * FROM tenants';
+    const conditions: string[] = [];
     const params: (string | number)[] = [];
 
+    if (search) {
+      conditions.push("(name LIKE ? ESCAPE '\\' OR id LIKE ? ESCAPE '\\')");
+      params.push(likePattern(search), likePattern(search));
+    }
     if (beforeCreatedAt) {
-      sql += ' WHERE created_at < ?';
+      conditions.push('created_at < ?');
       params.push(beforeCreatedAt);
     }
+    if (conditions.length) sql += ` WHERE ${conditions.join(' AND ')}`;
 
     sql += ' ORDER BY created_at DESC LIMIT ?';
     params.push(limit + 1);
@@ -1178,7 +1194,8 @@ export const queries: Queries = {
     db: D1Database,
     tenantId?: string,
     limit = 50,
-    beforeCreatedAt?: string
+    beforeCreatedAt?: string,
+    search?: string
   ): Promise<UserRow[]> {
     let sql = 'SELECT * FROM users';
     const params: (string | number)[] = [];
@@ -1187,6 +1204,10 @@ export const queries: Queries = {
     if (tenantId) {
       conditions.push('tenant_id = ?');
       params.push(tenantId);
+    }
+    if (search) {
+      conditions.push("(email LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\' OR id LIKE ? ESCAPE '\\')");
+      params.push(likePattern(search), likePattern(search), likePattern(search));
     }
     if (beforeCreatedAt) {
       conditions.push('created_at < ?');
@@ -1275,11 +1296,16 @@ export const queries: Queries = {
     db: D1Database,
     tenantId: string,
     limit = 50,
-    beforeCreatedAt?: string
+    beforeCreatedAt?: string,
+    search?: string
   ): Promise<DomainRow[]> {
     let sql = 'SELECT * FROM domains WHERE tenant_id = ?';
     const params: (string | number)[] = [tenantId];
 
+    if (search) {
+      sql += " AND domain LIKE ? ESCAPE '\\'";
+      params.push(likePattern(search));
+    }
     if (beforeCreatedAt) {
       sql += ' AND created_at < ?';
       params.push(beforeCreatedAt);
@@ -1357,11 +1383,16 @@ export const queries: Queries = {
     db: D1Database,
     tenantId: string,
     limit = 50,
-    beforeCreatedAt?: string
+    beforeCreatedAt?: string,
+    search?: string
   ): Promise<MailboxRow[]> {
     let sql = 'SELECT * FROM mailboxes WHERE tenant_id = ?';
     const params: (string | number)[] = [tenantId];
 
+    if (search) {
+      sql += " AND address LIKE ? ESCAPE '\\'";
+      params.push(likePattern(search));
+    }
     if (beforeCreatedAt) {
       sql += ' AND created_at < ?';
       params.push(beforeCreatedAt);
