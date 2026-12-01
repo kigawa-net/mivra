@@ -129,3 +129,19 @@ describe('draft cleanup on send', () => {
     expect(increment).toHaveBeenCalled();
   });
 });
+
+describe('sent copy with attachments', () => {
+  it('stores each attachment and its row', async () => {
+    const { env, request } = setup();
+    const insertAttachment = vi.spyOn(queries, 'insertAttachment').mockResolvedValue(undefined);
+    const response = await handleApiRequest(request({
+      mailboxId: 'mailbox', to: ['a@example.com'], subject: 'hi', text: 'hello',
+      attachments: [{ filename: 'a.txt', contentType: 'text/plain', data: btoa('abc') }],
+    }), env);
+    expect(response.status).toBe(202);
+    expect(insertAttachment).toHaveBeenCalledOnce();
+    expect(insertAttachment.mock.calls[0][1]).toMatchObject({
+      filename: 'a.txt', content_type: 'text/plain', size_bytes: 3,
+    });
+  });
+});

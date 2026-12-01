@@ -19,6 +19,7 @@ export function Compose({ mailbox, onClose, initial, title, draftMailboxMessageI
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [draftId, setDraftId] = useState<string | undefined>(draftMailboxMessageId);
+  const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -27,9 +28,18 @@ export function Compose({ mailbox, onClose, initial, title, draftMailboxMessageI
     if (sending || sent) return;
     const form = new FormData(event.currentTarget);
     const addresses = (name: string) => String(form.get(name) ?? '').split(',').map(value => value.trim()).filter(Boolean);
+    if (files.reduce((total, file) => total + file.size, 0) > 10 * 1024 * 1024) {
+      setError('添付ファイルは合計 10 MB までです。');
+      return;
+    }
     setSending(true);
     setError('');
     try {
+      const attachments = await Promise.all(files.map(async (file) => ({
+        filename: file.name,
+        contentType: file.type || 'application/octet-stream',
+        data: await fileToBase64(file),
+      })));
       await api.send({
         mailboxId: mailbox.id,
         to: addresses('to'),
@@ -38,6 +48,7 @@ export function Compose({ mailbox, onClose, initial, title, draftMailboxMessageI
         text: String(form.get('text')),
         clientRequestId: crypto.randomUUID(),
         draftMailboxMessageId: draftId,
+        ...(attachments.length ? { attachments } : {}),
       });
       setSent(true);
     } catch (err) { setError(err instanceof Error ? err.message : '送信に失敗しました。'); }
@@ -76,6 +87,10 @@ export function Compose({ mailbox, onClose, initial, title, draftMailboxMessageI
           <label>Cc<input name="cc" type="email" multiple defaultValue={initial?.cc ?? ''} /></label>
           <label>件名<input name="subject" required maxLength={998} defaultValue={initial?.subject ?? ''} /></label>
           <label>本文<textarea name="text" rows={14} required defaultValue={initial?.text ?? ''} /></label>
+          <label>添付ファイル
+            <input type="file" multiple onChange={(event) => setFiles(Array.from(event.target.files ?? []))} />
+            <small>合計 10 MB まで。{files.length > 0 ? files.map(file => file.name).join(', ') : ''}</small>
+          </label>
           {error && <p className="error" role="alert">{error}</p>}
           <div className="compose-actions">
             <button className="primary" type="submit">{sending ? '送信中…' : 'メールを送信'}</button>
@@ -85,4 +100,11 @@ export function Compose({ mailbox, onClose, initial, title, draftMailboxMessageI
         </fieldset>
       </form>}
   </section>;
+}
+
+async function fileToBase64(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = '';
+  for (let index = 0; index < bytes.length; index += 1) binary += String.fromCharCode(bytes[index]);
+  return btoa(binary);
 }
