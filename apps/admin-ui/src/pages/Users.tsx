@@ -47,6 +47,7 @@ export default function Users() {
   const field = (key: 'oidc_issuer' | 'oidc_subject' | 'email' | 'name', label: string, required = true) => (
     <label>{label}<input value={form[key]} required={required} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>
   );
+  const tenantName = (id: string | null) => (id ? tenants.items.find((tenant) => tenant.id === id)?.name : undefined);
 
   return (
     <section>
@@ -98,7 +99,7 @@ export default function Users() {
             ) : (
               <tr key={u.id}>
                 <td>{u.email}</td><td>{u.name ?? ''}</td>
-                <td>{u.tenant_id ? u.tenant_id.slice(0, 8) : '—'}</td><td>{u.role}</td>
+                <td title={u.tenant_id ?? undefined}>{u.tenant_id ? (tenantName(u.tenant_id) ?? u.tenant_id.slice(0, 8)) : '—'}</td><td>{u.role}</td>
                 <td><StatusSelect value={u.status} options={STATUSES} onChange={(status) => void run(() => api('PATCH', `/users/${u.id}`, { status }))} /></td>
                 <td>
                   <div className="row-actions">
