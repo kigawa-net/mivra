@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, type Stats } from '../api';
-import { Notice, PageHeader } from '../components';
+import { api, type AuditLogEntry, type Page, type Stats } from '../api';
+import { EmptyState, Notice, PageHeader, TableWrap } from '../components';
+import { formatDateTime } from '../format';
 import { errorText } from '../hooks';
 import { Icon, type IconName } from '../Icon';
 
@@ -16,15 +17,34 @@ const CARDS: { key: keyof Stats; label: string; icon: IconName; to: string }[] =
 
 export default function Dashboard() {
   const [stats, setStats] = useState<Stats | null>(null);
+  const [recent, setRecent] = useState<AuditLogEntry[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    api<Stats>('GET', '/stats').then(setStats, (err) => setError(errorText(err)));
+  const load = useCallback(() => {
+    setError('');
+    setRefreshing(true);
+    Promise.all([api<Stats>('GET', '/stats'), api<Page<AuditLogEntry>>('GET', '/audit?limit=5')])
+      .then(([nextStats, audit]) => {
+        setStats(nextStats);
+        setRecent(audit.items);
+      }, (err) => setError(errorText(err)))
+      .finally(() => {
+        setLoaded(true);
+        setRefreshing(false);
+      });
   }, []);
+
+  useEffect(() => { load(); }, [load]);
 
   return (
     <section>
-      <PageHeader title="概要" description="プラットフォーム全体の登録状況をまとめています。カードから各画面へ移動できます。" />
+      <PageHeader
+        title="概要"
+        description="プラットフォーム全体の登録状況をまとめています。カードから各画面へ移動できます。"
+        actions={<button onClick={load} disabled={refreshing}>{refreshing ? '更新中…' : '更新'}</button>}
+      />
       <Notice error={error} />
       <div className="stat-grid">
         {CARDS.map((card) => (
@@ -38,6 +58,33 @@ export default function Dashboard() {
           </Link>
         ))}
       </div>
+
+      <section className="panel">
+        <div className="panel-heading">
+          <h3>最近の操作</h3>
+          <Link to="/audit">監査ログを開く</Link>
+        </div>
+        {!loaded
+          ? <p className="muted">読み込み中…</p>
+          : recent.length > 0
+            ? <TableWrap>
+              <table>
+                <thead><tr><th>日時</th><th>実行者</th><th>操作</th><th>対象</th></tr></thead>
+                <tbody>
+                  {recent.map((entry) => (
+                    <tr key={entry.id}>
+                      <td>{formatDateTime(entry.created_at)}</td>
+                      <td>{entry.actor_email}</td>
+                      <td><code>{entry.action}</code></td>
+                      <td title={entry.target_id ?? undefined}>{entry.target_id ? `…${entry.target_id.slice(-8)}` : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableWrap>
+            : <EmptyState icon="audit" title="まだ操作履歴がありません。" />
+        }
+      </section>
     </section>
   );
 }

@@ -2,12 +2,15 @@ import type { ReactNode } from 'react';
 import type { Tenant } from './api';
 import { Icon, type IconName } from './Icon';
 
-export function PageHeader({ title, description }: { title: string; description?: string }) {
+export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
   return (
     <header className="page-header">
-      <p className="eyebrow">ADMIN CONSOLE</p>
-      <h1>{title}</h1>
-      {description && <p className="page-desc">{description}</p>}
+      <div className="page-heading">
+        <p className="eyebrow">ADMIN CONSOLE</p>
+        <h1>{title}</h1>
+        {description && <p className="page-desc">{description}</p>}
+      </div>
+      {actions && <div className="page-actions">{actions}</div>}
     </header>
   );
 }
