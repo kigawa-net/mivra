@@ -1,31 +1,89 @@
 # Mivra API Specification (`/api/v1`)
 
 All endpoints return JSON responses and require session authentication unless otherwise noted.
+Mutating endpoints also enforce the tenant boundary: `platform_admin` can act across
+tenants, every other role is confined to the tenant in its session.
 
 ## Response Standards
 
 - **Success Response**: `{ "success": true, "data": ... }`
 - **Error Response**: `{ "success": false, "error": { "code": "...", "message": "...", "details": { ... } } }`
 - **Cursor Pagination**: `{ "items": [...], "nextCursor": "...", "hasMore": true/false }`
+- **Security headers**: every response carries `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`.
 
-## Endpoints
+## System & Authentication
 
-### System & Authentication
-- `GET /health` — Service health and environment status
-- `GET /api/v1/me` — Authenticated user profile and global role
-- `POST /api/v1/auth/logout` — Revokes session and clears session cookie
+- `GET /health`, `GET /api/v1/health` — Service health, environment and a D1 probe
+  (`database: ok|error`, HTTP 503 when the probe fails).
+- `GET /api/v1/me` — Profile: `id`, `email`, `name`, `role`, `tenantId`, `status`, `signature`.
+- `PATCH /api/v1/me` — `{ signature: string | null }` (max 2000 chars; `null` clears it).
+- `GET /auth/login`, `GET /auth/callback` — Keycloak OIDC login flow (browser).
+- `POST /api/v1/auth/logout` — Clears the session cookie.
 
-### Mailboxes
-- `GET /api/v1/mailboxes` — Lists accessible mailboxes for current user
-- `GET /api/v1/mailboxes/:id/messages?folder=inbox&limit=50&before=...` — Cursor-paginated message list (`q=` searches every folder, `unread=1` shows unread only)
-- `PATCH /api/v1/mailboxes/:id/messages` — Bulk mark read/unread: `{ ids: string[1..100], is_read: boolean }`
-- `GET /api/v1/mailboxes/:id/aliases` — Aliases that deliver to this mailbox (usable as `from` when sending)
+## Mailboxes
 
-### Messages
-- `GET /api/v1/messages/:id` — Message summary, addresses (From/To/Cc/Bcc), and attachment metadata
-- `GET /api/v1/messages/:id/body?format=html|text` — Extracted message body
-- `POST /api/v1/messages/send` — Submit outbound email job for asynchronous SES delivery (Returns 202 Accepted). Optional `from`: the mailbox address or one of its aliases (drafts also accept/store `from`; sending from a draft without `from` keeps the draft's From)
+- `GET /api/v1/mailboxes` — Mailboxes the user can read. A `tenant_admin` gets every
+  mailbox of their tenant (`member_role: null` when not a member); others get their
+  memberships.
+- `GET /api/v1/mailboxes/:id/messages?folder=inbox&limit=50&before=...` — Message list.
+  - `q=` searches every folder (subject or From address/display name).
+  - `unread=1` returns only unread messages.
+- `PATCH /api/v1/mailboxes/:id/messages` — Bulk read state:
+  `{ ids: string[1..100], is_read: boolean }` → `{ updated }`.
+- `GET /api/v1/mailboxes/:id/counts` — Unread count per folder: `{ inbox: 3, junk: 1 }`.
+- `POST /api/v1/mailboxes/:id/read-all` — `{ folder }` marks the folder read.
+- `GET /api/v1/mailboxes/:id/aliases` — Aliases that deliver to this mailbox
+  (usable as `from` when sending).
+- `GET /api/v1/mailboxes/:id/contacts?q=` — Recipient suggestions (the user's address
+  book merged with the tenant's mail history, at most 20).
 
-### Drafts
-- `POST /api/v1/mailboxes/:id/drafts` — Create a draft: `{ from?, to, cc, bcc, subject, text }` (recipients may be empty; `from` may be a mailbox alias)
-- `PATCH /api/v1/mailboxes/:id/drafts/:mailboxMessageId` — Replace a draft's fields. To/Cc/Bcc are stored on the draft and restored when it is reopened.
+## Messages
+
+- `GET /api/v1/messages/:id` — Summary, addresses (From/To/Cc/Bcc), attachment metadata.
+- `GET /api/v1/messages/:id/body?format=html|text` — Extracted body.
+- `GET /api/v1/messages/:id/thread` — Other messages in the same conversation
+  (oldest first, at most 50).
+- `GET /api/v1/messages/:id/attachments/:attachmentId` — Downloads the attachment from
+  R2 (`Content-Disposition: attachment`).
+- `PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` — Per-message update:
+  `is_read`, `is_starred` (boolean or 0/1) and/or `folder`
+  (`inbox|sent|drafts|trash|junk|archive`).
+- `DELETE /api/v1/mailboxes/:id/messages/:mailboxMessageId` — Permanently deletes a
+  message that is **already in the trash** (otherwise 400). When no other mailbox
+  references the message, its R2 objects are removed too.
+- `POST /api/v1/mailboxes/:id/trash/empty` — Deletes up to 100 trashed messages and
+  returns `{ deleted, remaining }` (repeat until `remaining` is 0).
+- `POST /api/v1/messages/send` — Queues an outbound mail for SES (202 Accepted).
+  - Body: `{ mailboxId, from?, to[], cc[]?, bcc[]?, subject, text, clientRequestId?,
+    attachments?, draftMailboxMessageId?, inReplyTo? }`.
+  - `from` must be the mailbox address or one of its aliases.
+  - `attachments`: `[{ filename, contentType, data(base64) }]` (max 20, 10 MB total);
+    sent as `multipart/mixed`.
+  - `inReplyTo` adds `In-Reply-To` / `References` (threading).
+  - A successful send stores a copy in the mailbox's Sent folder (best effort) and
+    deletes the draft referenced by `draftMailboxMessageId`.
+  - Rate limit: 100 sends per mailbox in a rolling hour (`429` beyond that).
+  - Disabled mailboxes and suspended tenants cannot send (403).
+
+## Drafts
+
+- `POST /api/v1/mailboxes/:id/drafts` — Create: `{ from?, to[]?, cc[]?, bcc[]?, subject?, text? }`.
+- `PATCH /api/v1/mailboxes/:id/drafts/:mailboxMessageId` — Replace the draft's fields.
+  To/Cc/Bcc are stored on the draft and restored when it is reopened.
+
+## Address book
+
+- `GET /api/v1/contacts?q=` — The current user's contacts (max 100, optional filter).
+- `POST /api/v1/contacts` — `{ email, name? }` (valid email, duplicate → 400).
+- `PATCH /api/v1/contacts/:id` — `{ email?, name? }` (unknown/foreign → 404,
+  duplicate email → 400).
+- `DELETE /api/v1/contacts/:id` — Removes one of the current user's contacts.
+
+## Web Push
+
+- `GET /api/v1/push/vapid-public-key` — VAPID public key (unauthenticated by design).
+- `POST /api/v1/push/subscriptions` — `{ endpoint, keys: { p256dh, auth } }`.
+- `DELETE /api/v1/push/subscriptions` — `{ endpoint }`.
+- `GET /api/v1/push/latest` — Newest inbox message across accessible mailboxes
+  (used by the service worker when a push wakes it up).
