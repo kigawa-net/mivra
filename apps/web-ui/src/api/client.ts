@@ -1,6 +1,6 @@
 export interface User { id: string; email: string; name: string | null; role: string }
 export interface Mailbox { id: string; address: string; member_role: 'owner' | 'member' | 'viewer' | null; used_bytes: number; quota_bytes: number }
-export interface Mail { id: string; message_id: string; subject: string | null; is_read: number; is_starred: number; created_at: string }
+export interface Mail { id: string; message_id: string; subject: string | null; is_read: number; is_starred: number; from_address: string | null; created_at: string }
 export interface Page<T> { items: T[]; hasMore: boolean; nextCursor: string | null }
 export interface MessageDetails {
   message: { id: string; subject: string | null; created_at: string };

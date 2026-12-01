@@ -71,7 +71,7 @@ export type Queries = {
     beforeCreatedAt?: string,
     filters?: { action?: string; actor?: string; targetId?: string }
   ) => Promise<AuditLogRow[]>;
-  listMailboxMessages: (db: D1Database, mailboxId: string, folder: string, limit?: number, beforeCreatedAt?: string, search?: string) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status'] })[]>;
+  listMailboxMessages: (db: D1Database, mailboxId: string, folder: string, limit?: number, beforeCreatedAt?: string, search?: string) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status']; from_address: string | null })[]>;
   getMessageDetails: (db: D1Database, messageId: string) => Promise<{ message: MessageRow; addresses: MessageAddressRow[]; attachments: AttachmentRow[] } | null>;
   insertMessage: (db: D1Database, message: MessageRow) => Promise<void>;
   insertMailboxMessage: (db: D1Database, mailboxMessage: MailboxMessageRow) => Promise<void>;
@@ -477,21 +477,33 @@ export const queries: Queries = {
       subject: string | null;
       size_bytes: number;
       parse_status: MessageRow['parse_status'];
+      from_address: string | null;
     })[]
   > {
     // A search spans every folder of the mailbox; otherwise the folder narrows the list.
     const conditions = ['mm.mailbox_id = ?', 'mm.deleted_at IS NULL'];
     const params: (string | number)[] = [mailboxId];
     if (search) {
-      conditions.push('m.subject LIKE ?');
-      params.push(`%${search}%`);
+      // Subject or the From address/display name of the message.
+      conditions.push(`(
+        m.subject LIKE ?
+        OR EXISTS (
+          SELECT 1 FROM message_addresses ma
+          WHERE ma.message_id = m.id AND ma.type = 'from'
+            AND (ma.address LIKE ? OR ma.display_name LIKE ?)
+        )
+      )`);
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
     } else {
       conditions.push('mm.folder = ?');
       params.push(folder);
     }
 
     let sql = `
-      SELECT mm.*, m.subject, m.size_bytes, m.parse_status
+      SELECT mm.*, m.subject, m.size_bytes, m.parse_status,
+        (SELECT ma.address FROM message_addresses ma
+         WHERE ma.message_id = m.id AND ma.type = 'from'
+         LIMIT 1) AS from_address
       FROM mailbox_messages mm
       INNER JOIN messages m ON m.id = mm.message_id
       WHERE ${conditions.join(' AND ')}
@@ -513,6 +525,7 @@ export const queries: Queries = {
           subject: string | null;
           size_bytes: number;
           parse_status: MessageRow['parse_status'];
+          from_address: string | null;
         }
       >();
 

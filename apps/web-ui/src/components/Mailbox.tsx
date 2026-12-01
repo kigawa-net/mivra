@@ -73,7 +73,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     <main className="mail-content">
       <div className="section-heading"><div><p className="eyebrow">YOUR MAIL</p><h1>{search ? `検索: ${search}` : folders.find(([key]) => key === folder)?.[1]}</h1><p className="muted">{mailbox.address}</p></div>
         <form className="search-form" onSubmit={(e) => { e.preventDefault(); setOlder([]); setHasMore(null); setSearch(searchInput.trim()); }}>
-          <input value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="件名を検索（全フォルダ）" aria-label="件名を検索" />
+          <input value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="件名・送信者を検索（全フォルダ）" aria-label="件名を検索" />
           <button type="submit" disabled={loading || paging}>検索</button>
           {search && <button type="button" onClick={() => { setSearchInput(''); setSearch(''); }}>解除</button>}
         </form>
@@ -85,7 +85,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
           {error && <p className="error" role="alert">{error}</p>}
           {!loading && !error && items.length === 0 && <div className="empty"><span className="empty-icon">✉</span><h3>メールはありません</h3><p>このフォルダーに届いたメールがここに表示されます。</p></div>}
           {items.map(mail => <div key={mail.id} className={`message-row ${mail.message_id === messageId ? 'selected' : ''} ${mail.is_read ? '' : 'unread'}`}>
-            <Link className="message-link" to={`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${folder}`} onClick={() => { if (!mail.is_read) void act(mail, { is_read: 1 }); }}><div><strong>{mail.subject || '（件名なし）'}</strong><time>{new Date(mail.created_at).toLocaleDateString('ja-JP')}</time></div></Link>
+            <Link className="message-link" to={`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${folder}`} onClick={() => { if (!mail.is_read) void act(mail, { is_read: 1 }); }}><div><strong>{mail.subject || '（件名なし）'}</strong><time>{new Date(mail.created_at).toLocaleDateString('ja-JP')}</time></div>{mail.from_address && <small className="from">{mail.from_address}</small>}</Link>
             <div className="message-actions">
               <button title={mail.is_starred ? 'スターを外す' : 'スターを付ける'} onClick={() => void act(mail, { is_starred: mail.is_starred ? 0 : 1 })}>{mail.is_starred ? '★' : '☆'}</button>
               <button title={mail.is_read ? '未読にする' : '既読にする'} onClick={() => void act(mail, { is_read: mail.is_read ? 0 : 1 })}>{mail.is_read ? '未読' : '既読'}</button>

@@ -71,6 +71,9 @@ endpoints and sends the session cookie with every request. Unauthenticated
 requests (API 401) redirect the browser to the Keycloak login page; see the
 Authentication section below.
 
+The message list shows the From address; the search box (`?q=`) matches the
+subject or the From address/display name across every folder.
+
 Message actions in the list (mark read/unread, star, move to trash) call
 `PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` with `is_read`,
 `is_starred` or `folder`. `DELETE` on the same path permanently removes a message
