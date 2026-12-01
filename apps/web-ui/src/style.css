@@ -746,3 +746,5 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   animation: toast-in .2s ease;
 }
 @keyframes toast-in { from { opacity: 0; transform: translateY(-6px); } }
+.move-select { font-size: 11px; padding: 3px 6px; border-radius: 7px; max-width: 110px; }
+

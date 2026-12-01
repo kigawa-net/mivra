@@ -280,7 +280,18 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
                 <button type="button" aria-label={mail.is_read ? '未読にする' : '既読にする'} title={mail.is_read ? '未読にする' : '既読にする'} onClick={() => void act(mail, { is_read: mail.is_read ? 0 : 1 })}><Icon name={mail.is_read ? 'mail' : 'mailOpen'} size={15} /></button>
                 {folder === 'trash'
                   ? <button type="button" aria-label="完全に削除" title="完全に削除" onClick={() => void purge(mail)}><Icon name="trash" size={15} /></button>
-                  : <button type="button" aria-label="ゴミ箱へ移動" title="ゴミ箱へ移動" onClick={() => void act(mail, { folder: 'trash' })}><Icon name="trash" size={15} /></button>}
+                  : <select
+                    className="move-select"
+                    aria-label="フォルダへ移動"
+                    title="フォルダへ移動"
+                    value=""
+                    onChange={(event) => { if (event.target.value) void act(mail, { folder: event.target.value }); }}
+                  >
+                    <option value="">移動…</option>
+                    {FOLDERS.filter((item) => item.key !== folder).map((item) => (
+                      <option key={item.key} value={item.key}>{item.label}</option>
+                    ))}
+                  </select>}
               </div>
             </div>;
           })}
