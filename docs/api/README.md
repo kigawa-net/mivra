@@ -25,3 +25,7 @@ All endpoints return JSON responses and require session authentication unless ot
 - `GET /api/v1/messages/:id` — Message summary, addresses (From/To/Cc/Bcc), and attachment metadata
 - `GET /api/v1/messages/:id/body?format=html|text` — Extracted message body
 - `POST /api/v1/messages/send` — Submit outbound email job for asynchronous SES delivery (Returns 202 Accepted). Optional `from`: the mailbox address or one of its aliases (drafts also accept/store `from`; sending from a draft without `from` keeps the draft's From)
+
+### Drafts
+- `POST /api/v1/mailboxes/:id/drafts` — Create a draft: `{ from?, to, cc, bcc, subject, text }` (recipients may be empty; `from` may be a mailbox alias)
+- `PATCH /api/v1/mailboxes/:id/drafts/:mailboxMessageId` — Replace a draft's fields. To/Cc/Bcc are stored on the draft and restored when it is reopened.
