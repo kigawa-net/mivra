@@ -746,5 +746,29 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   animation: toast-in .2s ease;
 }
 @keyframes toast-in { from { opacity: 0; transform: translateY(-6px); } }
-.move-select { font-size: 11px; padding: 3px 6px; border-radius: 7px; max-width: 110px; }
+
+/* Icon-sized wrapper so the native folder picker blends with the row actions. */
+.move-control {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  transition: background .15s ease, color .15s ease;
+}
+.move-control:hover, .move-control:focus-within { background: var(--surface-3); color: var(--accent); }
+.move-control select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.move-control select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
 

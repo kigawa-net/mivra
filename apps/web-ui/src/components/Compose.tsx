@@ -149,8 +149,8 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
           <div className="field-row">
             <label>Cc<input name="cc" type="email" multiple defaultValue={initial?.cc ?? ''} list="compose-contacts" onChange={(event) => suggest(event.target.value)} /></label>
             <label>Bcc<input name="bcc" type="email" multiple list="compose-contacts" onChange={(event) => suggest(event.target.value)} /></label>
-            <label>件名<input name="subject" required maxLength={998} defaultValue={initial?.subject ?? ''} /></label>
           </div>
+          <label>件名<input name="subject" required maxLength={998} defaultValue={initial?.subject ?? ''} /></label>
           <label>本文<textarea name="text" rows={6} required defaultValue={initial?.text ?? ''} /></label>
           <label>添付ファイル
             <input type="file" multiple onChange={(event) => { addFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
