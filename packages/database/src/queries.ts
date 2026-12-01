@@ -100,6 +100,8 @@ export type Queries = {
   findMessageAttachments: (db: D1Database, messageId: string) => Promise<AttachmentRow[]>;
   deleteMessage: (db: D1Database, tenantId: string, messageId: string) => Promise<void>;
   insertMessageAddress: (db: D1Database, address: MessageAddressRow) => Promise<void>;
+  deleteMessageAddresses: (db: D1Database, messageId: string) => Promise<void>;
+  updateMessageSubjectAndSize: (db: D1Database, messageId: string, subject: string | null, sizeBytes: number) => Promise<void>;
   insertAttachment: (db: D1Database, attachment: AttachmentRow) => Promise<void>;
 
   listTenants: (
@@ -883,6 +885,22 @@ export const queries: Queries = {
   },
 
   // MessageAddress queries
+  async deleteMessageAddresses(db: D1Database, messageId: string): Promise<void> {
+    await db.prepare('DELETE FROM message_addresses WHERE message_id = ?').bind(messageId).run();
+  },
+
+  async updateMessageSubjectAndSize(
+    db: D1Database,
+    messageId: string,
+    subject: string | null,
+    sizeBytes: number
+  ): Promise<void> {
+    await db
+      .prepare('UPDATE messages SET subject = ?, size_bytes = ? WHERE id = ?')
+      .bind(subject, sizeBytes, messageId)
+      .run();
+  },
+
   async insertMessageAddress(db: D1Database, address: MessageAddressRow): Promise<void> {
     await db
       .prepare(
