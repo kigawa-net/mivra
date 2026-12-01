@@ -10,7 +10,7 @@ export interface MessageDetails {
 }
 export interface SendAttachment { filename: string; contentType: string; data: string }
 export interface SendMail { mailboxId: string; from?: string; to: string[]; cc: string[]; bcc?: string[]; subject: string; text: string; clientRequestId: string; draftMailboxMessageId?: string; inReplyTo?: string; attachments?: SendAttachment[] }
-export interface DraftMail { from?: string; to: string[]; cc: string[]; subject: string; text: string }
+export interface DraftMail { from?: string; to: string[]; cc: string[]; bcc?: string[]; subject: string; text: string }
 export interface PushKeys { p256dh: string; auth: string }
 export interface LatestPushMessage {
   mailbox_id: string;

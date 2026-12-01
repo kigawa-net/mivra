@@ -443,14 +443,14 @@ describe('drafts', () => {
     const spies = allowDraftAccess();
     session('mailbox_owner', 'tenant-b');
 
-    const response = await create({ to: ['a@example.com'], cc: ['b@example.com'], subject: 'hello', text: 'body' });
+    const response = await create({ to: ['a@example.com'], cc: ['b@example.com'], bcc: ['hidden@example.com'], subject: 'hello', text: 'body' });
     expect(response.status).toBe(201);
     const body = (await response.json()) as { data: { id: string; mailboxMessageId: string } };
     expect(body.data.id).toBeTruthy();
 
     expect(spies.insertMessage.mock.calls[0][1]).toMatchObject({ subject: 'hello', size_bytes: 4 });
     expect(spies.insertPlacement.mock.calls[0][1]).toMatchObject({ folder: 'drafts', is_read: 1 });
-    expect(spies.insertAddress.mock.calls.map((call) => call[1].type)).toEqual(['from', 'to', 'cc']);
+    expect(spies.insertAddress.mock.calls.map((call) => call[1].type)).toEqual(['from', 'to', 'cc', 'bcc']);
     expect(spies.increment).toHaveBeenCalledWith(expect.anything(), 'box-1', 4);
   });
 
@@ -462,10 +462,11 @@ describe('drafts', () => {
     const clearAddresses = vi.spyOn(queries, 'deleteMessageAddresses').mockResolvedValue(undefined);
     session('mailbox_owner', 'tenant-b');
 
-    const response = await update('mm-1', { to: ['a@example.com'], subject: 'edited', text: 'longer body' });
+    const response = await update('mm-1', { to: ['a@example.com'], cc: ['c@example.com'], bcc: ['d@example.com'], subject: 'edited', text: 'longer body' });
     expect(response.status).toBe(200);
     expect(updateMessage).toHaveBeenCalledWith(expect.anything(), 'm-1', 'edited', 11);
     expect(clearAddresses).toHaveBeenCalledWith(expect.anything(), 'm-1');
+    expect(spies.insertAddress.mock.calls.map((call) => call[1].type)).toEqual(['from', 'to', 'cc', 'bcc']);
     expect(spies.increment).toHaveBeenCalledWith(expect.anything(), 'box-1', 7);
   });
 

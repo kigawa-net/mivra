@@ -10,6 +10,7 @@ export interface ComposeDraft {
   inReplyTo?: string;
   to?: string;
   cc?: string;
+  bcc?: string;
   subject?: string;
   text?: string;
 }
@@ -103,6 +104,7 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
       from,
       to: addresses('to'),
       cc: addresses('cc'),
+      bcc: addresses('bcc'),
       subject: String(data.get('subject')),
       text: String(data.get('text')),
     };
@@ -151,7 +153,7 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
           <label>宛先<input name="to" type="email" multiple required placeholder="name@example.com" defaultValue={initial?.to ?? ''} list="compose-contacts" onChange={(event) => suggest(event.target.value)} /><small>複数の宛先はカンマで区切ってください。</small></label>
           <div className="field-row">
             <label>Cc<input name="cc" type="email" multiple defaultValue={initial?.cc ?? ''} list="compose-contacts" onChange={(event) => suggest(event.target.value)} /></label>
-            <label>Bcc<input name="bcc" type="email" multiple list="compose-contacts" onChange={(event) => suggest(event.target.value)} /></label>
+            <label>Bcc<input name="bcc" type="email" multiple defaultValue={initial?.bcc ?? ''} list="compose-contacts" onChange={(event) => suggest(event.target.value)} /></label>
           </div>
           <label>件名<input name="subject" required maxLength={998} defaultValue={initial?.subject ?? ''} /></label>
           <label>本文<textarea name="text" rows={6} required defaultValue={initial?.text ?? ''} /></label>

@@ -99,7 +99,7 @@ async function purgePlacement(
 }
 
 /** Validates the shape of a draft payload. Recipients may be empty for a draft. */
-function draftFields(body: Record<string, unknown>): { to: string[]; cc: string[]; subject: string; text: string } {
+function draftFields(body: Record<string, unknown>): { to: string[]; cc: string[]; bcc: string[]; subject: string; text: string } {
   const list = (value: unknown, field: string): string[] => {
     if (value === undefined) return [];
     if (!Array.isArray(value) || value.some((item) => typeof item !== 'string' || !item.trim())) {
@@ -115,14 +115,15 @@ function draftFields(body: Record<string, unknown>): { to: string[]; cc: string[
   if (typeof text !== 'string') {
     throw new ValidationError('text', 'text must be a string');
   }
-  return { to: list(body.to, 'to'), cc: list(body.cc, 'cc'), subject, text };
+  return { to: list(body.to, 'to'), cc: list(body.cc, 'cc'), bcc: list(body.bcc, 'bcc'), subject, text };
 }
 
-async function insertDraftAddresses(env: Env, messageId: string, from: string, to: string[], cc: string[]): Promise<void> {
+async function insertDraftAddresses(env: Env, messageId: string, from: string, to: string[], cc: string[], bcc: string[]): Promise<void> {
   const rows = [
     { type: 'from' as const, address: from },
     ...to.map((address) => ({ type: 'to' as const, address })),
     ...cc.map((address) => ({ type: 'cc' as const, address })),
+    ...bcc.map((address) => ({ type: 'bcc' as const, address })),
   ];
   for (const row of rows) {
     await queries.insertMessageAddress(env.DB, {
@@ -539,7 +540,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         parse_status: 'ready',
         created_at: now,
       });
-      await insertDraftAddresses(env, id, fromAddress, fields.to, fields.cc);
+      await insertDraftAddresses(env, id, fromAddress, fields.to, fields.cc, fields.bcc);
       await queries.insertMailboxMessage(env.DB, {
         id: mailboxMessageId,
         mailbox_id: mailbox.id,
@@ -596,7 +597,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       );
       await queries.updateMessageSubjectAndSize(env.DB, message.id, fields.subject || null, size);
       await queries.deleteMessageAddresses(env.DB, message.id);
-      await insertDraftAddresses(env, message.id, fromAddress, fields.to, fields.cc);
+      await insertDraftAddresses(env, message.id, fromAddress, fields.to, fields.cc, fields.bcc);
 
       const delta = size - message.size_bytes;
       if (delta > 0) await queries.incrementMailboxUsedBytes(env.DB, mailbox.id, delta);

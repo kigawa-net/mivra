@@ -177,6 +177,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         from: fromAddress ?? mailbox.address,
         to: addressesOf('to'),
         cc: addressesOf('cc'),
+        bcc: addressesOf('bcc'),
         subject: details.message.subject ?? '',
         text: body.content,
       });
