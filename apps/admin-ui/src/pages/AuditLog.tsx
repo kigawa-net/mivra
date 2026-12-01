@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { type AuditLogEntry } from '../api';
-import { LoadMore, Notice } from '../components';
+import { EmptyState, LoadMore, Notice, PageHeader, TableWrap } from '../components';
+import { formatDateTime } from '../format';
 import { usePagedList } from '../hooks';
 
 const BLANK = { action: '', actor: '', targetId: '' };
@@ -26,8 +27,7 @@ export default function AuditLog() {
 
   return (
     <section>
-      <h2>監査ログ</h2>
-      <p className="muted">管理操作（作成・変更・削除）の履歴です。新しい順に表示します。</p>
+      <PageHeader title="監査ログ" description="管理操作（作成・変更・削除）の履歴を新しい順に表示します。" />
       <form className="inline-form" onSubmit={apply}>
         <label>操作（前方一致）<input value={filters.action} onChange={(e) => setFilters({ ...filters, action: e.target.value })} placeholder="例: user." /></label>
         <label>実行者（部分一致）<input value={filters.actor} onChange={(e) => setFilters({ ...filters, actor: e.target.value })} placeholder="例: kigawa" /></label>
@@ -36,20 +36,22 @@ export default function AuditLog() {
         <button type="button" onClick={clear}>クリア</button>
       </form>
       <Notice error={list.error} />
-      <table>
-        <thead><tr><th>日時</th><th>実行者</th><th>操作</th><th>対象 ID</th></tr></thead>
-        <tbody>
-          {list.items.map((e) => (
-            <tr key={e.id}>
-              <td>{e.created_at}</td>
-              <td>{e.actor_email}</td>
-              <td><code>{e.action}</code></td>
-              <td>{e.target_id ? <code>{e.target_id}</code> : '—'}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {!list.loading && list.items.length === 0 && <p className="empty">該当する記録がありません。</p>}
+      <TableWrap>
+        <table>
+          <thead><tr><th>日時</th><th>実行者</th><th>操作</th><th>対象 ID</th></tr></thead>
+          <tbody>
+            {list.items.map((e) => (
+              <tr key={e.id}>
+                <td>{formatDateTime(e.created_at)}</td>
+                <td>{e.actor_email}</td>
+                <td><code>{e.action}</code></td>
+                <td>{e.target_id ? <code>{e.target_id}</code> : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+      {!list.loading && list.items.length === 0 && <EmptyState icon="audit" title="該当する記録がありません。" />}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
     </section>
   );

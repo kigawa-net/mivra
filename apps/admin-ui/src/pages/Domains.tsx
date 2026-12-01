@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { api, type Domain } from '../api';
-import { LoadMore, Notice, StatusSelect, TenantSelect } from '../components';
+import { EmptyState, LoadMore, Notice, PageHeader, StatusSelect, TableWrap, TenantSelect } from '../components';
+import { formatDateTime } from '../format';
 import { errorText, usePagedList, useTenants } from '../hooks';
 
 const STATUSES = ['pending', 'verified', 'failed', 'disabled'] as const;
@@ -28,7 +29,7 @@ export default function Domains() {
 
   return (
     <section>
-      <h2>ドメイン</h2>
+      <PageHeader title="ドメイン" description="テナントが利用する独自ドメインと、検証状態を管理します。" />
       <TenantSelect tenants={tenants.items} value={tenantId} onChange={setTenantId} />
       {tenantId && (
         <form className="inline-form" onSubmit={create}>
@@ -38,24 +39,26 @@ export default function Domains() {
       )}
       <Notice error={error || list.error} />
       {tenantId ? (
-        <table>
-          <thead><tr><th>ドメイン</th><th>状態</th><th>確認トークン (TXT)</th><th>DKIM</th><th>DMARC</th><th>作成日時</th><th /></tr></thead>
-          <tbody>
-            {list.items.map((d) => (
-              <tr key={d.id}>
-                <td>{d.domain}</td>
-                <td><StatusSelect value={d.status} options={STATUSES} onChange={(status) => void patch(d, { status })} /></td>
-                <td><code>{d.verification_token ?? '—'}</code></td>
-                <td><input type="checkbox" checked={d.dkim_verified === 1} onChange={(e) => void patch(d, { dkim_verified: e.target.checked ? 1 : 0 })} /></td>
-                <td><input type="checkbox" checked={d.dmarc_verified === 1} onChange={(e) => void patch(d, { dmarc_verified: e.target.checked ? 1 : 0 })} /></td>
-                <td>{d.created_at}</td>
-                <td><button onClick={() => remove(d)}>削除</button></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : <p className="empty">テナントを選択してください。</p>}
-      {tenantId && !list.loading && list.items.length === 0 && <p className="empty">ドメインがありません。</p>}
+        <TableWrap>
+          <table>
+            <thead><tr><th>ドメイン</th><th>状態</th><th>確認トークン (TXT)</th><th>DKIM</th><th>DMARC</th><th>作成日時</th><th /></tr></thead>
+            <tbody>
+              {list.items.map((d) => (
+                <tr key={d.id}>
+                  <td>{d.domain}</td>
+                  <td><StatusSelect value={d.status} options={STATUSES} onChange={(status) => void patch(d, { status })} /></td>
+                  <td><code>{d.verification_token ?? '—'}</code></td>
+                  <td><input type="checkbox" checked={d.dkim_verified === 1} onChange={(e) => void patch(d, { dkim_verified: e.target.checked ? 1 : 0 })} /></td>
+                  <td><input type="checkbox" checked={d.dmarc_verified === 1} onChange={(e) => void patch(d, { dmarc_verified: e.target.checked ? 1 : 0 })} /></td>
+                  <td>{formatDateTime(d.created_at)}</td>
+                  <td><div className="row-actions"><button className="danger" onClick={() => remove(d)}>削除</button></div></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      ) : <EmptyState icon="tenants" title="テナントを選択してください。" />}
+      {tenantId && !list.loading && list.items.length === 0 && <EmptyState icon="domains" title="ドメインがありません。" />}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
     </section>
   );

@@ -1,8 +1,20 @@
+import type { ReactNode } from 'react';
 import type { Tenant } from './api';
+import { Icon, type IconName } from './Icon';
+
+export function PageHeader({ title, description }: { title: string; description?: string }) {
+  return (
+    <header className="page-header">
+      <p className="eyebrow">ADMIN CONSOLE</p>
+      <h1>{title}</h1>
+      {description && <p className="page-desc">{description}</p>}
+    </header>
+  );
+}
 
 export function TenantSelect({ tenants, value, onChange }: { tenants: Tenant[]; value: string; onChange: (id: string) => void }) {
   return (
-    <label>テナント
+    <label className="tenant-picker">テナント
       <select value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">選択してください</option>
         {tenants.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.id.slice(0, 8)})</option>)}
@@ -13,17 +25,31 @@ export function TenantSelect({ tenants, value, onChange }: { tenants: Tenant[]; 
 
 export function StatusSelect<S extends string>({ value, options, onChange }: { value: S; options: readonly S[]; onChange: (status: S) => void }) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value as S)}>
+    <select className={`status ${value}`} value={value} onChange={(e) => onChange(e.target.value as S)} aria-label="状態">
       {options.map((o) => <option key={o} value={o}>{o}</option>)}
     </select>
   );
 }
 
 export function Notice({ error }: { error: string }) {
-  return error ? <p className="error" role="alert">{error}</p> : null;
+  return error ? <p className="error" role="alert"><Icon name="alert" size={15} />{error}</p> : null;
+}
+
+export function EmptyState({ icon = 'inbox', title, children }: { icon?: IconName; title: string; children?: ReactNode }) {
+  return (
+    <div className="empty">
+      <span className="empty-icon"><Icon name={icon} size={20} /></span>
+      <p>{title}</p>
+      {children}
+    </div>
+  );
+}
+
+export function TableWrap({ children }: { children: ReactNode }) {
+  return <div className="table-wrap">{children}</div>;
 }
 
 export function LoadMore({ hasMore, loading, onClick }: { hasMore: boolean; loading: boolean; onClick: () => void }) {
-  if (loading) return <p className="muted">読み込み中…</p>;
+  if (loading) return <p className="load-state" role="status"><span className="spinner" aria-hidden="true" />読み込み中…</p>;
   return hasMore ? <button className="load-more" onClick={onClick}>さらに読み込む</button> : null;
 }
