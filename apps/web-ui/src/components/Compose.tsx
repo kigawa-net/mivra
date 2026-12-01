@@ -33,6 +33,7 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
   const [files, setFiles] = useState<File[]>([]);
   const [suggestions, setSuggestions] = useState<{ address: string; display_name: string | null }[]>([]);
   const suggestTimer = useRef<number | undefined>(undefined);
+  const [dirty, setDirty] = useState(false);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -72,6 +73,7 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
         draftMailboxMessageId: draftId,
         ...(attachments.length ? { attachments } : {}),
       });
+      setDirty(false);
       setSent(true);
     } catch (err) { setError(err instanceof Error ? err.message : '送信に失敗しました。'); }
     finally { setSending(false); }
@@ -108,21 +110,32 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
         : await api.createDraft(mailbox.id, payload);
       setDraftId(result.mailboxMessageId);
       setSaved(true);
+      setDirty(false);
     } catch (err) { setError(err instanceof Error ? err.message : '下書きの保存に失敗しました。'); }
     finally { setSaving(false); }
   }
   function addFiles(selected: File[]) {
     setFiles(previous => [...previous, ...selected]);
     setSaved(false);
+    setDirty(true);
   }
   function removeFile(index: number) {
     setFiles(previous => previous.filter((_, position) => position !== index));
+    setDirty(true);
+  }
+  function markDirty() {
+    setSaved(false);
+    setDirty(true);
+  }
+  function requestClose() {
+    if (!sent && dirty && !window.confirm('入力内容を破棄して閉じますか？')) return;
+    onClose();
   }
 
   return <section className="compose" aria-labelledby="compose-title">
-    <div className="section-heading"><h2 id="compose-title">{title ?? '新しいメール'}</h2><button type="button" onClick={onClose} disabled={sending}><Icon name="close" size={15} />閉じる</button></div>
+    <div className="section-heading"><h2 id="compose-title">{title ?? '新しいメール'}</h2><button type="button" onClick={requestClose} disabled={sending}><Icon name="close" size={15} />閉じる</button></div>
     {sent ? <div className="empty" role="status"><span className="empty-icon"><Icon name="sent" size={22} /></span><h3>送信を受け付けました</h3><p>メールは送信キューに登録されました。</p><button className="primary" onClick={onClose}>メールボックスに戻る</button></div> :
-      <form ref={formRef} onSubmit={event => void submit(event)} onChange={() => setSaved(false)}>
+      <form ref={formRef} onSubmit={event => void submit(event)} onChange={markDirty}>
         <fieldset disabled={sending}>
           <label>差出人
             {fromOptions.length > 1
