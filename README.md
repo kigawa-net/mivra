@@ -73,7 +73,9 @@ Authentication section below.
 
 The message list shows the From address; the search box (`?q=`) matches the
 subject or the From address/display name across every folder. Attachments are
-downloaded from `GET /api/v1/messages/:id/attachments/:attachmentId`.
+downloaded from `GET /api/v1/messages/:id/attachments/:attachmentId`. The reader
+has a 返信 button that opens the composer prefilled with the sender, a `Re:`
+subject and a quoted body.
 
 Message actions in the list (mark read/unread, star, move to trash) call
 `PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` with `is_read`,

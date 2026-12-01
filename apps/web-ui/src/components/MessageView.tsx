@@ -1,8 +1,9 @@
 import { useCallback } from 'react';
 import { api } from '../api/client';
 import { useResource } from '../hooks/useResource';
+import type { ComposeDraft } from './Compose';
 
-export function MessageView({ id }: { id: string }) {
+export function MessageView({ id, onReply }: { id: string; onReply: (draft: ComposeDraft) => void }) {
   const load = useCallback(async (signal: AbortSignal) => {
     const [details, body] = await Promise.all([api.details(id, signal), api.body(id, signal)]);
     return { details, body };
@@ -14,7 +15,10 @@ export function MessageView({ id }: { id: string }) {
   const { details, body } = data;
   return <article className="reader">
     <span className="eyebrow">MESSAGE</span>
-    <h2>{details.message.subject || '（件名なし）'}</h2>
+    <div className="reader-heading">
+      <h2>{details.message.subject || '（件名なし）'}</h2>
+      <button onClick={() => onReply(replyDraft(details, body.content))}>返信</button>
+    </div>
     <time>{new Date(details.message.created_at).toLocaleString('ja-JP')}</time>
     <dl>{['from', 'to', 'cc'].map(type => {
       const addresses = details.addresses.filter(address => address.type === type);
@@ -27,4 +31,18 @@ export function MessageView({ id }: { id: string }) {
       </li>)}</ul>
     </section>}
   </article>;
+}
+
+function replyDraft(
+  details: { message: { subject: string | null; created_at: string }; addresses: { type: string; address: string; display_name: string | null }[] },
+  body: string,
+): ComposeDraft {
+  const from = details.addresses.find(address => address.type === 'from');
+  const subject = details.message.subject ?? '';
+  const quoted = body ? body.split('\n').map(line => `> ${line}`).join('\n') : '';
+  return {
+    to: from?.address ?? '',
+    subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
+    text: `\n\n${new Date(details.message.created_at).toLocaleString('ja-JP')} に ${from?.display_name || from?.address || ''} さんが書きました:\n${quoted}`,
+  };
 }
