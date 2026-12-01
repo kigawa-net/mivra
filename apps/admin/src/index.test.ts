@@ -8,6 +8,7 @@ const secret = 'admin-test-session-secret-key-1234567890';
 const stamp = '2026-11-01T10:00:00.000Z';
 
 function setup() {
+  vi.spyOn(queries, 'ping').mockResolvedValue(undefined);
   const rows = [
     { id: 'tenant-1', name: 'Example', status: 'active', created_at: stamp, updated_at: stamp },
   ];
@@ -52,7 +53,7 @@ describe('mivra-admin Worker', () => {
     const { env } = setup();
     const response = await worker.fetch(new Request('https://admin.example.com/health'), env);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ status: 'healthy', service: 'mivra-admin' });
+    expect(await response.json()).toEqual({ status: 'healthy', service: 'mivra-admin', database: 'ok' });
   });
 
   it('rejects unauthenticated requests', async () => {

@@ -176,7 +176,8 @@ require an authenticated `platform_admin` session:
   domains, mailboxes, messages) for the admin dashboard.
 
 List endpoints use cursor pagination (`?limit=&before_cursor=`) and return
-`{ items, nextCursor, hasMore }`. `GET /health` is unauthenticated.
+`{ items, nextCursor, hasMore }`. `GET /health` is unauthenticated and probes D1 (`database: ok|error`,
+status 503 when the probe fails).
 
 ```bash
 # Run the admin Worker locally

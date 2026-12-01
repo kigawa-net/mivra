@@ -305,7 +305,16 @@ export default {
     const url = new URL(request.url);
     const { pathname } = url;
     if (request.method === 'GET' && pathname === '/health') {
-      return jsonResponse({ status: 'healthy', service: 'mivra-admin' });
+      let database = 'ok';
+      try {
+        await queries.ping(env.DB);
+      } catch {
+        database = 'error';
+      }
+      return jsonResponse(
+        { status: database === 'ok' ? 'healthy' : 'unhealthy', service: 'mivra-admin', database },
+        database === 'ok' ? 200 : 503
+      );
     }
 
     if (pathname === LOGIN_PATH || pathname === CALLBACK_PATH) return handleLogin(request, env, pathname);
