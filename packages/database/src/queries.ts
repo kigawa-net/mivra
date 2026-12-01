@@ -86,7 +86,9 @@ export type Queries = {
   }>;
   listContacts: (db: D1Database, ownerUserId: string, query?: string, limit?: number) => Promise<ContactRow[]>;
   findContactByEmail: (db: D1Database, ownerUserId: string, email: string) => Promise<ContactRow | null>;
+  findContactById: (db: D1Database, id: string, ownerUserId: string) => Promise<ContactRow | null>;
   insertContact: (db: D1Database, contact: ContactRow) => Promise<void>;
+  updateContact: (db: D1Database, id: string, ownerUserId: string, updates: { email?: string; name?: string | null }) => Promise<void>;
   deleteContact: (db: D1Database, id: string, ownerUserId: string) => Promise<void>;
   insertAuditLog: (db: D1Database, entry: AuditLogRow) => Promise<void>;
   deleteAuditLogBefore: (db: D1Database, cutoff: string) => Promise<void>;
@@ -571,11 +573,40 @@ export const queries: Queries = {
       .first<ContactRow>();
   },
 
+  async findContactById(db: D1Database, id: string, ownerUserId: string): Promise<ContactRow | null> {
+    return await db
+      .prepare('SELECT * FROM contacts WHERE id = ? AND owner_user_id = ?')
+      .bind(id, ownerUserId)
+      .first<ContactRow>();
+  },
+
   async insertContact(db: D1Database, contact: ContactRow): Promise<void> {
     await db
       .prepare('INSERT INTO contacts (id, owner_user_id, email, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
       .bind(contact.id, contact.owner_user_id, contact.email, contact.name, contact.created_at, contact.updated_at)
       .run();
+  },
+
+  async updateContact(
+    db: D1Database,
+    id: string,
+    ownerUserId: string,
+    updates: { email?: string; name?: string | null }
+  ): Promise<void> {
+    const sets: string[] = [];
+    const params: (string | null)[] = [];
+    if (updates.email !== undefined) {
+      sets.push('email = ?');
+      params.push(updates.email);
+    }
+    if (updates.name !== undefined) {
+      sets.push('name = ?');
+      params.push(updates.name);
+    }
+    sets.push('updated_at = ?');
+    params.push(new Date().toISOString());
+    params.push(id, ownerUserId);
+    await db.prepare(`UPDATE contacts SET ${sets.join(', ')} WHERE id = ? AND owner_user_id = ?`).bind(...params).run();
   },
 
   async deleteContact(db: D1Database, id: string, ownerUserId: string): Promise<void> {

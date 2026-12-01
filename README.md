@@ -101,7 +101,7 @@ toggle adds `?unread=1` to the list. Unread counts per folder come from
 suggests recipients from the tenant's mail history
 (`GET /api/v1/mailboxes/:id/contacts?q=`, merging the user's address book with
 that history). The address book is managed through
-`GET/POST /api/v1/contacts` and `DELETE /api/v1/contacts/:id` (personal, per user). Aliases usable
+`GET/POST /api/v1/contacts`, `PATCH/DELETE /api/v1/contacts/:id` (personal, per user). Aliases usable
 as the sender come from `GET /api/v1/mailboxes/:id/aliases`; the composer lets
 you pick the From (`mailbox.address` or one of its aliases) and `POST
 /api/v1/messages/send` accepts the same `from` (drafts also store `from`, and a

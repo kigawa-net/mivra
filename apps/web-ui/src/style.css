@@ -788,3 +788,7 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
 .contact-list { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; font-size: 12px; }
 .contact-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .contact-list button { padding: 2px 8px; font-size: 12px; }
+.contact-actions { display: inline-flex; gap: 4px; }
+.contact-actions button { padding: 2px 8px; font-size: 11px; }
+.contact-edit { display: grid; grid-template-columns: 1fr 1fr auto; gap: 4px; align-items: center; }
+.contact-edit input { padding: 5px 7px; font-size: 12px; }
