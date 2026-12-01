@@ -81,7 +81,8 @@ has 返信 / 全員に返信 / 転送 buttons that open the composer prefilled (
 `thread_key`; the reader lists the other messages in the same conversation
 (`GET /api/v1/messages/:id/thread`). HTML mail can be viewed in a sandboxed
 iframe: scripts and remote resources are blocked unless the reader opts into
-loading external images. Inline images (`cid:`) are fetched with the session
+loading external images, and links open in a new tab (`javascript:`/`data:` URLs
+are neutralized). URLs in plain-text bodies are linkified the same way. Inline images (`cid:`) are fetched with the session
 cookie and embedded as `data:` URLs (up to 2 MB). The composer can save drafts (`POST/PATCH
 /api/v1/mailboxes/:id/drafts`); clicking a draft in the Drafts folder reopens it
 in the composer, and sending it deletes the draft. Files picked in the composer

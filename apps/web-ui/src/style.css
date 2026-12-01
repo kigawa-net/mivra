@@ -291,6 +291,7 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
 .list-toolbar .bulk-count { font-weight: 700; color: var(--accent); }
 .list-toolbar .bulk-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .list-toolbar button { padding: 4px 9px; font-size: 11px; border-radius: 7px; }
+.list-toolbar .bulk-move { width: auto; padding: 4px 8px; font-size: 11px; border-radius: 7px; background: var(--surface); color: var(--muted); }
 
 .message-row {
   position: relative;
@@ -461,6 +462,7 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
   color: #2b423a;
   margin: 0;
 }
+.message-body a { color: var(--accent); text-decoration: underline; }
 .message-html { width: 100%; min-height: 440px; border: 1px solid var(--border); border-radius: var(--radius-md); background: #fff; }
 
 .attachments { border-top: 1px solid var(--border); padding-top: 18px; margin-top: 28px; }
@@ -702,7 +704,7 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   .search-form .search-field { flex: 1; min-width: 0; }
   .search-form input { width: 100%; }
   .toolbar-actions { width: 100%; }
-  .toolbar-actions button { flex: 1; }
+  .toolbar-actions button { flex: 0 1 auto; white-space: nowrap; }
 
   .mail-panels {
     grid-template-rows: minmax(150px, 45vh) minmax(320px, 1fr);
