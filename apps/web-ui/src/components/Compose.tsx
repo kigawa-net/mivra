@@ -6,6 +6,8 @@ import { Icon } from './Icon';
 
 export interface ComposeDraft {
   from?: string;
+  /** Message-ID of the message being replied to, for threading headers. */
+  inReplyTo?: string;
   to?: string;
   cc?: string;
   subject?: string;
@@ -72,6 +74,7 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
         text: String(form.get('text')),
         clientRequestId: crypto.randomUUID(),
         draftMailboxMessageId: draftId,
+        inReplyTo: initial?.inReplyTo,
         ...(attachments.length ? { attachments } : {}),
       });
       setDirty(false);

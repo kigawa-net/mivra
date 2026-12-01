@@ -75,7 +75,8 @@ The message list shows the From address; the search box (`?q=`) matches the
 subject or the From address/display name across every folder. Attachments are
 downloaded from `GET /api/v1/messages/:id/attachments/:attachmentId`. The reader
 has 返信 / 全員に返信 / 転送 buttons that open the composer prefilled (recipients,
-`Re:`/`Fwd:` subject and a quoted body). HTML mail can be viewed in a sandboxed
+`Re:`/`Fwd:` subject and a quoted body); replies also send `In-Reply-To` and
+`References` so other clients can thread them. HTML mail can be viewed in a sandboxed
 iframe: scripts and remote resources are blocked unless the reader opts into
 loading external images. Inline images (`cid:`) are fetched with the session
 cookie and embedded as `data:` URLs (up to 2 MB). The composer can save drafts (`POST/PATCH

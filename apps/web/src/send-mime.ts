@@ -120,6 +120,10 @@ export function buildOutboundMime(body: Record<string, unknown>, from: string): 
   const cc = addresses(body.cc ?? recipients.cc, 'cc');
   const bcc = addresses(body.bcc ?? recipients.bcc, 'bcc');
   const subject = headerValue(optionalString(body.subject ?? recipients.subject, 'subject') ?? '', 'subject');
+  const inReplyTo = optionalString(body.inReplyTo, 'inReplyTo');
+  if (inReplyTo !== undefined && !/^<[^<>\s]+>$/.test(inReplyTo)) {
+    throw new ValidationError('inReplyTo', 'inReplyTo must be a Message-ID like <id@example.com>');
+  }
   const text = optionalString(body.text ?? recipients.text, 'text');
   const html = optionalString(body.html ?? body.content, 'html');
   const headers = [
@@ -130,6 +134,7 @@ export function buildOutboundMime(body: Record<string, unknown>, from: string): 
     `Subject: ${encodedHeader(subject)}`,
     `Date: ${new Date().toUTCString()}`,
     `Message-ID: ${generateMessageId(from.slice(from.lastIndexOf('@') + 1))}`,
+    ...(inReplyTo ? [`In-Reply-To: ${inReplyTo}`, `References: ${inReplyTo}`] : []),
     'MIME-Version: 1.0',
   ];
 

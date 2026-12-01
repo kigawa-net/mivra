@@ -114,7 +114,7 @@ export function MessageView({ id, selfAddress, aliasAddresses, isRead, onReply }
 const quote = (body: string) => (body ? body.split('\n').map(line => `> ${line}`).join('\n') : '');
 
 function replyDraft(
-  details: { message: { subject: string | null; created_at: string }; addresses: { type: string; address: string; display_name: string | null }[] },
+  details: { message: { subject: string | null; created_at: string; message_id_header: string | null }; addresses: { type: string; address: string; display_name: string | null }[] },
   body: string,
   mailboxAddress: string,
   aliasAddresses: string[],
@@ -130,7 +130,7 @@ function replyDraft(
 }
 
 function replyAllDraft(
-  details: { message: { subject: string | null; created_at: string }; addresses: { type: string; address: string; display_name: string | null }[] },
+  details: { message: { subject: string | null; created_at: string; message_id_header: string | null }; addresses: { type: string; address: string; display_name: string | null }[] },
   body: string,
   selfAddress: string,
   aliasAddresses: string[],
@@ -161,7 +161,7 @@ function replyAllDraft(
 
 function forwardDraft(
   details: {
-    message: { subject: string | null; created_at: string };
+    message: { subject: string | null; created_at: string; message_id_header: string | null };
     addresses: { type: string; address: string; display_name: string | null }[];
   },
   body: string,
