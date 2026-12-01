@@ -314,6 +314,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         initial={draft ?? reply ?? undefined}
         title={draft ? '下書き' : reply ? '返信' : undefined}
         draftMailboxMessageId={draft?.mailboxMessageId}
+        signature={user.signature}
         onClose={() => { clearCompose(); setRevision(value => value + 1); }}
       /> : <div className="mail-panels">
         <section className="message-list" aria-label="メール一覧" aria-busy={loading}>

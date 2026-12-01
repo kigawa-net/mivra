@@ -594,6 +594,7 @@ describe('contact suggestions', () => {
   it('returns matching addresses for a tenant user', async () => {
     vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
     vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('owner');
+    vi.spyOn(queries, 'listContacts').mockResolvedValue([] as never);
     const search = vi.spyOn(queries, 'searchContacts').mockResolvedValue([
       { address: 'alice@example.com', display_name: 'Alice' },
     ] as never);
@@ -609,6 +610,7 @@ describe('contact suggestions', () => {
     vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
     vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('owner');
     const search = vi.spyOn(queries, 'searchContacts').mockResolvedValue([] as never);
+    vi.spyOn(queries, 'listContacts').mockResolvedValue([] as never);
     session('mailbox_owner', 'tenant-b');
 
     expect(await (await contacts('   ')).json()).toMatchObject({ success: true, data: [] });
@@ -646,5 +648,48 @@ describe('thread view', () => {
     vi.spyOn(queries, 'getMessageDetails').mockResolvedValue(null);
     session('mailbox_member', 'tenant-b');
     expect((await handleApiRequest(new Request('https://mail.example.com/api/v1/messages/nope/thread'), env)).status).toBe(404);
+  });
+});
+
+describe('address book', () => {
+  function get() {
+    return handleApiRequest(new Request('https://mail.example.com/api/v1/contacts'), env);
+  }
+  function post(body: unknown) {
+    return handleApiRequest(new Request('https://mail.example.com/api/v1/contacts', {
+      method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
+    }), env);
+  }
+
+  it('lists the current user contacts', async () => {
+    const list = vi.spyOn(queries, 'listContacts').mockResolvedValue([
+      { id: 'c1', owner_user_id: 'user-1', email: 'a@example.com', name: 'A', created_at: '', updated_at: '' },
+    ] as never);
+    session('mailbox_member', 'tenant-b');
+    const response = await get();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, data: [{ email: 'a@example.com' }] });
+    expect(list).toHaveBeenCalledWith(expect.anything(), 'user-1', undefined, 100);
+  });
+
+  it('adds a contact and rejects duplicates or bad input', async () => {
+    vi.spyOn(queries, 'findContactByEmail').mockResolvedValue(null);
+    const insert = vi.spyOn(queries, 'insertContact').mockResolvedValue(undefined);
+    session('mailbox_member', 'tenant-b');
+
+    expect((await post({ email: 'new@example.com', name: 'New' })).status).toBe(201);
+    expect(insert.mock.calls[0][1]).toMatchObject({ owner_user_id: 'user-1', email: 'new@example.com', name: 'New' });
+
+    vi.spyOn(queries, 'findContactByEmail').mockResolvedValue({ id: 'c1' } as never);
+    expect((await post({ email: 'new@example.com' })).status).toBe(400);
+    expect((await post({ email: 'not-an-email' })).status).toBe(400);
+  });
+
+  it('deletes a contact for the current user only', async () => {
+    const remove = vi.spyOn(queries, 'deleteContact').mockResolvedValue(undefined);
+    session('mailbox_member', 'tenant-b');
+    const response = await handleApiRequest(new Request('https://mail.example.com/api/v1/contacts/c1', { method: 'DELETE' }), env);
+    expect(response.status).toBe(200);
+    expect(remove).toHaveBeenCalledWith(expect.anything(), 'c1', 'user-1');
   });
 });

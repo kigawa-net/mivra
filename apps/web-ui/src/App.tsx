@@ -1,8 +1,9 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { Link, Route, Routes, useParams, useSearchParams } from 'react-router-dom';
 import { api, type User, type Mailbox as MailboxInfo } from './api/client';
 import { Mailbox } from './components/Mailbox';
 import { Icon } from './components/Icon';
+import { ContactBook } from './components/ContactBook';
 import { initialOf } from './format';
 import { useResource } from './hooks/useResource';
 import { useSession } from './hooks/useSession';
@@ -31,16 +32,30 @@ function MailboxRoute({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: Use
 
 export default function App() {
   const { user, loading, error, refresh, logout } = useSession();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const displayName = user?.name || user?.email || '';
   return <div className="app">
     <header className="app-header">
       <Link to="/" className="brand"><span className="brand-mark">m</span>mivra<span className="brand-caption">MAIL WORKSPACE</span></Link>
       {user && <div className="account">
         <span className="account-name"><strong>{displayName}</strong>{user.name && <small>{user.email}</small>}</span>
+        <button type="button" className="icon-button" onClick={() => setSettingsOpen((open) => !open)} aria-expanded={settingsOpen} title="設定" aria-label="設定"><Icon name="settings" size={15} /></button>
         <span className="avatar" aria-hidden="true">{initialOf(displayName)}</span>
         <button onClick={() => void logout()} title="ログアウト"><Icon name="logout" size={15} /><span className="sr-only">ログアウト</span></button>
       </div>}
     </header>
+    {settingsOpen && user && <section className="settings-panel" aria-label="設定">
+      <div className="settings-head"><h2>設定</h2><button type="button" onClick={() => setSettingsOpen(false)} aria-label="閉じる"><Icon name="close" size={15} /></button></div>
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        const value = String(new FormData(event.currentTarget).get('signature') ?? '').trim();
+        void api.updateMe(value ? value : null).then(() => refresh());
+      }}>
+        <label>署名<textarea name="signature" rows={4} maxLength={2000} defaultValue={user.signature ?? ''} /></label>
+        <button className="primary" type="submit">保存</button>
+      </form>
+      <ContactBook />
+    </section>}
     {error && <p className="error" role="alert">{error}</p>}
     {loading ? <main className="welcome" role="status">セッションを確認中…</main> : user ? <div className="workspace"><Workspace user={user} /></div> :
       <main className="welcome">

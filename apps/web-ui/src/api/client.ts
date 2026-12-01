@@ -1,4 +1,4 @@
-export interface User { id: string; email: string; name: string | null; role: string }
+export interface User { id: string; email: string; name: string | null; role: string; signature?: string | null }
 export interface Mailbox { id: string; address: string; member_role: 'owner' | 'member' | 'viewer' | null; used_bytes: number; quota_bytes: number }
 export interface Mail { id: string; message_id: string; subject: string | null; is_read: number; is_starred: number; from_address: string | null; created_at: string }
 export interface MailboxAlias { id: string; source_address: string; created_at: string }
@@ -8,6 +8,7 @@ export interface MessageDetails {
   addresses: { id: string; type: string; address: string; display_name: string | null }[];
   attachments: { id: string; filename: string; size_bytes: number; content_id: string | null; is_inline: number }[];
 }
+export interface Contact { id: string; email: string; name: string | null }
 export interface SendAttachment { filename: string; contentType: string; data: string }
 export interface SendMail { mailboxId: string; from?: string; to: string[]; cc: string[]; bcc?: string[]; subject: string; text: string; clientRequestId: string; draftMailboxMessageId?: string; inReplyTo?: string; attachments?: SendAttachment[] }
 export interface DraftMail { from?: string; to: string[]; cc: string[]; bcc?: string[]; subject: string; text: string }
@@ -38,7 +39,15 @@ export const api = {
   me: () => request<User>('/me'),
   mailboxes: (signal?: AbortSignal) => request<Mailbox[]>('/mailboxes', { signal }),
   aliases: (mailboxId: string, signal?: AbortSignal) => request<MailboxAlias[]>(`/mailboxes/${encodeURIComponent(mailboxId)}/aliases`, { signal }),
-  contacts: (id: string, q: string, signal?: AbortSignal) =>
+  updateMe: (signature: string | null) => request<{ signature: string | null }>('/me', {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ signature }),
+  }),
+  contacts: (signal?: AbortSignal) => request<Contact[]>('/contacts', { signal }),
+  addContact: (email: string, name: string | null) => request<{ id: string }>('/contacts', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name }),
+  }),
+  deleteContact: (id: string) => request<{ id: string }>(`/contacts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  suggestContacts: (id: string, q: string, signal?: AbortSignal) =>
     request<{ address: string; display_name: string | null }[]>(`/mailboxes/${encodeURIComponent(id)}/contacts?q=${encodeURIComponent(q)}`, { signal }),
   counts: (id: string, signal?: AbortSignal) => request<Record<string, number>>(`/mailboxes/${encodeURIComponent(id)}/counts`, { signal }),
   readAll: (id: string, folder: string) => request<{ folder: string }>(`/mailboxes/${encodeURIComponent(id)}/read-all`, {

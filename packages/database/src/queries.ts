@@ -7,6 +7,7 @@ import type {
   MailboxMemberRow,
   AliasRow,
   AuditLogRow,
+  ContactRow,
   MessageRow,
   MailboxMessageRow,
   MessageAddressRow,
@@ -78,6 +79,10 @@ export type Queries = {
     messages: number;
     suspendedUsers: number;
   }>;
+  listContacts: (db: D1Database, ownerUserId: string, query?: string, limit?: number) => Promise<ContactRow[]>;
+  findContactByEmail: (db: D1Database, ownerUserId: string, email: string) => Promise<ContactRow | null>;
+  insertContact: (db: D1Database, contact: ContactRow) => Promise<void>;
+  deleteContact: (db: D1Database, id: string, ownerUserId: string) => Promise<void>;
   insertAuditLog: (db: D1Database, entry: AuditLogRow) => Promise<void>;
   deleteAuditLogBefore: (db: D1Database, cutoff: string) => Promise<void>;
   listAuditLog: (
@@ -534,6 +539,38 @@ export const queries: Queries = {
       )
       .first<{ tenants: number; users: number; suspendedUsers: number; domains: number; mailboxes: number; messages: number }>();
     return row ?? { tenants: 0, users: 0, domains: 0, mailboxes: 0, messages: 0, suspendedUsers: 0 };
+  },
+
+  // Personal contacts (address book)
+  async listContacts(db: D1Database, ownerUserId: string, query?: string, limit = 100): Promise<ContactRow[]> {
+    let sql = 'SELECT * FROM contacts WHERE owner_user_id = ?';
+    const params: (string | number)[] = [ownerUserId];
+    if (query) {
+      sql += ' AND (email LIKE ? OR name LIKE ?)';
+      params.push(`%${query}%`, `%${query}%`);
+    }
+    sql += ' ORDER BY email ASC LIMIT ?';
+    params.push(limit);
+    const res = await db.prepare(sql).bind(...params).all<ContactRow>();
+    return res.results;
+  },
+
+  async findContactByEmail(db: D1Database, ownerUserId: string, email: string): Promise<ContactRow | null> {
+    return await db
+      .prepare('SELECT * FROM contacts WHERE owner_user_id = ? AND email = ?')
+      .bind(ownerUserId, email)
+      .first<ContactRow>();
+  },
+
+  async insertContact(db: D1Database, contact: ContactRow): Promise<void> {
+    await db
+      .prepare('INSERT INTO contacts (id, owner_user_id, email, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(contact.id, contact.owner_user_id, contact.email, contact.name, contact.created_at, contact.updated_at)
+      .run();
+  },
+
+  async deleteContact(db: D1Database, id: string, ownerUserId: string): Promise<void> {
+    await db.prepare('DELETE FROM contacts WHERE id = ? AND owner_user_id = ?').bind(id, ownerUserId).run();
   },
 
   // Admin audit log

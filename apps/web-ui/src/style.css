@@ -777,3 +777,14 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
 .thread-list h3 { font-size: 13px; color: var(--muted, #7a8882); margin: 0 0 8px; }
 .thread-list ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; font-size: 13px; }
 .thread-list small { color: var(--muted, #7a8882); margin-left: 8px; }
+
+.settings-panel { position: fixed; top: calc(var(--header-h, 86px) + 10px); right: 20px; z-index: 40; width: min(360px, calc(100vw - 40px)); max-height: calc(100vh - 120px); overflow: auto; background: #fff; border: 1px solid #dce5df; border-radius: 12px; box-shadow: 0 12px 32px rgba(20, 40, 30, .16); padding: 18px; display: grid; gap: 18px; }
+.settings-head { display: flex; justify-content: space-between; align-items: center; }
+.settings-head h2 { font-size: 16px; margin: 0; }
+.contact-book h4 { font-size: 13px; color: #7a8e7f; margin: 0 0 8px; }
+.contact-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; align-items: center; }
+.contact-form input { padding: 7px 9px; font-size: 12px; }
+.contact-form button { padding: 6px 10px; font-size: 12px; }
+.contact-list { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; font-size: 12px; }
+.contact-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.contact-list button { padding: 2px 8px; font-size: 12px; }
