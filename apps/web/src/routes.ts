@@ -173,7 +173,21 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         role: user.role,
         tenantId: user.tenant_id,
         status: user.status,
+        signature: user.signature ?? null,
       });
+    }
+    if (path === '/api/v1/me' && method === 'PATCH') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const payload: unknown = await request.json().catch(() => null);
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw new ValidationError('body', 'Request body must be a JSON object');
+      }
+      const signature = (payload as Record<string, unknown>).signature;
+      if (signature !== null && (typeof signature !== 'string' || signature.length > 2000)) {
+        throw new ValidationError('signature', 'signature must be a string of at most 2000 characters');
+      }
+      await queries.updateUserSignature(env.DB, session.userId, signature);
+      return successResponse({ signature });
     }
 
     // 2. User accessible mailboxes: GET /api/v1/mailboxes
