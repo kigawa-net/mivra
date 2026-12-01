@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, type Mailbox, type MailboxAlias } from '../api/client';
+import { formatBytes } from '../format';
 import { useResource } from '../hooks/useResource';
+import { Icon } from './Icon';
 
 export interface ComposeDraft {
   from?: string;
@@ -9,6 +11,8 @@ export interface ComposeDraft {
   subject?: string;
   text?: string;
 }
+
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
 export function Compose({ mailbox, fromOptions: propFromOptions, onClose, initial, title, draftMailboxMessageId }: {
   mailbox: Mailbox;
@@ -34,12 +38,13 @@ export function Compose({ mailbox, fromOptions: propFromOptions, onClose, initia
   const { data: aliases } = useResource(loadAliases);
   useEffect(() => { setFrom(initial?.from ?? mailbox.address); }, [initial?.from, mailbox.address]);
   const fromOptions = propFromOptions ?? [mailbox.address, ...(aliases ?? []).map((a) => a.source_address)];
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
+  const attachmentBytes = files.reduce((total, file) => total + file.size, 0);
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (sending || sent) return;
     const form = new FormData(event.currentTarget);
     const addresses = (name: string) => String(form.get(name) ?? '').split(',').map(value => value.trim()).filter(Boolean);
-    if (files.reduce((total, file) => total + file.size, 0) > 10 * 1024 * 1024) {
+    if (attachmentBytes > MAX_ATTACHMENT_BYTES) {
       setError('添付ファイルは合計 10 MB までです。');
       return;
     }
@@ -89,10 +94,17 @@ export function Compose({ mailbox, fromOptions: propFromOptions, onClose, initia
     } catch (err) { setError(err instanceof Error ? err.message : '下書きの保存に失敗しました。'); }
     finally { setSaving(false); }
   }
+  function addFiles(selected: File[]) {
+    setFiles(previous => [...previous, ...selected]);
+    setSaved(false);
+  }
+  function removeFile(index: number) {
+    setFiles(previous => previous.filter((_, position) => position !== index));
+  }
 
   return <section className="compose" aria-labelledby="compose-title">
-    <div className="section-heading"><h2 id="compose-title">{title ?? '新しいメール'}</h2><button onClick={onClose} disabled={sending}>閉じる</button></div>
-    {sent ? <div role="status"><h3>送信を受け付けました</h3><p>メールは送信キューに登録されました。</p><button onClick={onClose}>メールボックスに戻る</button></div> :
+    <div className="section-heading"><h2 id="compose-title">{title ?? '新しいメール'}</h2><button type="button" onClick={onClose} disabled={sending}><Icon name="close" size={15} />閉じる</button></div>
+    {sent ? <div className="empty" role="status"><span className="empty-icon"><Icon name="sent" size={22} /></span><h3>送信を受け付けました</h3><p>メールは送信キューに登録されました。</p><button className="primary" onClick={onClose}>メールボックスに戻る</button></div> :
       <form ref={formRef} onSubmit={event => void submit(event)} onChange={() => setSaved(false)}>
         <fieldset disabled={sending}>
           <label>差出人
@@ -101,13 +113,23 @@ export function Compose({ mailbox, fromOptions: propFromOptions, onClose, initia
               : <input value={mailbox.address} readOnly />}
           </label>
           <label>宛先<input name="to" type="email" multiple required placeholder="name@example.com" defaultValue={initial?.to ?? ''} /><small>複数の宛先はカンマで区切ってください。</small></label>
-          <label>Cc<input name="cc" type="email" multiple defaultValue={initial?.cc ?? ''} /></label>
-          <label>件名<input name="subject" required maxLength={998} defaultValue={initial?.subject ?? ''} /></label>
-          <label>本文<textarea name="text" rows={14} required defaultValue={initial?.text ?? ''} /></label>
+          <div className="field-row">
+            <label>Cc<input name="cc" type="email" multiple defaultValue={initial?.cc ?? ''} /></label>
+            <label>件名<input name="subject" required maxLength={998} defaultValue={initial?.subject ?? ''} /></label>
+          </div>
+          <label>本文<textarea name="text" rows={6} required defaultValue={initial?.text ?? ''} /></label>
           <label>添付ファイル
-            <input type="file" multiple onChange={(event) => setFiles(Array.from(event.target.files ?? []))} />
-            <small>合計 10 MB まで。{files.length > 0 ? files.map(file => file.name).join(', ') : ''}</small>
+            <input type="file" multiple onChange={(event) => { addFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
+            <small>合計 10 MB まで。選択すると下に追加されます。</small>
           </label>
+          {files.length > 0 && <div className="attachment-list" aria-label="添付ファイル">
+            {files.map((file, index) => <span className="attachment-chip" key={`${file.name}-${index}`}>
+              <Icon name="paperclip" size={13} />
+              {file.name} <small>{formatBytes(file.size)}</small>
+              <button type="button" aria-label={`${file.name} を削除`} title="削除" onClick={() => removeFile(index)}><Icon name="close" size={12} /></button>
+            </span>)}
+          </div>}
+          {attachmentBytes > MAX_ATTACHMENT_BYTES && <p className="error" role="alert">添付ファイルの合計が 10 MB を超えています。</p>}
           {error && <p className="error" role="alert">{error}</p>}
           <div className="compose-actions">
             <button className="primary" type="submit">{sending ? '送信中…' : 'メールを送信'}</button>

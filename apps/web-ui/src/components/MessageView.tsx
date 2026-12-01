@@ -1,7 +1,9 @@
 import { useCallback, useState } from 'react';
 import { api } from '../api/client';
+import { initialOf, senderLabel } from '../format';
 import { useResource } from '../hooks/useResource';
 import type { ComposeDraft } from './Compose';
+import { Icon } from './Icon';
 
 /**
  * Pick the From address for a reply: the To/Cc address the message arrived at,
@@ -56,21 +58,39 @@ export function MessageView({ id, selfAddress, aliasAddresses, isRead, onReply }
   if (error) return <p role="alert" className="error">{error}</p>;
   if (!data) return null;
   const { details, body } = data;
+  const from = details.addresses.find(address => address.type === 'from');
+  const fromLabel = from ? (from.display_name || senderLabel(from.address)) : '（差出人不明）';
+  const recipients = (type: string) => details.addresses
+    .filter(address => address.type === type)
+    .map(address => address.display_name ? `${address.display_name} <${address.address}>` : address.address)
+    .join(', ');
+  const to = recipients('to');
+  const cc = recipients('cc');
   return <article className="reader">
-    <span className="eyebrow">MESSAGE</span>{isRead !== undefined && isRead !== null && <span className={`read-state ${isRead ? 'is-read' : 'is-unread'}`}>{isRead ? '既読' : '未読'}</span>}
-    <div className="reader-heading">
+    <div className="reader-title">
+      <div className="reader-kicker">
+        <span className="eyebrow">MESSAGE</span>
+        {isRead !== undefined && isRead !== null && <span className={`read-state ${isRead ? 'is-read' : 'is-unread'}`}>{isRead ? '既読' : '未読'}</span>}
+      </div>
       <h2>{details.message.subject || '（件名なし）'}</h2>
+    </div>
+    <div className="reader-meta">
+      <span className="avatar large" aria-hidden="true">{initialOf(fromLabel)}</span>
+      <div className="reader-meta-main">
+        <strong>{fromLabel}</strong>
+        {from && from.display_name && <span>{from.address}</span>}
+      </div>
+      <time dateTime={details.message.created_at}>{new Date(details.message.created_at).toLocaleString('ja-JP')}</time>
       <span className="reader-actions">
-        <button onClick={() => onReply(replyDraft(details, body.content, selfAddress, aliasAddresses ?? []))}>返信</button>
-        <button onClick={() => onReply(replyAllDraft(details, body.content, selfAddress, aliasAddresses ?? []))}>全員に返信</button>
-        <button onClick={() => onReply(forwardDraft(details, body.content, selfAddress, aliasAddresses ?? []))}>転送</button>
+        <button onClick={() => onReply(replyDraft(details, body.content, selfAddress, aliasAddresses ?? []))}><Icon name="reply" size={14} />返信</button>
+        <button onClick={() => onReply(replyAllDraft(details, body.content, selfAddress, aliasAddresses ?? []))}><Icon name="replyAll" size={14} />全員に返信</button>
+        <button onClick={() => onReply(forwardDraft(details, body.content, selfAddress, aliasAddresses ?? []))}><Icon name="forward" size={14} />転送</button>
       </span>
     </div>
-    <time>{new Date(details.message.created_at).toLocaleString('ja-JP')}</time>
-    <dl>{['from', 'to', 'cc'].map(type => {
-      const addresses = details.addresses.filter(address => address.type === type);
-      return addresses.length > 0 && <div key={type}><dt>{type.toUpperCase()}</dt><dd>{addresses.map(a => a.display_name ? `${a.display_name} <${a.address}>` : a.address).join(', ')}</dd></div>;
-    })}</dl>
+    {(to || cc) && <div className="reader-recipients">
+      {to && <div><span>宛先</span>{to}</div>}
+      {cc && <div><span>Cc</span>{cc}</div>}
+    </div>}
     <div className="body-toolbar">
       <button onClick={() => void toggleHtml()}>{showHtml ? 'テキストで表示' : 'HTMLで表示'}</button>
       {showHtml && <label className="inline-check"><input type="checkbox" checked={allowImages} onChange={(e) => setAllowImages(e.target.checked)} />外部画像を読み込む</label>}
@@ -84,7 +104,8 @@ export function MessageView({ id, selfAddress, aliasAddresses, isRead, onReply }
       : <pre className="message-body">{body.content || 'テキスト本文はありません。'}</pre>}
     {details.attachments.length > 0 && <section className="attachments"><h3>添付ファイル</h3>
       <ul>{details.attachments.map(file => <li key={file.id}>
-        <a href={`/api/v1/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(file.id)}`} download={file.filename}>{file.filename}</a> <small>({Math.ceil(file.size_bytes / 1024)} KB)</small>
+        <Icon name="paperclip" size={14} />
+        <a href={`/api/v1/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(file.id)}`} download={file.filename}>{file.filename}</a> <small>{Math.ceil(file.size_bytes / 1024)} KB</small>
       </li>)}</ul>
     </section>}
   </article>;
