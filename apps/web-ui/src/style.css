@@ -462,6 +462,7 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
   color: #2b423a;
   margin: 0;
 }
+.message-body a { color: var(--accent); text-decoration: underline; }
 .message-html { width: 100%; min-height: 440px; border: 1px solid var(--border); border-radius: var(--radius-md); background: #fff; }
 
 .attachments { border-top: 1px solid var(--border); padding-top: 18px; margin-top: 28px; }
