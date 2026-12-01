@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, type Mail, type Mailbox as MailboxInfo, type User } from '../api/client';
 import { useResource } from '../hooks/useResource';
@@ -27,6 +27,8 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const loadCounts = useCallback((signal: AbortSignal) => api.counts(mailbox.id, signal), [mailbox.id, revision]);
   const { data: counts } = useResource(loadCounts);
   const items = [...(data?.items ?? []), ...older];
+  const selected = messageId ? items.find(item => item.message_id === messageId) : undefined;
+  const markedRef = useRef<string | null>(null);
   const canSend = user.role === 'platform_admin' || mailbox.member_role === 'owner' || mailbox.member_role === 'member';
   async function markAllRead() {
     try {
@@ -58,10 +60,12 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     try {
       const [details, body] = await Promise.all([api.details(mail.message_id), api.body(mail.message_id, 'text')]);
       const addressesOf = (type: string) => details.addresses.filter(a => a.type === type).map(a => a.address).join(', ');
+      const fromAddress = details.addresses.find(a => a.type === 'from')?.address;
       setComposing(false);
       setReply(null);
       setDraft({
         mailboxMessageId: mail.id,
+        from: fromAddress ?? mailbox.address,
         to: addressesOf('to'),
         cc: addressesOf('cc'),
         subject: details.message.subject ?? '',
@@ -77,6 +81,13 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       setRevision(value => value + 1);
     } catch (err) { setPagingError(err instanceof Error ? err.message : '更新に失敗しました。'); }
   }
+  // 直接URL・リロード・履歴操作で詳細を開いた場合も既読にする（一覧クリック時とは別経路）。
+  useEffect(() => {
+    if (!selected || selected.is_read || folder === 'drafts') return;
+    if (markedRef.current === selected.id) return;
+    markedRef.current = selected.id;
+    void act(selected, { is_read: 1 });
+  }, [selected?.id, selected?.is_read]);
   async function more() {
     if (paging) return;
     setPaging(true);
@@ -119,7 +130,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
           {error && <p className="error" role="alert">{error}</p>}
           {!loading && !error && items.length === 0 && <div className="empty"><span className="empty-icon">✉</span><h3>メールはありません</h3><p>このフォルダーに届いたメールがここに表示されます。</p></div>}
           {items.map(mail => <div key={mail.id} className={`message-row ${mail.message_id === messageId ? 'selected' : ''} ${mail.is_read ? '' : 'unread'}`}>
-            <Link className="message-link" to={`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${folder}`} onClick={(event) => { if (folder === 'drafts') { event.preventDefault(); void openDraft(mail); } else if (!mail.is_read) void act(mail, { is_read: 1 }); }}><div><strong>{mail.subject || '（件名なし）'}</strong><time>{new Date(mail.created_at).toLocaleDateString('ja-JP')}</time></div>{mail.from_address && <small className="from">{mail.from_address}</small>}</Link>
+            <Link className="message-link" aria-label={`${mail.subject || '（件名なし）'}（${mail.is_read ? '既読' : '未読'}）`} to={`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${folder}`} onClick={(event) => { if (folder === 'drafts') { event.preventDefault(); void openDraft(mail); } else if (!mail.is_read) void act(mail, { is_read: 1 }); }}><div><strong>{mail.is_read ? null : <span className="unread-dot" aria-hidden="true">●</span>}{mail.subject || '（件名なし）'}</strong><span className={`read-state ${mail.is_read ? 'is-read' : 'is-unread'}`}>{mail.is_read ? '既読' : '未読'}</span><time>{new Date(mail.created_at).toLocaleDateString('ja-JP')}</time></div>{mail.from_address && <small className="from">{mail.from_address}</small>}</Link>
             <div className="message-actions">
               <button title={mail.is_starred ? 'スターを外す' : 'スターを付ける'} onClick={() => void act(mail, { is_starred: mail.is_starred ? 0 : 1 })}>{mail.is_starred ? '★' : '☆'}</button>
               <button title={mail.is_read ? '未読にする' : '既読にする'} onClick={() => void act(mail, { is_read: mail.is_read ? 0 : 1 })}>{mail.is_read ? '未読' : '既読'}</button>
@@ -131,7 +142,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
           {data && (hasMore ?? data.hasMore) && <button className="load-more" disabled={paging} onClick={() => void more()}>{paging ? '読み込み中…' : '以前のメールを読み込む'}</button>}
           {pagingError && <p className="error" role="alert">{pagingError}</p>}
         </section>
-        <section className="message-detail" aria-label="メール本文">{messageId ? <MessageView key={messageId} id={messageId} selfAddress={mailbox.address} onReply={(draft) => { setComposing(false); setReply(draft); }} /> : <div className="empty reader-placeholder"><span className="empty-icon">↗</span><h2>メールを選択</h2><p>一覧からメールを選んで、内容を確認できます。</p></div>}</section>
+        <section className="message-detail" aria-label="メール本文">{messageId ? <MessageView key={messageId} id={messageId} selfAddress={mailbox.address} isRead={selected?.is_read} onReply={(draft) => { setComposing(false); setReply(draft); }} /> : <div className="empty reader-placeholder"><span className="empty-icon">↗</span><h2>メールを選択</h2><p>一覧からメールを選んで、内容を確認できます。</p></div>}</section>
       </div>}
     </main>
   </>;

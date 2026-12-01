@@ -18,8 +18,9 @@ All endpoints return JSON responses and require session authentication unless ot
 ### Mailboxes
 - `GET /api/v1/mailboxes` — Lists accessible mailboxes for current user
 - `GET /api/v1/mailboxes/:id/messages?folder=inbox&limit=50&before=...` — Cursor-paginated message list
+- `GET /api/v1/mailboxes/:id/aliases` — Aliases that deliver to this mailbox (usable as `from` when sending)
 
 ### Messages
 - `GET /api/v1/messages/:id` — Message summary, addresses (From/To/Cc/Bcc), and attachment metadata
 - `GET /api/v1/messages/:id/body?format=html|text` — Extracted message body
-- `POST /api/v1/messages/send` — Submit outbound email job for asynchronous SES delivery (Returns 202 Accepted)
+- `POST /api/v1/messages/send` — Submit outbound email job for asynchronous SES delivery (Returns 202 Accepted). Optional `from`: the mailbox address or one of its aliases (drafts also accept/store `from`; sending from a draft without `from` keeps the draft's From)

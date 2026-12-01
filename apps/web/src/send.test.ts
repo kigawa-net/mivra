@@ -145,3 +145,50 @@ describe('sent copy with attachments', () => {
     });
   });
 });
+
+describe('send as alias', () => {
+  it('accepts the mailbox address itself as from', async () => {
+    const { env, request, put } = setup();
+    vi.spyOn(queries, 'listAliasesForMailbox').mockResolvedValue([]);
+    const response = await handleApiRequest(request({
+      mailboxId: 'mailbox', from: 'sender@example.com', to: ['a@example.com'], subject: 'hi', text: 'hello',
+    }), env);
+    expect(response.status).toBe(202);
+    expect(String(put.mock.calls[0][1])).toContain('From: sender@example.com');
+  });
+
+  it('accepts an alias of the mailbox as from', async () => {
+    const { env, request, put, insertAddress } = setup();
+    vi.spyOn(queries, 'listAliasesForMailbox').mockResolvedValue([
+      { id: 'alias-1', tenant_id: 'tenant', source_address: 'info@example.com', mailbox_id: 'mailbox', created_at: '' },
+    ]);
+    const response = await handleApiRequest(request({
+      mailboxId: 'mailbox', from: 'info@example.com', to: ['a@example.com'], subject: 'hi', text: 'hello',
+    }), env);
+    expect(response.status).toBe(202);
+    expect(String(put.mock.calls[0][1])).toContain('From: info@example.com');
+    expect(insertAddress.mock.calls[0][1]).toMatchObject({ type: 'from', address: 'info@example.com' });
+  });
+
+  it('rejects an address that is neither the mailbox nor its alias', async () => {
+    const { env, request, put, insert } = setup();
+    vi.spyOn(queries, 'listAliasesForMailbox').mockResolvedValue([]);
+    const response = await handleApiRequest(request({
+      mailboxId: 'mailbox', from: 'other@example.com', to: ['a@example.com'], subject: 'hi', text: 'hello',
+    }), env);
+    expect(response.status).toBe(403);
+    expect(put).not.toHaveBeenCalled();
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it('lists aliases for the mailbox', async () => {
+    const { env } = setup();
+    vi.spyOn(queries, 'listAliasesForMailbox').mockResolvedValue([
+      { id: 'alias-1', tenant_id: 'tenant', source_address: 'info@example.com', mailbox_id: 'mailbox', created_at: '' },
+    ]);
+    const response = await handleApiRequest(new Request('https://example.com/api/v1/mailboxes/mailbox/aliases'), env);
+    expect(response.status).toBe(200);
+    const body = await response.json() as { data: { source_address: string }[] };
+    expect(body.data.map((a) => a.source_address)).toEqual(['info@example.com']);
+  });
+});

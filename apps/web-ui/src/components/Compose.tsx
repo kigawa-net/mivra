@@ -1,7 +1,9 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type Mailbox } from '../api/client';
+import { useResource } from '../hooks/useResource';
 
 export interface ComposeDraft {
+  from?: string;
   to?: string;
   cc?: string;
   subject?: string;
@@ -19,11 +21,16 @@ export function Compose({ mailbox, onClose, initial, title, draftMailboxMessageI
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [draftId, setDraftId] = useState<string | undefined>(draftMailboxMessageId);
+  const [from, setFrom] = useState(initial?.from ?? mailbox.address);
   const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  const loadAliases = useCallback((signal: AbortSignal) => api.aliases(mailbox.id, signal), [mailbox.id]);
+  const { data: aliases } = useResource(loadAliases);
+  useEffect(() => { setFrom(initial?.from ?? mailbox.address); }, [initial?.from, mailbox.address]);
+  const fromOptions = [mailbox.address, ...(aliases ?? []).map((a) => a.source_address)];
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (sending || sent) return;
     const form = new FormData(event.currentTarget);
@@ -42,6 +49,7 @@ export function Compose({ mailbox, onClose, initial, title, draftMailboxMessageI
       })));
       await api.send({
         mailboxId: mailbox.id,
+        from,
         to: addresses('to'),
         cc: addresses('cc'),
         subject: String(form.get('subject')),
@@ -60,6 +68,7 @@ export function Compose({ mailbox, onClose, initial, title, draftMailboxMessageI
     const data = new FormData(form);
     const addresses = (name: string) => String(data.get(name) ?? '').split(',').map(value => value.trim()).filter(Boolean);
     const payload = {
+      from,
       to: addresses('to'),
       cc: addresses('cc'),
       subject: String(data.get('subject')),
@@ -82,7 +91,11 @@ export function Compose({ mailbox, onClose, initial, title, draftMailboxMessageI
     {sent ? <div role="status"><h3>送信を受け付けました</h3><p>メールは送信キューに登録されました。</p><button onClick={onClose}>メールボックスに戻る</button></div> :
       <form ref={formRef} onSubmit={event => void submit(event)} onChange={() => setSaved(false)}>
         <fieldset disabled={sending}>
-          <label>差出人<input value={mailbox.address} readOnly /></label>
+          <label>差出人
+            {fromOptions.length > 1
+              ? <select value={from} onChange={(e) => setFrom(e.target.value)}>{fromOptions.map((address) => <option key={address} value={address}>{address}</option>)}</select>
+              : <input value={mailbox.address} readOnly />}
+          </label>
           <label>宛先<input name="to" type="email" multiple required placeholder="name@example.com" defaultValue={initial?.to ?? ''} /><small>複数の宛先はカンマで区切ってください。</small></label>
           <label>Cc<input name="cc" type="email" multiple defaultValue={initial?.cc ?? ''} /></label>
           <label>件名<input name="subject" required maxLength={998} defaultValue={initial?.subject ?? ''} /></label>

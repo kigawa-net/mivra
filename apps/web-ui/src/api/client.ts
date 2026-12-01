@@ -1,6 +1,7 @@
 export interface User { id: string; email: string; name: string | null; role: string }
 export interface Mailbox { id: string; address: string; member_role: 'owner' | 'member' | 'viewer' | null; used_bytes: number; quota_bytes: number }
 export interface Mail { id: string; message_id: string; subject: string | null; is_read: number; is_starred: number; from_address: string | null; created_at: string }
+export interface MailboxAlias { id: string; source_address: string; created_at: string }
 export interface Page<T> { items: T[]; hasMore: boolean; nextCursor: string | null }
 export interface MessageDetails {
   message: { id: string; subject: string | null; created_at: string };
@@ -8,7 +9,8 @@ export interface MessageDetails {
   attachments: { id: string; filename: string; size_bytes: number }[];
 }
 export interface SendAttachment { filename: string; contentType: string; data: string }
-export interface SendMail { mailboxId: string; to: string[]; cc: string[]; subject: string; text: string; clientRequestId: string; draftMailboxMessageId?: string; attachments?: SendAttachment[] }
+export interface SendMail { mailboxId: string; from?: string; to: string[]; cc: string[]; subject: string; text: string; clientRequestId: string; draftMailboxMessageId?: string; attachments?: SendAttachment[] }
+export interface DraftMail { from?: string; to: string[]; cc: string[]; subject: string; text: string }
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -25,6 +27,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   me: () => request<User>('/me'),
   mailboxes: (signal?: AbortSignal) => request<Mailbox[]>('/mailboxes', { signal }),
+  aliases: (mailboxId: string, signal?: AbortSignal) => request<MailboxAlias[]>(`/mailboxes/${encodeURIComponent(mailboxId)}/aliases`, { signal }),
   counts: (id: string, signal?: AbortSignal) => request<Record<string, number>>(`/mailboxes/${encodeURIComponent(id)}/counts`, { signal }),
   readAll: (id: string, folder: string) => request<{ folder: string }>(`/mailboxes/${encodeURIComponent(id)}/read-all`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder }),
@@ -48,11 +51,11 @@ export const api = {
     request<{ id: string }>(`/mailboxes/${encodeURIComponent(mailboxId)}/messages/${encodeURIComponent(id)}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
     }),
-  createDraft: (mailboxId: string, draft: { to: string[]; cc: string[]; subject: string; text: string }) =>
+  createDraft: (mailboxId: string, draft: DraftMail) =>
     request<{ id: string; mailboxMessageId: string }>(`/mailboxes/${encodeURIComponent(mailboxId)}/drafts`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft),
     }),
-  updateDraft: (mailboxId: string, mailboxMessageId: string, draft: { to: string[]; cc: string[]; subject: string; text: string }) =>
+  updateDraft: (mailboxId: string, mailboxMessageId: string, draft: DraftMail) =>
     request<{ id: string; mailboxMessageId: string }>(`/mailboxes/${encodeURIComponent(mailboxId)}/drafts/${encodeURIComponent(mailboxMessageId)}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft),
     }),

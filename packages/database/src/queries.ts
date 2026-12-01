@@ -64,6 +64,7 @@ export type Queries = {
     limit?: number,
     beforeCreatedAt?: string
   ) => Promise<(AliasRow & { mailbox_address: string })[]>;
+  listAliasesForMailbox: (db: D1Database, mailboxId: string) => Promise<AliasRow[]>;
   insertAlias: (db: D1Database, alias: AliasRow) => Promise<void>;
   deleteAlias: (db: D1Database, id: string) => Promise<void>;
 
@@ -448,6 +449,14 @@ export const queries: Queries = {
     params.push(limit + 1);
 
     const res = await db.prepare(sql).bind(...params).all<AliasRow & { mailbox_address: string }>();
+    return res.results;
+  },
+
+  async listAliasesForMailbox(db: D1Database, mailboxId: string): Promise<AliasRow[]> {
+    const res = await db
+      .prepare('SELECT * FROM aliases WHERE mailbox_id = ? ORDER BY source_address ASC')
+      .bind(mailboxId)
+      .all<AliasRow>();
     return res.results;
   },
 
