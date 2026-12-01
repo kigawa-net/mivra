@@ -81,7 +81,8 @@ loading external images. The composer can save drafts (`POST/PATCH
 /api/v1/mailboxes/:id/drafts`); clicking a draft in the Drafts folder reopens it
 in the composer, and sending it deletes the draft. Files picked in the composer
 are sent as `multipart/mixed` attachments (base64, up to 10 MB in total) and the
-sent copy keeps them downloadable.
+sent copy keeps them downloadable. While the tab is visible and no editor is open
+the list refreshes every minute.
 
 Message actions in the list (mark read/unread, star, move to trash) call
 `PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` with `is_read`,
@@ -163,6 +164,8 @@ require an authenticated `platform_admin` session:
   target, time). Filters: `?action=` (prefix), `?actor=` (substring of the email),
   `?targetId=` (exact). Written automatically; an audit failure never fails the request.
   A daily cron (`scheduled()`) prunes rows older than `AUDIT_RETENTION_DAYS` (default 180).
+- Dashboard: `GET /stats` — platform-wide counts (tenants, users, suspended users,
+  domains, mailboxes, messages) for the admin dashboard.
 
 List endpoints use cursor pagination (`?limit=&before_cursor=`) and return
 `{ items, nextCursor, hasMore }`. `GET /health` is unauthenticated.

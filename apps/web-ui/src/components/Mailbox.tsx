@@ -24,6 +24,17 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const [search, setSearch] = useState('');
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [checked, setChecked] = useState<Set<string>>(new Set());
+
+  // Refresh the list every minute while the tab is visible and no editor is open, so new
+  // mail shows up without the reader losing unsaved work.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && !composing && !reply && !draft) {
+        setRevision(value => value + 1);
+      }
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [composing, reply, draft]);
   const load = useCallback((signal: AbortSignal) => api.messages(mailbox.id, folder, undefined, signal, search || undefined, unreadOnly), [mailbox.id, folder, revision, search, unreadOnly]);
   const { data, loading, error } = useResource(load);
   const loadCounts = useCallback((signal: AbortSignal) => api.counts(mailbox.id, signal), [mailbox.id, revision]);
