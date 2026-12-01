@@ -231,3 +231,16 @@ describe('status enforcement on send', () => {
     expect((await handleApiRequest(request(mail), env)).status).toBe(403);
   });
 });
+
+describe('sent copy threading headers', () => {
+  it('stores In-Reply-To on the sent copy', async () => {
+    const { env, request, insertMessage } = setup();
+    await handleApiRequest(request({
+      mailboxId: 'mailbox', to: ['a@example.com'], subject: 'Re: hi', text: 'hello',
+      inReplyTo: '<orig@example.com>',
+    }), env);
+    expect(insertMessage.mock.calls[0][1]).toMatchObject({
+      in_reply_to: '<orig@example.com>', references_header: '<orig@example.com>',
+    });
+  });
+});
