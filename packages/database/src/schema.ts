@@ -163,3 +163,12 @@ export interface PushSubscriptionRow {
   auth: string;
   created_at: string;
 }
+
+export interface ContactRow {
+  id: string; // UUIDv7
+  owner_user_id: string;
+  email: string;
+  name: string | null;
+  created_at: string;
+  updated_at: string;
+}

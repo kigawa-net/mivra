@@ -352,7 +352,64 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       if (!query) {
         return successResponse([]);
       }
-      return successResponse(await queries.searchContacts(env.DB, mailbox.tenant_id, query, 20));
+      const [addressBook, history] = await Promise.all([
+        queries.listContacts(env.DB, session.userId, query, 20),
+        queries.searchContacts(env.DB, mailbox.tenant_id, query, 20),
+      ]);
+      const seen = new Set<string>();
+      const merged = [
+        ...addressBook.map((contact) => ({ address: contact.email, display_name: contact.name })),
+        ...history,
+      ].filter((item) => {
+        const key = item.address.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      }).slice(0, 20);
+      return successResponse(merged);
+    }
+
+    // 2b. Personal address book: GET/POST /api/v1/contacts, DELETE /api/v1/contacts/:id
+    if (path === '/api/v1/contacts' && (method === 'GET' || method === 'POST')) {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      if (method === 'GET') {
+        const query = (url.searchParams.get('q') ?? '').trim().slice(0, 100) || undefined;
+        return successResponse(await queries.listContacts(env.DB, session.userId, query, 100));
+      }
+      const payload: unknown = await request.json().catch(() => null);
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw new ValidationError('body', 'Request body must be a JSON object');
+      }
+      const body = payload as Record<string, unknown>;
+      const email = typeof body.email === 'string' ? body.email.trim() : '';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        throw new ValidationError('email', 'A valid email address is required');
+      }
+      const name = body.name === undefined || body.name === null ? null : body.name;
+      if (name !== null && (typeof name !== 'string' || name.length > 200)) {
+        throw new ValidationError('name', 'name must be a string of at most 200 characters');
+      }
+      const existing = await queries.findContactByEmail(env.DB, session.userId, email);
+      if (existing) {
+        throw new ValidationError('email', 'This contact already exists');
+      }
+      const now = new Date().toISOString();
+      const contact = {
+        id: generateUuidV7(),
+        owner_user_id: session.userId,
+        email,
+        name: name ? name.trim() || null : null,
+        created_at: now,
+        updated_at: now,
+      };
+      await queries.insertContact(env.DB, contact);
+      return jsonResponse({ success: true, data: { id: contact.id } }, 201);
+    }
+    const contactMatch = path.match(/^\/api\/v1\/contacts\/([^/]+)$/);
+    if (contactMatch && method === 'DELETE') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      await queries.deleteContact(env.DB, contactMatch[1], session.userId);
+      return successResponse({ id: contactMatch[1] });
     }
 
     // 3b. Update a message inside a mailbox: PATCH /api/v1/mailboxes/:mailboxId/messages/:id

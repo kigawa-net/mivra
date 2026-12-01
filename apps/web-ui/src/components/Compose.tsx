@@ -17,7 +17,7 @@ export interface ComposeDraft {
 
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
-export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: propAliasesError, onClose, initial, title, draftMailboxMessageId }: {
+export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: propAliasesError, onClose, initial, title, draftMailboxMessageId, signature }: {
   mailbox: Mailbox;
   /** Sender candidates fetched by the parent; when omitted the composer loads them itself. */
   fromOptions?: string[];
@@ -27,6 +27,8 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
   initial?: ComposeDraft;
   title?: string;
   draftMailboxMessageId?: string;
+  /** Per-user signature appended below the body. */
+  signature?: string | null;
 }) {
   const [sending, setSending] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -91,7 +93,7 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
       return;
     }
     suggestTimer.current = window.setTimeout(() => {
-      api.contacts(mailbox.id, query).then(setSuggestions, () => setSuggestions([]));
+      api.suggestContacts(mailbox.id, query).then(setSuggestions, () => setSuggestions([]));
     }, 250);
   }
 
@@ -156,7 +158,7 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
             <label>Bcc<input name="bcc" type="email" multiple defaultValue={initial?.bcc ?? ''} list="compose-contacts" onChange={(event) => suggest(event.target.value)} /></label>
           </div>
           <label>件名<input name="subject" required maxLength={998} defaultValue={initial?.subject ?? ''} /></label>
-          <label>本文<textarea name="text" rows={6} required defaultValue={initial?.text ?? ''} /></label>
+          <label>本文<textarea name="text" rows={6} required defaultValue={withSignature(initial?.text ?? '', signature)} /></label>
           <label>添付ファイル
             <input type="file" multiple onChange={(event) => { addFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
             <small>合計 10 MB まで。選択すると下に追加されます。</small>
@@ -185,4 +187,12 @@ async function fileToBase64(file: File): Promise<string> {
   let binary = '';
   for (let index = 0; index < bytes.length; index += 1) binary += String.fromCharCode(bytes[index]);
   return btoa(binary);
+}
+
+/** Appends the user's signature below the current body (or uses it as the whole body). */
+function withSignature(text: string, signature?: string | null): string {
+  if (!signature) return text;
+  const trimmed = signature.replace(/\s+$/, '');
+  if (!trimmed) return text;
+  return text ? `${text}\n\n${trimmed}` : trimmed;
 }
