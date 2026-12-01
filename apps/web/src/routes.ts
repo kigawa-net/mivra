@@ -415,6 +415,65 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         throw error;
       }
 
+      // Keep a copy in this mailbox's Sent folder. The message is already queued, so a
+      // failure here is logged and must not turn a successful send into an error.
+      try {
+        const messageId = generateUuidV7();
+        const rawKey = StorageKeys.rawMessage(mailbox.tenant_id, messageId);
+        const sizeBytes = new TextEncoder().encode(rawMime).length;
+        await putR2Object(env.MAIL_STORAGE, rawKey, rawMime, { contentType: 'message/rfc822' });
+        await putR2Object(
+          env.MAIL_STORAGE,
+          StorageKeys.messageBodyText(mailbox.tenant_id, messageId),
+          typeof body.text === 'string' ? body.text : '',
+          { contentType: 'text/plain; charset=utf-8' }
+        );
+        await queries.insertMessage(env.DB, {
+          id: messageId,
+          tenant_id: mailbox.tenant_id,
+          r2_raw_key: rawKey,
+          message_id_header: null,
+          subject: typeof body.subject === 'string' ? body.subject : null,
+          size_bytes: sizeBytes,
+          parse_status: 'ready',
+          created_at: now,
+        });
+        const asList = (value: unknown): string[] => Array.isArray(value)
+          ? value.filter((item): item is string => typeof item === 'string')
+          : typeof value === 'string' ? [value] : [];
+        const addresses: { type: 'from' | 'to' | 'cc'; address: string }[] = [
+          { type: 'from', address: mailbox.address },
+          ...asList(body.to).map((address) => ({ type: 'to' as const, address })),
+          ...asList(body.cc).map((address) => ({ type: 'cc' as const, address })),
+        ];
+        for (const item of addresses) {
+          await queries.insertMessageAddress(env.DB, {
+            id: generateUuidV7(),
+            message_id: messageId,
+            type: item.type,
+            address: item.address,
+            display_name: null,
+          });
+        }
+        await queries.insertMailboxMessage(env.DB, {
+          id: generateUuidV7(),
+          mailbox_id: mailbox.id,
+          message_id: messageId,
+          folder: 'sent',
+          is_read: 1,
+          is_starred: 0,
+          deleted_at: null,
+          created_at: now,
+        });
+        await queries.incrementMailboxUsedBytes(env.DB, mailbox.id, sizeBytes);
+      } catch (error) {
+        console.error(JSON.stringify({
+          event: 'sent_copy_failed',
+          sendJobId,
+          error: error instanceof Error ? error.message : String(error),
+        }));
+      }
+
       return jsonResponse(
         {
           success: true,

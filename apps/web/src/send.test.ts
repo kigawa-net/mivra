@@ -19,6 +19,10 @@ function setup() {
     quota_bytes: 1000, used_bytes: 0, status: 'active', created_at: '', updated_at: '',
   });
   const insert = vi.spyOn(queries, 'insertSendJob').mockResolvedValue(undefined);
+  const insertMessage = vi.spyOn(queries, 'insertMessage').mockResolvedValue(undefined);
+  const insertAddress = vi.spyOn(queries, 'insertMessageAddress').mockResolvedValue(undefined);
+  const insertMailboxMessage = vi.spyOn(queries, 'insertMailboxMessage').mockResolvedValue(undefined);
+  const increment = vi.spyOn(queries, 'incrementMailboxUsedBytes').mockResolvedValue(undefined);
   const put = vi.fn().mockResolvedValue({ key: 'stored' });
   const send = vi.fn().mockResolvedValue(undefined);
   const env = {
@@ -27,7 +31,7 @@ function setup() {
   const request = (body: unknown) => new Request('https://example.com/api/v1/messages/send', {
     method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
   });
-  return { env, request, insert, put, send };
+  return { env, request, insert, put, send, insertMessage, insertAddress, insertMailboxMessage, increment };
 }
 
 describe('send endpoint MIME persistence', () => {
@@ -71,5 +75,33 @@ describe('send endpoint MIME persistence', () => {
     const response = await handleApiRequest(request({ mailboxId: 'mailbox', to: ['user@example.com'], text: 'hello' }), env);
     expect(response.status).toBe(500);
     expect(update).toHaveBeenCalledWith(env.DB, insert.mock.calls[0][1].id, 'failed', null, 'Queue unavailable');
+  });
+});
+
+describe('sent folder copy', () => {
+  const mail = { mailboxId: 'mailbox', to: ['a@example.com'], cc: ['b@example.com'], subject: 'hi', text: 'hello' };
+
+  it('stores the sent message in the mailbox Sent folder', async () => {
+    const { env, request, insertMessage, insertAddress, insertMailboxMessage, increment } = setup();
+    const response = await handleApiRequest(request(mail), env);
+    expect(response.status).toBe(202);
+
+    expect(insertMessage).toHaveBeenCalledOnce();
+    const stored = insertMessage.mock.calls[0][1];
+    expect(stored).toMatchObject({ tenant_id: 'tenant', subject: 'hi', parse_status: 'ready' });
+
+    const addressTypes = insertAddress.mock.calls.map(call => call[1].type);
+    expect(addressTypes).toEqual(['from', 'to', 'cc']);
+    expect(insertMailboxMessage.mock.calls[0][1]).toMatchObject({
+      mailbox_id: 'mailbox', message_id: stored.id, folder: 'sent', is_read: 1,
+    });
+    expect(increment).toHaveBeenCalledWith(expect.anything(), 'mailbox', stored.size_bytes);
+  });
+
+  it('does not fail the send when the Sent copy cannot be written', async () => {
+    const { env, request, insertMessage } = setup();
+    insertMessage.mockRejectedValue(new Error('d1 down'));
+    const response = await handleApiRequest(request(mail), env);
+    expect(response.status).toBe(202);
   });
 });
