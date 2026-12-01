@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import worker from './index.js';
 import type { Env } from './routes.js';
+import { queries } from '@mivra/database';
 import { createSessionToken } from '@mivra/auth';
 
 describe('mivra-web Worker', () => {
@@ -17,6 +18,9 @@ describe('mivra-web Worker', () => {
   };
   const mockCtx = { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext;
 
+  beforeEach(() => { vi.spyOn(queries, 'ping').mockResolvedValue(undefined); });
+  afterEach(() => vi.restoreAllMocks());
+
   it('should respond to health check request', async () => {
     const req = new Request('https://mail.example.com/health');
     const res = await worker.fetch(req, mockEnv, mockCtx);
@@ -25,6 +29,15 @@ describe('mivra-web Worker', () => {
     const data = (await res.json()) as { status: string; service: string };
     expect(data.status).toBe('healthy');
     expect(data.service).toBe('mivra-web');
+  });
+
+  it('reports unhealthy when the database probe fails', async () => {
+    vi.mocked(queries.ping).mockRejectedValueOnce(new Error('d1 down'));
+    const res = await worker.fetch(new Request('https://mail.example.com/health'), mockEnv, mockCtx);
+    expect(res.status).toBe(503);
+    const data = (await res.json()) as { status: string; database: string };
+    expect(data.status).toBe('unhealthy');
+    expect(data.database).toBe('error');
   });
 
   it('should reject unauthenticated /api/v1/me request with 401', async () => {
@@ -103,7 +116,8 @@ describe('SPA and API routing', () => {
       if (path === '/assets/app.js') return new Response('export {};', { headers: { 'Content-Type': 'application/javascript' } });
       return new Response('Not found', { status: 404 });
     });
-    return { ASSETS: { fetch } as unknown as Fetcher, ENVIRONMENT: 'test', COOKIE_NAME: 'mivra_session', fetch };
+    const DB = { prepare: () => ({ first: async () => ({ ok: 1 }) }) } as unknown as D1Database;
+    return { ASSETS: { fetch } as unknown as Fetcher, DB, ENVIRONMENT: 'test', COOKIE_NAME: 'mivra_session', fetch };
   }
   for (const path of ['/', '/mailboxes/box-1', '/mailboxes/box-1/messages/message-1']) {
     it(`serves the SPA shell at ${path}`, async () => {

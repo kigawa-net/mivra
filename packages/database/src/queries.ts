@@ -29,6 +29,7 @@ export interface QueryResult<T> {
  * Type definition for the queries object.
  */
 export type Queries = {
+  ping: (db: D1Database) => Promise<void>;
   findTenantById: (db: D1Database, id: string) => Promise<TenantRow | null>;
   insertTenant: (db: D1Database, tenant: TenantRow) => Promise<void>;
   findUserByOidc: (db: D1Database, oidcIssuer: string, oidcSubject: string) => Promise<UserRow | null>;
@@ -209,6 +210,10 @@ export interface ImportMessageInput {
 
 export const queries: Queries = {
   // Tenant queries
+  async ping(db: D1Database): Promise<void> {
+    await db.prepare('SELECT 1 as ok').first<{ ok: number }>();
+  },
+
   async findTenantById(db: D1Database, id: string): Promise<TenantRow | null> {
     return await db.prepare('SELECT * FROM tenants WHERE id = ?').bind(id).first<TenantRow>();
   },

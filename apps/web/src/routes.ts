@@ -139,14 +139,21 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
   const method = request.method;
 
   try {
-    // Health check
+    // Health check. A D1 probe catches a broken binding before users hit it.
     if (path === '/health' || path === '/api/v1/health') {
+      let database = 'ok';
+      try {
+        await queries.ping(env.DB);
+      } catch {
+        database = 'error';
+      }
       return jsonResponse({
-        status: 'healthy',
+        status: database === 'ok' ? 'healthy' : 'unhealthy',
         service: 'mivra-web',
         environment: env.ENVIRONMENT,
+        database,
         timestamp: new Date().toISOString(),
-      });
+      }, database === 'ok' ? 200 : 503);
     }
 
     // 1. Current user profile: GET /api/v1/me
