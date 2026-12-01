@@ -84,7 +84,8 @@ in the composer, and sending it deletes the draft.
 Message actions in the list (mark read/unread, star, move to trash) call
 `PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` with `is_read`,
 `is_starred` or `folder`. Unread counts per folder come from
-`GET /api/v1/mailboxes/:id/counts` and are shown as badges in the sidebar. A
+`GET /api/v1/mailboxes/:id/counts` and are shown as badges in the sidebar;
+`POST /api/v1/mailboxes/:id/read-all` marks a whole folder read. A
 successful send also stores a copy in the mailbox's Sent folder (best effort; a
 copy failure never fails the send). `DELETE` on the same path permanently removes
 a message that is already in the trash: when no other mailbox references it, the

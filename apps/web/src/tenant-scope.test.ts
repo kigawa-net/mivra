@@ -480,3 +480,38 @@ describe('drafts', () => {
     expect((await create({ text: 'x' })).status).toBe(403);
   });
 });
+
+describe('mark all read', () => {
+  const mailbox = {
+    id: 'box-1', tenant_id: 'tenant-b', domain_id: 'domain', address: 'box@example.com',
+    quota_bytes: 1, used_bytes: 0, status: 'active', created_at: '', updated_at: '',
+  };
+
+  function post(body: unknown) {
+    return handleApiRequest(new Request('https://mail.example.com/api/v1/mailboxes/box-1/read-all', {
+      method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
+    }), env);
+  }
+
+  it('marks the folder read', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    const mark = vi.spyOn(queries, 'markFolderRead').mockResolvedValue(undefined);
+    session('mailbox_member', 'tenant-b');
+
+    const response = await post({ folder: 'inbox' });
+    expect(response.status).toBe(200);
+    expect(mark).toHaveBeenCalledWith(expect.anything(), 'box-1', 'inbox');
+  });
+
+  it('rejects an unknown folder and another tenant', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    session('mailbox_member', 'tenant-b');
+    expect((await post({ folder: 'nowhere' })).status).toBe(400);
+    expect((await post({})).status).toBe(400);
+
+    session('mailbox_member', 'tenant-a');
+    expect((await post({ folder: 'inbox' })).status).toBe(403);
+  });
+});

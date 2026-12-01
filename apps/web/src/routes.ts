@@ -197,6 +197,36 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       return successResponse(counts);
     }
 
+    // 3a2. Mark every unread message in a folder as read: POST /api/v1/mailboxes/:id/read-all
+    const readAllMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/read-all$/);
+    if (readAllMatch && method === 'POST') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const mailboxId = readAllMatch[1];
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canReadMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+
+      const payload: unknown = await request.json().catch(() => null);
+      const folder = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? (payload as Record<string, unknown>).folder
+        : undefined;
+      if (typeof folder !== 'string' || !['inbox', 'sent', 'drafts', 'trash', 'junk', 'archive'].includes(folder)) {
+        throw new ValidationError('folder', 'Unknown folder');
+      }
+
+      await queries.markFolderRead(env.DB, mailboxId, folder);
+      return successResponse({ folder });
+    }
+
     // 3b. Update a message inside a mailbox: PATCH /api/v1/mailboxes/:mailboxId/messages/:id
     const mailboxMessageMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/messages\/([^/]+)$/);
     if (mailboxMessageMatch && method === 'PATCH') {
