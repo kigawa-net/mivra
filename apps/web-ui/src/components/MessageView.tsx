@@ -5,7 +5,29 @@ import { useResource } from '../hooks/useResource';
 import type { ComposeDraft } from './Compose';
 import { Icon } from './Icon';
 
-export function MessageView({ id, selfAddress, isRead, onReply }: { id: string; selfAddress: string; isRead?: number | boolean | null; onReply: (draft: ComposeDraft) => void }) {
+/**
+ * Pick the From address for a reply: the To/Cc address the message arrived at,
+ * when it is this mailbox or one of its aliases. Otherwise the mailbox address.
+ */
+export function resolveReplyFrom(
+  addresses: { type: string; address: string }[],
+  mailboxAddress: string,
+  aliasAddresses: string[],
+): string {
+  const canonical = new Map<string, string>();
+  for (const candidate of [mailboxAddress, ...aliasAddresses]) {
+    const key = candidate.toLowerCase();
+    if (!canonical.has(key)) canonical.set(key, candidate);
+  }
+  for (const item of addresses) {
+    if (item.type !== 'to' && item.type !== 'cc') continue;
+    const hit = canonical.get(item.address.toLowerCase());
+    if (hit) return hit;
+  }
+  return mailboxAddress;
+}
+
+export function MessageView({ id, selfAddress, aliasAddresses, isRead, onReply }: { id: string; selfAddress: string; aliasAddresses?: string[]; isRead?: number | boolean | null; onReply: (draft: ComposeDraft) => void }) {
   const [showHtml, setShowHtml] = useState(false);
   const [html, setHtml] = useState<string | null>(null);
   const [loadingHtml, setLoadingHtml] = useState(false);
@@ -60,9 +82,9 @@ export function MessageView({ id, selfAddress, isRead, onReply }: { id: string; 
       </div>
       <time dateTime={details.message.created_at}>{new Date(details.message.created_at).toLocaleString('ja-JP')}</time>
       <span className="reader-actions">
-        <button onClick={() => onReply(replyDraft(details, body.content))}><Icon name="reply" size={14} />返信</button>
-        <button onClick={() => onReply(replyAllDraft(details, body.content, selfAddress))}><Icon name="replyAll" size={14} />全員に返信</button>
-        <button onClick={() => onReply(forwardDraft(details, body.content))}><Icon name="forward" size={14} />転送</button>
+        <button onClick={() => onReply(replyDraft(details, body.content, selfAddress, aliasAddresses ?? []))}><Icon name="reply" size={14} />返信</button>
+        <button onClick={() => onReply(replyAllDraft(details, body.content, selfAddress, aliasAddresses ?? []))}><Icon name="replyAll" size={14} />全員に返信</button>
+        <button onClick={() => onReply(forwardDraft(details, body.content, selfAddress, aliasAddresses ?? []))}><Icon name="forward" size={14} />転送</button>
       </span>
     </div>
     {(to || cc) && <div className="reader-recipients">
@@ -94,10 +116,13 @@ const quote = (body: string) => (body ? body.split('\n').map(line => `> ${line}`
 function replyDraft(
   details: { message: { subject: string | null; created_at: string }; addresses: { type: string; address: string; display_name: string | null }[] },
   body: string,
+  mailboxAddress: string,
+  aliasAddresses: string[],
 ): ComposeDraft {
   const from = details.addresses.find(address => address.type === 'from');
   const subject = details.message.subject ?? '';
   return {
+    from: resolveReplyFrom(details.addresses, mailboxAddress, aliasAddresses),
     to: from?.address ?? '',
     subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
     text: `\n\n${new Date(details.message.created_at).toLocaleString('ja-JP')} に ${from?.display_name || from?.address || ''} さんが書きました:\n${quote(body)}`,
@@ -108,23 +133,26 @@ function replyAllDraft(
   details: { message: { subject: string | null; created_at: string }; addresses: { type: string; address: string; display_name: string | null }[] },
   body: string,
   selfAddress: string,
+  aliasAddresses: string[],
 ): ComposeDraft {
   const from = details.addresses.find(address => address.type === 'from');
   const recipients = details.addresses
     .filter(address => address.type === 'to' || address.type === 'cc')
     .map(address => address.address);
+  const own = new Set([selfAddress.toLowerCase(), ...aliasAddresses.map(address => address.toLowerCase())]);
   const seen = new Set<string>();
   const to = [from?.address, ...recipients]
     .filter((address): address is string => Boolean(address))
     .filter(address => {
       const key = address.toLowerCase();
-      if (key === selfAddress.toLowerCase() || seen.has(key)) return false;
+      if (own.has(key) || seen.has(key)) return false;
       seen.add(key);
       return true;
     });
 
   const subject = details.message.subject ?? '';
   return {
+    from: resolveReplyFrom(details.addresses, selfAddress, aliasAddresses),
     to: to.join(', '),
     subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
     text: `\n\n${new Date(details.message.created_at).toLocaleString('ja-JP')} に ${from?.display_name || from?.address || ''} さんが書きました:\n${quote(body)}`,
@@ -137,6 +165,8 @@ function forwardDraft(
     addresses: { type: string; address: string; display_name: string | null }[];
   },
   body: string,
+  mailboxAddress: string,
+  aliasAddresses: string[],
 ): ComposeDraft {
   const describe = (type: string) => details.addresses
     .filter(address => address.type === type)
@@ -154,6 +184,7 @@ function forwardDraft(
   ].filter(line => line !== '').join('\n');
 
   return {
+    from: resolveReplyFrom(details.addresses, mailboxAddress, aliasAddresses),
     to: '',
     subject: /^fwd:/i.test(subject) ? subject : `Fwd: ${subject}`,
     text: `\n\n${header}\n${quote(body)}`,

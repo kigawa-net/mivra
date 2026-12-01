@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { api, type Mailbox } from '../api/client';
+import { api, type Mailbox, type MailboxAlias } from '../api/client';
 import { formatBytes } from '../format';
 import { useResource } from '../hooks/useResource';
 import { Icon } from './Icon';
@@ -14,8 +14,10 @@ export interface ComposeDraft {
 
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
-export function Compose({ mailbox, onClose, initial, title, draftMailboxMessageId }: {
+export function Compose({ mailbox, fromOptions: propFromOptions, onClose, initial, title, draftMailboxMessageId }: {
   mailbox: Mailbox;
+  /** Sender candidates fetched by the parent; when omitted the composer loads them itself. */
+  fromOptions?: string[];
   onClose: () => void;
   initial?: ComposeDraft;
   title?: string;
@@ -30,10 +32,12 @@ export function Compose({ mailbox, onClose, initial, title, draftMailboxMessageI
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
-  const loadAliases = useCallback((signal: AbortSignal) => api.aliases(mailbox.id, signal), [mailbox.id]);
+  const loadAliases = useCallback((signal: AbortSignal): Promise<MailboxAlias[]> =>
+    propFromOptions ? Promise.resolve([]) : api.aliases(mailbox.id, signal),
+  [mailbox.id, propFromOptions]);
   const { data: aliases } = useResource(loadAliases);
   useEffect(() => { setFrom(initial?.from ?? mailbox.address); }, [initial?.from, mailbox.address]);
-  const fromOptions = [mailbox.address, ...(aliases ?? []).map((a) => a.source_address)];
+  const fromOptions = propFromOptions ?? [mailbox.address, ...(aliases ?? []).map((a) => a.source_address)];
   const attachmentBytes = files.reduce((total, file) => total + file.size, 0);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
