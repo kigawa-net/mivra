@@ -53,6 +53,8 @@ export interface Env {
   COOKIE_NAME: string;
   SESSION_SECRET?: string;
   KEYCLOAK_CLIENT_SECRET?: string;
+  /** Raw uncompressed P-256 VAPID public key (base64url). Empty when push is not configured. */
+  VAPID_PUBLIC_KEY?: string;
 }
 
 /**
@@ -912,6 +914,74 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
           'Set-Cookie': expiredCookie,
         },
       });
+    }
+
+    // 8. Web Push: VAPID public key (public by design; the page needs it to subscribe)
+    if (path === '/api/v1/push/vapid-public-key' && method === 'GET') {
+      return successResponse({ publicKey: env.VAPID_PUBLIC_KEY ?? null });
+    }
+
+    // 9. Web Push: register the current browser/device endpoint
+    if (path === '/api/v1/push/subscriptions' && method === 'POST') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const payload: unknown = await request.json().catch(() => null);
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw new ValidationError('body', 'Request body must be a JSON object');
+      }
+      const body = payload as Record<string, unknown>;
+      const endpoint = body.endpoint;
+      const keys = body.keys as { p256dh?: unknown; auth?: unknown } | undefined;
+      if (typeof endpoint !== 'string' || !/^https:\/\//.test(endpoint) || endpoint.length > 2000) {
+        throw new ValidationError('endpoint', 'endpoint must be an https URL');
+      }
+      if (!keys || typeof keys.p256dh !== 'string' || !keys.p256dh
+        || typeof keys.auth !== 'string' || !keys.auth
+        || keys.p256dh.length > 500 || keys.auth.length > 500) {
+        throw new ValidationError('keys', 'keys.p256dh and keys.auth are required');
+      }
+      const user = await queries.findUserById(env.DB, session.userId);
+      if (!user) {
+        throw new NotFoundError('User', session.userId);
+      }
+      const now = new Date().toISOString();
+      const existing = await queries.listPushSubscriptionsForUser(env.DB, session.userId);
+      const row = existing.find((item) => item.endpoint === endpoint);
+      const id = row?.id ?? generateUuidV7();
+      await queries.upsertPushSubscription(env.DB, {
+        id,
+        user_id: session.userId,
+        endpoint,
+        p256dh: keys.p256dh,
+        auth: keys.auth,
+        created_at: now,
+      });
+      return jsonResponse({ success: true, data: { id } }, 201);
+    }
+
+    // 10. Web Push: remove the current browser/device endpoint
+    if (path === '/api/v1/push/subscriptions' && method === 'DELETE') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const payload: unknown = await request.json().catch(() => null);
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw new ValidationError('body', 'Request body must be a JSON object');
+      }
+      const endpoint = (payload as Record<string, unknown>).endpoint;
+      if (typeof endpoint !== 'string' || !endpoint) {
+        throw new ValidationError('endpoint', 'endpoint must be a non-empty string');
+      }
+      await queries.deletePushSubscription(env.DB, session.userId, endpoint);
+      return successResponse({ deleted: true });
+    }
+
+    // 11. Web Push: newest inbox message across accessible mailboxes.
+    // The service worker calls this when a push wakes it up (cookies included).
+    if (path === '/api/v1/push/latest' && method === 'GET') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const mailboxes = session.role === 'tenant_admin' && session.tenantId
+        ? await queries.getMailboxesForTenantUser(env.DB, session.tenantId, session.userId)
+        : await queries.getMailboxesForUser(env.DB, session.userId);
+      const latest = await queries.findLatestInboxInMailboxes(env.DB, mailboxes.map((mailbox) => mailbox.id));
+      return successResponse({ latest });
     }
 
     // 404 for unmatched API routes

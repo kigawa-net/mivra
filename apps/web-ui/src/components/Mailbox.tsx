@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, type Mail, type Mailbox as MailboxInfo, type User } from '../api/client';
 import { formatBytes, listDate, senderLabel } from '../format';
 import { useResource } from '../hooks/useResource';
+import { usePushSubscription } from '../hooks/usePushSubscription';
 import { Compose, type ComposeDraft } from './Compose';
 import { Icon, type IconName } from './Icon';
 import { MessageView } from './MessageView';
@@ -38,12 +39,27 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const markedRef = useRef<string | null>(null);
   const lastTopIdRef = useRef<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const push = usePushSubscription();
+  const [notifyPerm, setNotifyPerm] = useState(() =>
+    typeof Notification !== 'undefined' && 'permission' in Notification ? Notification.permission : 'unsupported',
+  );
 
-  // Refresh the list every minute while the tab is visible and no editor is open, so new
-  // mail shows up without the reader losing unsaved work.
+  async function enableNotifications() {
+    if (typeof Notification === 'undefined') return;
+    try {
+      const result = await Notification.requestPermission();
+      setNotifyPerm(result);
+    } catch {
+      setNotifyPerm(typeof Notification.permission === 'string' ? Notification.permission : 'denied');
+    }
+  }
+
+  // Refresh the list every minute (even when the tab is hidden so a background
+  // tab can fire an OS notification), pausing only while an editor is open so
+  // the reader doesn't lose unsaved work.
   useEffect(() => {
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && !composing && !reply && !draft) {
+      if (!composing && !reply && !draft) {
         setRevision(value => value + 1);
       }
     }, 60_000);
@@ -63,18 +79,30 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     return () => { document.title = 'mivra'; };
   }, [inboxUnread]);
 
-  // Pop a short toast when a refresh brings a new top message into the inbox.
+  // Pop a short toast when a refresh brings a new top message into the inbox,
+  // and fire an OS notification when permission is granted.
   const topId = data?.items?.[0]?.id ?? null;
   useEffect(() => {
     if (!topId) return;
     if (lastTopIdRef.current && lastTopIdRef.current !== topId && folder === 'inbox' && !search && !unreadOnly) {
-      setToast(data?.items?.[0]?.subject || '新着メール');
+      const newest = data?.items?.[0];
+      const subject = newest?.subject || '新着メール';
+      setToast(subject);
       const timer = window.setTimeout(() => setToast(null), 6000);
       lastTopIdRef.current = topId;
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && newest) {
+        try {
+          const body = [senderLabel(newest.from_address), mailbox.address].filter(Boolean).join(' ・ ');
+          const notification = new Notification(subject, { body: body || undefined, tag: newest.id });
+          notification.onclick = () => { window.focus(); notification.close(); };
+        } catch {
+          // Notification construction can throw in some contexts; the toast already covers it.
+        }
+      }
       return () => window.clearTimeout(timer);
     }
     lastTopIdRef.current = topId;
-  }, [topId, folder, search, unreadOnly, data]);
+  }, [topId, folder, search, unreadOnly, data, mailbox.address]);
 
   const composerOpen = composing || reply !== null || draft !== null;
   const loadAliases = useCallback((signal: AbortSignal) => api.aliases(mailbox.id, signal), [mailbox.id, revision, composerOpen]);
@@ -237,6 +265,15 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
             {!search && <button onClick={() => void markAllRead()} disabled={loading || paging || !counts?.[folder]} title="このフォルダーをすべて既読にする"><Icon name="check" size={15} />すべて既読</button>}
             {folder === 'trash' && <button onClick={() => void emptyTrash()} disabled={loading || paging}><Icon name="trash" size={15} />ゴミ箱を空にする</button>}
             <button disabled={loading || paging} onClick={() => { setOlder([]); setHasMore(null); setRevision(value => value + 1); }} title="最新の状態に更新"><Icon name="refresh" size={15} />更新</button>
+            {push.supported && push.vapidKey && (push.subscribed
+              ? <button type="button" disabled={push.busy} onClick={() => void push.disable()} title="クリックで閉じたタブへの通知を止める"><Icon name="bell" size={15} />閉じても通知オン</button>
+              : <button type="button" disabled={push.busy} onClick={() => void push.enable()} title={push.error || 'タブを閉じても新着メールを OS 通知で受け取る'}><Icon name="bell" size={15} />{push.busy ? '設定中…' : '閉じても通知を受け取る'}</button>)}
+            {push.error && !push.subscribed && <small className="muted" role="alert">{push.error}</small>}
+            {(!push.supported || !push.vapidKey) && (notifyPerm === 'granted'
+              ? <button type="button" disabled title="新着メールの OS 通知はオンです"><Icon name="bell" size={15} />通知オン</button>
+              : notifyPerm === 'denied'
+                ? <button type="button" disabled title="ブラウザで通知がブロックされています。サイト設定から許可してください"><Icon name="bell" size={15} />通知ブロック中</button>
+                : notifyPerm !== 'unsupported' && <button type="button" onClick={() => void enableNotifications()} title="新着メールを OS 通知で受け取る"><Icon name="bell" size={15} />通知を有効にする</button>)}
           </div>
         </div>
       </div>

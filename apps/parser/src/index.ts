@@ -1,12 +1,18 @@
 import { queries, type MessageAddressRow } from '@mivra/database';
 import type { ReceiveQueueMessage } from '@mivra/domain';
 import { parseEmailAddress } from '@mivra/mail';
+import { buildVapidAuthorization, isSubscriptionGone, sendEmptyPush, type VapidKeys } from '@mivra/push';
 import { StorageKeys, getR2ObjectText, putR2Object } from '@mivra/storage';
 
 export interface Env {
   DB: D1Database;
   MAIL_STORAGE: R2Bucket;
   ENVIRONMENT: string;
+  /** Raw uncompressed P-256 VAPID public key (base64url). Empty when push is not configured. */
+  VAPID_PUBLIC_KEY?: string;
+  /** P-256 VAPID private key as a JWK JSON string (Worker secret). */
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
 }
 
 interface MimePart {
@@ -42,7 +48,7 @@ export default {
   async queue(
     batch: MessageBatch<ReceiveQueueMessage>,
     env: Env,
-    _ctx: ExecutionContext
+    ctx: ExecutionContext
   ): Promise<void> {
     for (const msg of batch.messages) {
       const { messageId, tenantId, r2RawKey } = msg.body;
@@ -66,6 +72,17 @@ export default {
         await queries.updateMessageParseStatus(env.DB, messageId, 'ready',
           parseResult.subject ?? undefined, new TextEncoder().encode(rawEml).byteLength);
         console.log(JSON.stringify({ event: 'parse_completed', messageId }));
+        // Wake subscribed browsers so a closed tab can still notify. Best
+        // effort: a push failure must never fail the parse.
+        const pushTask = notifySubscribers(env, msg.body.mailboxIds ?? []).catch((error) => {
+          console.error(JSON.stringify({
+            event: 'push_fanout_failed',
+            messageId,
+            error: error instanceof Error ? error.message : String(error),
+          }));
+        });
+        if (typeof ctx.waitUntil === 'function') ctx.waitUntil(pushTask);
+        else await pushTask;
         msg.ack();
       } catch (error) {
         console.error(JSON.stringify({ event: 'parse_failed', messageId,
@@ -81,6 +98,63 @@ export default {
     }
   },
 };
+
+/** Wake subscribed browsers for the given mailboxes. Best effort: never throws. */
+async function notifySubscribers(env: Env, mailboxIds: string[]): Promise<void> {
+  if (mailboxIds.length === 0) return;
+  const publicKey = env.VAPID_PUBLIC_KEY;
+  const privateKeyJson = env.VAPID_PRIVATE_KEY;
+  if (!publicKey || !privateKeyJson) return; // Push is not configured.
+  let privateJwk: JsonWebKey;
+  try {
+    privateJwk = JSON.parse(privateKeyJson) as JsonWebKey;
+  } catch {
+    return;
+  }
+  const keys: VapidKeys = { subject: env.VAPID_SUBJECT ?? 'mailto:admin@mivra', publicKey, privateJwk };
+  const seen = new Set<string>();
+  const authCache = new Map<string, Promise<string>>();
+  const authFor = (endpoint: string): Promise<string> => {
+    const origin = new URL(endpoint).origin;
+    let pending = authCache.get(origin);
+    if (!pending) {
+      pending = buildVapidAuthorization(endpoint, keys);
+      authCache.set(origin, pending);
+    }
+    return pending;
+  };
+  for (const mailboxId of mailboxIds) {
+    let subs;
+    try {
+      subs = await queries.listPushSubscriptionsForMailbox(env.DB, mailboxId);
+    } catch (error) {
+      console.error(JSON.stringify({
+        event: 'push_subscriptions_lookup_failed',
+        mailboxId,
+        error: error instanceof Error ? error.message : String(error),
+      }));
+      continue;
+    }
+    for (const sub of subs) {
+      if (seen.has(sub.endpoint)) continue;
+      seen.add(sub.endpoint);
+      try {
+        const status = await sendEmptyPush(sub.endpoint, await authFor(sub.endpoint));
+        if (isSubscriptionGone(status)) {
+          await queries.deletePushSubscriptionByEndpoint(env.DB, sub.endpoint);
+        } else if (status < 200 || status >= 300) {
+          console.error(JSON.stringify({ event: 'push_send_failed', status, endpoint: sub.endpoint }));
+        }
+      } catch (error) {
+        console.error(JSON.stringify({
+          event: 'push_send_failed',
+          endpoint: sub.endpoint,
+          error: error instanceof Error ? error.message : String(error),
+        }));
+      }
+    }
+  }
+}
 
 async function parseMimeMessage(rawEml: string): Promise<ParsedMessage> {
   const root = parseMimeParts(rawEml);

@@ -91,6 +91,9 @@ importers:
       '@mivra/mail':
         specifier: workspace:*
         version: link:../../packages/mail
+      '@mivra/push':
+        specifier: workspace:*
+        version: link:../../packages/push
       '@mivra/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -207,6 +210,8 @@ importers:
         specifier: workspace:*
         version: link:../domain
 
+  packages/push: {}
+
   packages/storage:
     dependencies:
       '@mivra/domain':
@@ -226,6 +231,8 @@ importers:
         version: 4.23.15
 
   tools/external-ingest: {}
+
+  tools/generate-vapid: {}
 
   tools/imap-import:
     dependencies:

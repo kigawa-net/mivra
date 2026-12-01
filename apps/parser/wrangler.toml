@@ -22,6 +22,11 @@ max_batch_timeout = 5
 
 [vars]
 ENVIRONMENT = "development"
+# DEV-ONLY VAPID keys for Web Push (staging/production must set VAPID_PUBLIC_KEY
+# as a var and VAPID_PRIVATE_KEY as a Worker secret; see docs/operations).
+VAPID_PUBLIC_KEY = "BKcjPagYEAB7thD0IQqHCL7KzEBIVil8eOGpFiV79rn2ANQqefFOkvXkYyN1JEepw3cusg5Tx1RB8i7TbqOaIHQ"
+VAPID_SUBJECT = "mailto:admin@example.com"
+VAPID_PRIVATE_KEY = "{\"key_ops\":[\"sign\"],\"ext\":true,\"kty\":\"EC\",\"x\":\"pyM9qBgQAHu2EPQhCocIvsrMQEhWKXx44akWJXv2ufY\",\"y\":\"ANQqefFOkvXkYyN1JEepw3cusg5Tx1RB8i7TbqOaIHQ\",\"crv\":\"P-256\",\"d\":\"CAP4B73CeOZB3oo28up1nA74L3vXOZtNpStPWu4BVXw\"}"
 
 # Staging Environment
 [env.staging]

@@ -8,6 +8,7 @@
     "@mivra/database": "workspace:*",
     "@mivra/domain": "workspace:*",
     "@mivra/mail": "workspace:*",
+    "@mivra/push": "workspace:*",
     "@mivra/storage": "workspace:*"
   },
   "scripts": {

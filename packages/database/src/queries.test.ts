@@ -87,4 +87,61 @@ describe('Database Queries', () => {
     expect(mockBind).toHaveBeenCalledWith(1, 'mbx-1', 'mm-1', 'mm-2');
     expect(updated).toBe(2);
   });
+
+  it('upserts a push subscription on user/endpoint conflict', async () => {
+    const mockRun = vi.fn().mockResolvedValue({ success: true });
+    const mockBind = vi.fn().mockReturnValue({ run: mockRun });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    await queries.upsertPushSubscription(mockDb, {
+      id: 'sub-1',
+      user_id: 'user-1',
+      endpoint: 'https://fcm.googleapis.com/fcm/send/abc',
+      p256dh: 'p256',
+      auth: 'auth',
+      created_at: '2026-12-01T00:00:00.000Z',
+    });
+
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO push_subscriptions'));
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('ON CONFLICT(user_id, endpoint)'));
+    expect(mockBind).toHaveBeenCalledWith(
+      'sub-1', 'user-1', 'https://fcm.googleapis.com/fcm/send/abc', 'p256', 'auth', '2026-12-01T00:00:00.000Z'
+    );
+  });
+
+  it('lists push subscriptions for a mailbox via members and tenant admins', async () => {
+    const mockAll = vi.fn().mockResolvedValue({ results: [{ id: 'sub-1' }] });
+    const mockBind = vi.fn().mockReturnValue({ all: mockAll });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    const subs = await queries.listPushSubscriptionsForMailbox(mockDb, 'mbx-1');
+
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('FROM push_subscriptions'));
+    expect(mockBind).toHaveBeenCalledWith('mbx-1', 'mbx-1');
+    expect(subs).toHaveLength(1);
+  });
+
+  it('returns null for the latest inbox lookup without mailboxes', async () => {
+    const mockPrepare = vi.fn();
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    expect(await queries.findLatestInboxInMailboxes(mockDb, [])).toBeNull();
+    expect(mockPrepare).not.toHaveBeenCalled();
+  });
+
+  it('finds the newest inbox message across mailboxes', async () => {
+    const row = { mailbox_id: 'mbx-1', subject: 'Hello' };
+    const mockFirst = vi.fn().mockResolvedValue(row);
+    const mockBind = vi.fn().mockReturnValue({ first: mockFirst });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    const latest = await queries.findLatestInboxInMailboxes(mockDb, ['mbx-1', 'mbx-2']);
+
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('mm.mailbox_id IN (?, ?)'));
+    expect(mockBind).toHaveBeenCalledWith('mbx-1', 'mbx-2');
+    expect(latest?.subject).toBe('Hello');
+  });
 });
