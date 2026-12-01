@@ -5,3 +5,4 @@
 .message-actions{display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
 .message-actions button{padding:3px 9px;font-size:11px;border-radius:7px}
 .search-form{display:flex;gap:6px;align-items:center}.search-form input{width:220px;padding:8px 10px}
+.message-link .from{display:block;font-size:11px;color:#7a8882;margin-top:2px;overflow-wrap:anywhere}
