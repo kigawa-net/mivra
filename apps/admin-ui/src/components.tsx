@@ -68,6 +68,15 @@ export function SearchBox({ value, onChange, onSearch, placeholder = '検索', b
   );
 }
 
+export function StatusFilter({ value, options, onChange }: { value: string; options: readonly string[]; onChange: (value: string) => void }) {
+  return (
+    <select className="status-filter" aria-label="状態で絞り込み" value={value} onChange={(event) => onChange(event.target.value)}>
+      <option value="">すべての状態</option>
+      {options.map((option) => <option key={option} value={option}>{option}</option>)}
+    </select>
+  );
+}
+
 export function LoadMore({ hasMore, loading, onClick }: { hasMore: boolean; loading: boolean; onClick: () => void }) {
   if (loading) return <p className="load-state" role="status"><span className="spinner" aria-hidden="true" />読み込み中…</p>;
   return hasMore ? <button className="load-more" onClick={onClick}>さらに読み込む</button> : null;

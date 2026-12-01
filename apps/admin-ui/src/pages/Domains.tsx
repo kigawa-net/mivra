@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { api, type Domain } from '../api';
-import { EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusSelect, TableWrap, TenantSelect } from '../components';
+import { EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
 import { formatDateTime } from '../format';
 import { errorText, usePagedList, useTenantContext } from '../hooks';
 
@@ -10,7 +10,8 @@ export default function Domains() {
   const { tenants, tenantId, setTenantId } = useTenantContext();
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
-  const list = usePagedList<Domain>('/domains', { tenantId, q: search || undefined, limit: '50' }, tenantId !== '');
+  const [statusFilter, setStatusFilter] = useState('');
+  const list = usePagedList<Domain>('/domains', { tenantId, q: search || undefined, status: statusFilter || undefined, limit: '50' }, tenantId !== '');
   const [domain, setDomain] = useState('');
   const [error, setError] = useState('');
 
@@ -34,6 +35,7 @@ export default function Domains() {
       <div className="list-filters">
         <TenantSelect tenants={tenants.items} value={tenantId} onChange={setTenantId} />
         <SearchBox value={query} onChange={setQuery} onSearch={setSearch} placeholder="ドメインで検索" busy={list.loading} />
+        <StatusFilter value={statusFilter} options={STATUSES} onChange={setStatusFilter} />
       </div>
       {tenantId && (
         <form className="inline-form" onSubmit={create}>
@@ -62,7 +64,7 @@ export default function Domains() {
           </table>
         </TableWrap>
       ) : <EmptyState icon="tenants" title="テナントを選択してください。" />}
-      {tenantId && !list.loading && list.items.length === 0 && <EmptyState icon="domains" title={search ? '該当するドメインがありません。' : 'ドメインがありません。'} />}
+      {tenantId && !list.loading && list.items.length === 0 && <EmptyState icon="domains" title={search || statusFilter ? '該当するドメインがありません。' : 'ドメインがありません。'} />}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
     </section>
   );

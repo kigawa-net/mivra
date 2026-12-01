@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, type Status, type Tenant } from '../api';
-import { EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusSelect, TableWrap } from '../components';
+import { EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap } from '../components';
 import { formatDateTime } from '../format';
 import { errorText, usePagedList, useStoredTenant } from '../hooks';
 
@@ -10,7 +10,8 @@ const STATUSES: readonly Status[] = ['active', 'suspended', 'deleted'];
 export default function Tenants() {
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
-  const list = usePagedList<Tenant>('/tenants', { q: search || undefined });
+  const [statusFilter, setStatusFilter] = useState('');
+  const list = usePagedList<Tenant>('/tenants', { q: search || undefined, status: statusFilter || undefined });
   const navigate = useNavigate();
   const [, setStoredTenant] = useStoredTenant();
   const [name, setName] = useState('');
@@ -47,6 +48,7 @@ export default function Tenants() {
       <Notice error={error || list.error} />
       <div className="list-filters">
         <SearchBox value={query} onChange={setQuery} onSearch={setSearch} placeholder="テナント名・IDで検索" busy={list.loading} />
+        <StatusFilter value={statusFilter} options={STATUSES} onChange={setStatusFilter} />
       </div>
       <TableWrap>
         <table>
@@ -86,7 +88,7 @@ export default function Tenants() {
           </tbody>
         </table>
       </TableWrap>
-      {!list.loading && list.items.length === 0 && <EmptyState icon="tenants" title={search ? '該当するテナントがありません。' : 'テナントがありません。'} />}
+      {!list.loading && list.items.length === 0 && <EmptyState icon="tenants" title={search || statusFilter ? '該当するテナントがありません。' : 'テナントがありません。'} />}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
     </section>
   );

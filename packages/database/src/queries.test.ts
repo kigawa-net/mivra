@@ -171,3 +171,25 @@ describe('Admin list search', () => {
   });
 });
 
+describe('Admin list status filters', () => {
+  it('adds a status condition to every list query', async () => {
+    const mockAll = vi.fn().mockResolvedValue({ results: [] });
+    const mockBind = vi.fn().mockReturnValue({ all: mockAll });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    await queries.listTenants(mockDb, 10, undefined, undefined, 'active');
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('status = ?'));
+    expect(mockBind).toHaveBeenLastCalledWith('active', 11);
+
+    await queries.listUsers(mockDb, 't1', 10, undefined, undefined, 'suspended');
+    expect(mockBind).toHaveBeenLastCalledWith('t1', 'suspended', 11);
+
+    await queries.listDomains(mockDb, 't1', 10, undefined, undefined, 'pending');
+    expect(mockBind).toHaveBeenLastCalledWith('t1', 'pending', 11);
+
+    await queries.listMailboxes(mockDb, 't1', 10, undefined, undefined, 'disabled');
+    expect(mockBind).toHaveBeenLastCalledWith('t1', 'disabled', 11);
+  });
+});
+
