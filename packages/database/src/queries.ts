@@ -92,6 +92,7 @@ export type Queries = {
   findSendJobById: (db: D1Database, jobId: string) => Promise<SendJobRow | null>;
   findSendJobByClientRequestId: (db: D1Database, mailboxId: string, clientRequestId: string) => Promise<SendJobRow | null>;
   insertSendJob: (db: D1Database, job: SendJobRow) => Promise<void>;
+  countSendJobsSince: (db: D1Database, mailboxId: string, since: string) => Promise<number>;
   updateSendJobStatus: (db: D1Database, jobId: string, status: SendJobRow['status'], sesMessageId?: string | null, errorMessage?: string | null) => Promise<void>;
   insertDeliveryEvent: (db: D1Database, event: DeliveryEventRow) => Promise<void>;
   countMailboxMessages: (db: D1Database, mailboxId: string, folder: string) => Promise<number>;
@@ -713,6 +714,14 @@ export const queries: Queries = {
       .prepare('SELECT * FROM send_jobs WHERE mailbox_id = ? AND client_request_id = ?')
       .bind(mailboxId, clientRequestId)
       .first<SendJobRow>();
+  },
+
+  async countSendJobsSince(db: D1Database, mailboxId: string, since: string): Promise<number> {
+    const res = await db
+      .prepare('SELECT COUNT(*) as count FROM send_jobs WHERE mailbox_id = ? AND created_at >= ?')
+      .bind(mailboxId, since)
+      .first<{ count: number }>();
+    return res?.count ?? 0;
   },
 
   async insertSendJob(db: D1Database, job: SendJobRow): Promise<void> {

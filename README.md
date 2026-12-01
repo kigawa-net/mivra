@@ -99,7 +99,8 @@ as the sender come from `GET /api/v1/mailboxes/:id/aliases`; the composer lets
 you pick the From (`mailbox.address` or one of its aliases) and `POST
 /api/v1/messages/send` accepts the same `from` (drafts also store `from`, and a
 send from a draft without `from` keeps the draft's From). A raw MIME `send`
-must also carry a From that belongs to the mailbox. A
+must also carry a From that belongs to the mailbox. Sends are limited to 100 per
+mailbox in a rolling hour (`429` beyond that). A
 successful send also stores a copy in the mailbox's Sent folder (best effort; a
 copy failure never fails the send) and keeps its generated `Message-ID` for
 threading. `DELETE` on the same path permanently removes
