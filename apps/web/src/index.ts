@@ -1,5 +1,5 @@
 import { handleApiRequest, handleStaticRequest, type Env } from './routes.js';
-import { corsHeaders } from '@mivra/api';
+import { corsHeaders, securityHeaders } from '@mivra/api';
 import { handleAuthRequest, isAuthPath } from './auth-routes.js';
 
 export default {
@@ -22,10 +22,9 @@ export default {
         ? await handleAuthRequest(request, env)
         : await handleStaticRequest(request, env);
 
-    // Attach CORS headers to response
+    // Attach CORS and security headers to every response (API and static SPA alike).
     const headers = new Headers(response.headers);
-    const cors = corsHeaders(origin);
-    for (const [key, value] of Object.entries(cors)) {
+    for (const [key, value] of Object.entries({ ...securityHeaders, ...corsHeaders(origin) })) {
       if (!headers.has(key)) {
         headers.set(key, value);
       }

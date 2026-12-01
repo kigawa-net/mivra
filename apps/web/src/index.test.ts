@@ -29,6 +29,8 @@ describe('mivra-web Worker', () => {
     const data = (await res.json()) as { status: string; service: string };
     expect(data.status).toBe('healthy');
     expect(data.service).toBe('mivra-web');
+    expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(res.headers.get('X-Frame-Options')).toBe('DENY');
   });
 
   it('reports unhealthy when the database probe fails', async () => {

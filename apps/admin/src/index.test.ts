@@ -54,6 +54,7 @@ describe('mivra-admin Worker', () => {
     const response = await worker.fetch(new Request('https://admin.example.com/health'), env);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ status: 'healthy', service: 'mivra-admin', database: 'ok' });
+    expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
   });
 
   it('rejects unauthenticated requests', async () => {
