@@ -2,11 +2,10 @@ import { useState, type FormEvent } from 'react';
 import { api, type Alias, type Mailbox } from '../api';
 import { EmptyState, LoadMore, Notice, PageHeader, TableWrap, TenantSelect } from '../components';
 import { formatDateTime } from '../format';
-import { errorText, usePagedList, useTenants } from '../hooks';
+import { errorText, usePagedList, useTenantContext } from '../hooks';
 
 export default function Aliases() {
-  const tenants = useTenants();
-  const [tenantId, setTenantId] = useState('');
+  const { tenants, tenantId, setTenantId } = useTenantContext();
   const list = usePagedList<Alias>('/aliases', { tenantId, limit: '50' }, tenantId !== '');
   const mailboxes = usePagedList<Mailbox>('/mailboxes', { tenantId, limit: '100' }, tenantId !== '');
   const [source, setSource] = useState('');

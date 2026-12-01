@@ -1,16 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { api, type Mailbox, type MailboxMember, type User } from '../api';
 import { EmptyState, LoadMore, Notice, PageHeader, StatusSelect, TableWrap, TenantSelect } from '../components';
-import { errorText, usePagedList, useTenants } from '../hooks';
+import { errorText, usePagedList, useTenantContext } from '../hooks';
 
 const STATUSES = ['active', 'disabled'] as const;
 const MEMBER_ROLES = ['owner', 'member', 'viewer'] as const;
 const GIB = 1024 * 1024 * 1024;
 
 export default function Mailboxes() {
-  const tenants = useTenants();
+  const { tenants, tenantId, setTenantId } = useTenantContext();
   const users = usePagedList<User>('/users', { limit: '100' });
-  const [tenantId, setTenantId] = useState('');
   const list = usePagedList<Mailbox>('/mailboxes', { tenantId, limit: '50' }, tenantId !== '');
 
   const [address, setAddress] = useState('');
