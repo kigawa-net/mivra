@@ -13,6 +13,7 @@ import type {
   AttachmentRow,
   SendJobRow,
   DeliveryEventRow,
+  PushSubscriptionRow,
 } from './schema.js';
 
 /**
@@ -190,6 +191,26 @@ export type Queries = {
   buildImportStatements: (db: D1Database, input: ImportMessageInput) => D1PreparedStatement[];
   /** Statements that undo buildImportStatements (compensation when a later step fails). */
   buildImportRollbackStatements: (db: D1Database, input: ImportMessageInput) => D1PreparedStatement[];
+
+  upsertPushSubscription: (db: D1Database, sub: PushSubscriptionRow) => Promise<void>;
+  listPushSubscriptionsForUser: (db: D1Database, userId: string) => Promise<PushSubscriptionRow[]>;
+  deletePushSubscription: (db: D1Database, userId: string, endpoint: string) => Promise<void>;
+  deletePushSubscriptionByEndpoint: (db: D1Database, endpoint: string) => Promise<void>;
+  /** Subscriptions of members of a mailbox plus tenant_admins of its tenant. */
+  listPushSubscriptionsForMailbox: (db: D1Database, mailboxId: string) => Promise<PushSubscriptionRow[]>;
+  /** Newest inbox placement across the given mailboxes (for the push service worker). */
+  findLatestInboxInMailboxes: (
+    db: D1Database,
+    mailboxIds: string[]
+  ) => Promise<{
+    mailbox_id: string;
+    mailbox_address: string;
+    mailbox_message_id: string;
+    message_id: string;
+    subject: string | null;
+    from_address: string | null;
+    created_at: string;
+  } | null>;
 };
 
 export interface ImportMessageInput {
@@ -1336,5 +1357,91 @@ export const queries: Queries = {
       db.prepare('DELETE FROM mailbox_messages WHERE id = ?').bind(i.mailboxMessageId),
       db.prepare('DELETE FROM messages WHERE id = ?').bind(i.messageId),
     ];
+  },
+
+  // Push subscription queries
+  async upsertPushSubscription(db: D1Database, sub: PushSubscriptionRow): Promise<void> {
+    await db
+      .prepare(
+        `INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, endpoint) DO UPDATE SET p256dh = excluded.p256dh,
+           auth = excluded.auth, created_at = excluded.created_at`
+      )
+      .bind(sub.id, sub.user_id, sub.endpoint, sub.p256dh, sub.auth, sub.created_at)
+      .run();
+  },
+
+  async listPushSubscriptionsForUser(db: D1Database, userId: string): Promise<PushSubscriptionRow[]> {
+    const res = await db
+      .prepare('SELECT * FROM push_subscriptions WHERE user_id = ? ORDER BY created_at DESC')
+      .bind(userId)
+      .all<PushSubscriptionRow>();
+    return res.results;
+  },
+
+  async deletePushSubscription(db: D1Database, userId: string, endpoint: string): Promise<void> {
+    await db
+      .prepare('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?')
+      .bind(userId, endpoint)
+      .run();
+  },
+
+  async deletePushSubscriptionByEndpoint(db: D1Database, endpoint: string): Promise<void> {
+    await db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(endpoint).run();
+  },
+
+  async listPushSubscriptionsForMailbox(db: D1Database, mailboxId: string): Promise<PushSubscriptionRow[]> {
+    const res = await db
+      .prepare(
+        `SELECT ps.* FROM push_subscriptions ps
+         INNER JOIN users u ON u.id = ps.user_id AND u.status = 'active'
+         LEFT JOIN mailbox_members mm ON mm.user_id = u.id AND mm.mailbox_id = ?
+         INNER JOIN mailboxes mb ON mb.id = ?
+         WHERE mm.user_id IS NOT NULL
+            OR (u.role = 'tenant_admin' AND u.tenant_id = mb.tenant_id)`
+      )
+      .bind(mailboxId, mailboxId)
+      .all<PushSubscriptionRow>();
+    return res.results;
+  },
+
+  async findLatestInboxInMailboxes(
+    db: D1Database,
+    mailboxIds: string[]
+  ): Promise<{
+    mailbox_id: string;
+    mailbox_address: string;
+    mailbox_message_id: string;
+    message_id: string;
+    subject: string | null;
+    from_address: string | null;
+    created_at: string;
+  } | null> {
+    if (mailboxIds.length === 0) return null;
+    const placeholders = mailboxIds.map(() => '?').join(', ');
+    return await db
+      .prepare(
+        `SELECT mb.id AS mailbox_id, mb.address AS mailbox_address,
+                mm.id AS mailbox_message_id, m.id AS message_id, m.subject,
+                (SELECT address FROM message_addresses
+                  WHERE message_id = m.id AND type = 'from' LIMIT 1) AS from_address,
+                mm.created_at
+         FROM mailbox_messages mm
+         INNER JOIN messages m ON m.id = mm.message_id
+         INNER JOIN mailboxes mb ON mb.id = mm.mailbox_id
+         WHERE mm.mailbox_id IN (${placeholders}) AND mm.folder = 'inbox'
+         ORDER BY mm.created_at DESC LIMIT 1`
+      )
+      .bind(...mailboxIds)
+      .first<{
+        mailbox_id: string;
+        mailbox_address: string;
+        mailbox_message_id: string;
+        message_id: string;
+        subject: string | null;
+        from_address: string | null;
+        created_at: string;
+      }>();
   },
 };

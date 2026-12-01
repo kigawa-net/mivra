@@ -71,6 +71,47 @@ Without the secret the endpoint is open, which is only intended for local develo
 by every deploy. Rotating it invalidates all existing sessions, so users have to
 log in again.
 
+## Web Push notifications (closed-tab mail alerts)
+
+New mail wakes subscribed browsers even with the tab closed. The parser sends an
+**empty** push (no message content passes through the push service); the service
+worker (`apps/web-ui/public/sw.js`, copied to `apps/web/public/sw.js` at build
+time) then fetches `GET /api/v1/push/latest` with the session cookie and shows
+the newest inbox message as an OS notification.
+
+Setup per environment (staging/production; local dev already has throwaway keys
+in `wrangler.toml`):
+
+```bash
+# 1. Generate a VAPID P-256 keypair (one pair per environment is fine)
+pnpm --filter mivra-generate-vapid generate
+
+# 2. Publish the public key where the page can read it (mivra-web)
+#    -> set VAPID_PUBLIC_KEY in apps/web/wrangler.toml [env.<name>.vars]
+
+# 3. Give the parser the signing key and contact address
+pnpm --filter mivra-parser exec wrangler secret put VAPID_PRIVATE_KEY --env production  # paste the JWK line
+#    -> set VAPID_PUBLIC_KEY (same value) and VAPID_SUBJECT (mailto:) in
+#       apps/parser/wrangler.toml [env.<name>.vars]
+
+# 4. Apply the push_subscriptions table
+pnpm wrangler d1 migrations apply mivra-db-production --remote
+```
+
+Behavior notes:
+
+- Subscriptions are per user + browser endpoint (`push_subscriptions`). A user
+  enables them from the mailbox toolbar ("閉じても通知を受け取る"); the button
+  requests `Notification` permission, subscribes via the push service, and
+  registers the endpoint with `POST /api/v1/push/subscriptions`.
+- The parser fans out to members of each receiving mailbox plus `tenant_admin`s
+  of its tenant. Delivery is best effort: push failures never fail the parse,
+  and endpoints the push service reports as gone (404/410) are deleted so they
+  stop being retried.
+- Without `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` the push endpoints stay inert:
+  the UI falls back to the in-page toast + `Notification` path and the parser
+  skips fan-out.
+
 ## Amazon SES & SNS setup
 
 The sender Worker and the SES events Worker both need AWS resources that are not

@@ -11,6 +11,16 @@ export interface MessageDetails {
 export interface SendAttachment { filename: string; contentType: string; data: string }
 export interface SendMail { mailboxId: string; from?: string; to: string[]; cc: string[]; bcc?: string[]; subject: string; text: string; clientRequestId: string; draftMailboxMessageId?: string; inReplyTo?: string; attachments?: SendAttachment[] }
 export interface DraftMail { from?: string; to: string[]; cc: string[]; subject: string; text: string }
+export interface PushKeys { p256dh: string; auth: string }
+export interface LatestPushMessage {
+  mailbox_id: string;
+  mailbox_address: string;
+  mailbox_message_id: string;
+  message_id: string;
+  subject: string | null;
+  from_address: string | null;
+  created_at: string;
+}
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -69,5 +79,13 @@ export const api = {
   send: (mail: SendMail) => request<{ sendJobId: string; status: string }>('/messages/send', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mail),
   }),
+  vapidPublicKey: () => request<{ publicKey: string | null }>('/push/vapid-public-key'),
+  subscribePush: (endpoint: string, keys: PushKeys) => request<{ id: string }>('/push/subscriptions', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint, keys }),
+  }),
+  unsubscribePush: (endpoint: string) => request<{ deleted: boolean }>('/push/subscriptions', {
+    method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint }),
+  }),
+  latestPush: () => request<{ latest: LatestPushMessage | null }>('/push/latest'),
   logout: () => request<void>('/auth/logout', { method: 'POST' }),
 };

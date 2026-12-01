@@ -147,3 +147,13 @@ export interface ImportRecordRow {
   folder: MailboxMessageRow['folder'];
   imported_at: string;
 }
+
+/** One browser/device Web Push endpoint owned by a user. */
+export interface PushSubscriptionRow {
+  id: string; // UUIDv7
+  user_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  created_at: string;
+}
