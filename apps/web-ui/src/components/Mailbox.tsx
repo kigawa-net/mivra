@@ -136,6 +136,25 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       setRevision(value => value + 1);
     } catch (err) { setPagingError(err instanceof Error ? err.message : '一括更新に失敗しました。'); }
   }
+  async function bulkMove(target: string) {
+    const ids = [...checked];
+    if (ids.length === 0) return;
+    setPaging(true);
+    setPagingError('');
+    try {
+      // Small batches keep the API and the UI responsive for larger selections.
+      for (let index = 0; index < ids.length; index += 10) {
+        await Promise.all(ids.slice(index, index + 10).map(id => api.updateMessage(mailbox.id, id, { folder: target })));
+      }
+      clearSelection();
+      setOlder([]);
+      setHasMore(null);
+      setRevision(value => value + 1);
+    } catch (err) {
+      setPagingError(err instanceof Error ? err.message : '移動に失敗しました。');
+      setRevision(value => value + 1);
+    } finally { setPaging(false); }
+  }
   function toggleCheck(id: string) {
     setChecked(previous => {
       const next = new Set(previous);
@@ -293,9 +312,21 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
             <label className="inline-check"><input type="checkbox" checked={unreadOnly} onChange={(e) => { setUnreadOnly(e.target.checked); clearSelection(); setOlder([]); setHasMore(null); }} />未読のみ</label>
             {checked.size > 0 && <span className="bulk-count" role="status">{checked.size}件選択中</span>}
             {checked.size > 0 && <span className="bulk-actions">
-              <button type="button" onClick={() => void bulkRead(true)}>選択を既読に</button>
-              <button type="button" onClick={() => void bulkRead(false)}>選択を未読に</button>
-              <button type="button" onClick={() => clearSelection()}>選択解除</button>
+              <button type="button" title="選択したメールを既読にする" onClick={() => void bulkRead(true)}>既読</button>
+              <button type="button" title="選択したメールを未読にする" onClick={() => void bulkRead(false)}>未読</button>
+              <select
+                className="bulk-move"
+                aria-label="選択したメールを移動"
+                value=""
+                disabled={paging}
+                onChange={(event) => { if (event.target.value) void bulkMove(event.target.value); }}
+              >
+                <option value="">移動…</option>
+                {FOLDERS.filter(item => item.key !== folder).map(item => (
+                  <option key={item.key} value={item.key}>{item.label}</option>
+                ))}
+              </select>
+              <button type="button" title="選択を解除" onClick={() => clearSelection()}>解除</button>
             </span>}
           </div>
           {loading && <div aria-hidden="true">{Array.from({ length: 6 }, (_, index) => <div key={index} className="skeleton-row"><span className="skeleton line-title" /><span className="skeleton line-sub" /></div>)}</div>}
