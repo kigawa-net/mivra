@@ -36,6 +36,8 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const detailRef = useRef<HTMLElement>(null);
   const markedRef = useRef<string | null>(null);
+  const lastTopIdRef = useRef<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
 
   // Refresh the list every minute while the tab is visible and no editor is open, so new
   // mail shows up without the reader losing unsaved work.
@@ -48,10 +50,32 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     return () => window.clearInterval(timer);
   }, [composing, reply, draft]);
 
+
   const load = useCallback((signal: AbortSignal) => api.messages(mailbox.id, folder, undefined, signal, search || undefined, unreadOnly), [mailbox.id, folder, revision, search, unreadOnly]);
   const { data, loading, error } = useResource(load);
   const loadCounts = useCallback((signal: AbortSignal) => api.counts(mailbox.id, signal), [mailbox.id, revision]);
   const { data: counts } = useResource(loadCounts);
+
+  // Show the inbox unread count in the tab title.
+  const inboxUnread = counts?.inbox ?? 0;
+  useEffect(() => {
+    document.title = inboxUnread > 0 ? `(${inboxUnread}) mivra` : 'mivra';
+    return () => { document.title = 'mivra'; };
+  }, [inboxUnread]);
+
+  // Pop a short toast when a refresh brings a new top message into the inbox.
+  const topId = data?.items?.[0]?.id ?? null;
+  useEffect(() => {
+    if (!topId) return;
+    if (lastTopIdRef.current && lastTopIdRef.current !== topId && folder === 'inbox' && !search && !unreadOnly) {
+      setToast(data?.items?.[0]?.subject || '新着メール');
+      const timer = window.setTimeout(() => setToast(null), 6000);
+      lastTopIdRef.current = topId;
+      return () => window.clearTimeout(timer);
+    }
+    lastTopIdRef.current = topId;
+  }, [topId, folder, search, unreadOnly, data]);
+
   const composerOpen = composing || reply !== null || draft !== null;
   const loadAliases = useCallback((signal: AbortSignal) => api.aliases(mailbox.id, signal), [mailbox.id, revision, composerOpen]);
   const { data: aliases, error: aliasesError } = useResource(loadAliases);
@@ -173,6 +197,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     setParams({ folder: key });
   };
   return <>
+    {toast && <div className="toast" role="status">新着: {toast}</div>}
     <aside className="sidebar">
       <p className="eyebrow">WORKSPACE</p><h2>メールボックス</h2>
       <nav aria-label="メールボックス">{mailboxes.map(item => <Link key={item.id} className={`mailbox-link ${item.id === mailbox.id ? 'selected' : ''}`} to={`/mailboxes/${encodeURIComponent(item.id)}`} aria-current={item.id === mailbox.id ? 'page' : undefined}><span className="at" aria-hidden="true">＠</span>{item.address}</Link>)}</nav>
