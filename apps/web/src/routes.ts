@@ -411,6 +411,40 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       await queries.deleteContact(env.DB, contactMatch[1], session.userId);
       return successResponse({ id: contactMatch[1] });
     }
+    if (contactMatch && method === 'PATCH') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const existing = await queries.findContactById(env.DB, contactMatch[1], session.userId);
+      if (!existing) {
+        throw new NotFoundError('Contact', contactMatch[1]);
+      }
+      const payload: unknown = await request.json().catch(() => null);
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw new ValidationError('body', 'Request body must be a JSON object');
+      }
+      const body = payload as Record<string, unknown>;
+      const updates: { email?: string; name?: string | null } = {};
+      if (body.email !== undefined) {
+        const email = typeof body.email === 'string' ? body.email.trim() : '';
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          throw new ValidationError('email', 'A valid email address is required');
+        }
+        if (email !== existing.email && await queries.findContactByEmail(env.DB, session.userId, email)) {
+          throw new ValidationError('email', 'This contact already exists');
+        }
+        updates.email = email;
+      }
+      if (body.name !== undefined) {
+        if (body.name !== null && (typeof body.name !== 'string' || body.name.length > 200)) {
+          throw new ValidationError('name', 'name must be a string of at most 200 characters');
+        }
+        updates.name = typeof body.name === 'string' ? body.name.trim() || null : null;
+      }
+      if (Object.keys(updates).length === 0) {
+        throw new ValidationError('body', 'No updatable fields');
+      }
+      await queries.updateContact(env.DB, existing.id, session.userId, updates);
+      return successResponse({ id: existing.id });
+    }
 
     // 3b. Update a message inside a mailbox: PATCH /api/v1/mailboxes/:mailboxId/messages/:id
     const mailboxMessageMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/messages\/([^/]+)$/);

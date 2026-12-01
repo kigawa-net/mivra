@@ -693,3 +693,33 @@ describe('address book', () => {
     expect(remove).toHaveBeenCalledWith(expect.anything(), 'c1', 'user-1');
   });
 });
+
+describe('contact editing', () => {
+  function patch(body: unknown) {
+    return handleApiRequest(new Request('https://mail.example.com/api/v1/contacts/c1', {
+      method: 'PATCH', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
+    }), env);
+  }
+
+  it('updates the name and email', async () => {
+    vi.spyOn(queries, 'findContactById').mockResolvedValue({ id: 'c1', owner_user_id: 'user-1', email: 'old@example.com', name: null } as never);
+    vi.spyOn(queries, 'findContactByEmail').mockResolvedValue(null);
+    const update = vi.spyOn(queries, 'updateContact').mockResolvedValue(undefined);
+    session('mailbox_member', 'tenant-b');
+
+    expect((await patch({ email: 'new@example.com', name: 'New' })).status).toBe(200);
+    expect(update).toHaveBeenCalledWith(expect.anything(), 'c1', 'user-1', { email: 'new@example.com', name: 'New' });
+  });
+
+  it('rejects unknown contacts, duplicates and bad input', async () => {
+    vi.spyOn(queries, 'findContactById').mockResolvedValue(null);
+    session('mailbox_member', 'tenant-b');
+    expect((await patch({ name: 'x' })).status).toBe(404);
+
+    vi.spyOn(queries, 'findContactById').mockResolvedValue({ id: 'c1', owner_user_id: 'user-1', email: 'old@example.com', name: null } as never);
+    vi.spyOn(queries, 'findContactByEmail').mockResolvedValue({ id: 'c2' } as never);
+    expect((await patch({ email: 'dup@example.com' })).status).toBe(400);
+    expect((await patch({ email: 'not-an-email' })).status).toBe(400);
+    expect((await patch({})).status).toBe(400);
+  });
+});

@@ -46,6 +46,10 @@ export const api = {
   addContact: (email: string, name: string | null) => request<{ id: string }>('/contacts', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name }),
   }),
+  updateContact: (id: string, patch: { email?: string; name?: string | null }) =>
+    request<{ id: string }>(`/contacts/${encodeURIComponent(id)}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
+    }),
   deleteContact: (id: string) => request<{ id: string }>(`/contacts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   suggestContacts: (id: string, q: string, signal?: AbortSignal) =>
     request<{ address: string; display_name: string | null }[]>(`/mailboxes/${encodeURIComponent(id)}/contacts?q=${encodeURIComponent(q)}`, { signal }),
