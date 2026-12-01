@@ -3,7 +3,7 @@ import { api } from '../api/client';
 import { useResource } from '../hooks/useResource';
 import type { ComposeDraft } from './Compose';
 
-export function MessageView({ id, selfAddress, onReply }: { id: string; selfAddress: string; onReply: (draft: ComposeDraft) => void }) {
+export function MessageView({ id, selfAddress, isRead, onReply }: { id: string; selfAddress: string; isRead?: number | boolean | null; onReply: (draft: ComposeDraft) => void }) {
   const [showHtml, setShowHtml] = useState(false);
   const [html, setHtml] = useState<string | null>(null);
   const [loadingHtml, setLoadingHtml] = useState(false);
@@ -35,7 +35,7 @@ export function MessageView({ id, selfAddress, onReply }: { id: string; selfAddr
   if (!data) return null;
   const { details, body } = data;
   return <article className="reader">
-    <span className="eyebrow">MESSAGE</span>
+    <span className="eyebrow">MESSAGE</span>{isRead !== undefined && isRead !== null && <span className={`read-state ${isRead ? 'is-read' : 'is-unread'}`}>{isRead ? '既読' : '未読'}</span>}
     <div className="reader-heading">
       <h2>{details.message.subject || '（件名なし）'}</h2>
       <span className="reader-actions">

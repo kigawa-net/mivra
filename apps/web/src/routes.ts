@@ -5,6 +5,39 @@ import { canReadMailbox, canSendMailbox, canAccessTenant, serializeSessionCookie
 import { StorageKeys, getR2ObjectText, putR2Object } from '@mivra/storage';
 import { requireAuth } from './middleware/auth.js';
 import { buildOutboundMime, parseAttachments } from './send-mime.js';
+import { parseEmailAddress } from '@mivra/mail';
+
+/** Resolve the From address for a send/draft: mailbox address or one of its aliases. */
+async function resolveFromAddress(
+  db: D1Database,
+  mailbox: { id: string; address: string },
+  requested: unknown,
+): Promise<string> {
+  if (requested === undefined) return mailbox.address;
+  if (typeof requested !== 'string' || !requested.trim()) {
+    throw new ValidationError('from', 'from must be a non-empty string');
+  }
+  const trimmed = requested.trim();
+  if (!parseEmailAddress(trimmed)) {
+    throw new ValidationError('from', 'from must be a valid email address');
+  }
+  if (trimmed.toLowerCase() === mailbox.address.toLowerCase()) return mailbox.address;
+  const aliases = await queries.listAliasesForMailbox(db, mailbox.id);
+  const match = aliases.find((alias) => alias.source_address.toLowerCase() === trimmed.toLowerCase());
+  if (!match) {
+    throw new ForbiddenError('You do not have permission to send from this address.');
+  }
+  return match.source_address;
+}
+
+/** Extract the From header address from a raw MIME string, if present. */
+function extractRawFrom(raw: string): string | null {
+  const match = raw.match(/^From:\s*(.+?)\s*$/gim);
+  if (!match || match.length === 0) return null;
+  const last = match[match.length - 1].replace(/^From:\s*/i, '');
+  const parsed = parseEmailAddress(last);
+  return parsed ? parsed.address : null;
+}
 
 export interface Env {
   ASSETS?: Fetcher;
@@ -165,11 +198,47 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       const before = url.searchParams.get('before') ?? undefined;
       // Trim and cap so a pathological query cannot blow up the LIKE pattern.
       const search = (url.searchParams.get('q') ?? '').trim().slice(0, 100) || undefined;
+      const unreadOnly = url.searchParams.get('unread') === '1';
 
-      const items = await queries.listMailboxMessages(env.DB, mailboxId, folder, limit + 1, before, search);
+      const items = await queries.listMailboxMessages(env.DB, mailboxId, folder, limit + 1, before, search, unreadOnly);
       const paginated = paginateResults(items, limit);
 
       return successResponse(paginated);
+    }
+
+    // 3a0. Bulk mark messages read/unread: PATCH /api/v1/mailboxes/:id/messages
+    if (mailboxMessagesMatch && method === 'PATCH') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const mailboxId = mailboxMessagesMatch[1];
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canReadMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+
+      const payload: unknown = await request.json().catch(() => null);
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw new ValidationError('body', 'Request body must be a JSON object');
+      }
+      const body = payload as Record<string, unknown>;
+      if (!Array.isArray(body.ids) || body.ids.length === 0 || body.ids.length > 100
+        || body.ids.some((id) => typeof id !== 'string' || !id.trim())) {
+        throw new ValidationError('ids', 'ids must be an array of 1 to 100 message IDs');
+      }
+      let isRead: boolean;
+      if (body.is_read === true || body.is_read === 1) isRead = true;
+      else if (body.is_read === false || body.is_read === 0) isRead = false;
+      else throw new ValidationError('is_read', 'must be a boolean');
+
+      const updated = await queries.markMessagesRead(env.DB, mailboxId, [...new Set(body.ids as string[])], isRead);
+      return successResponse({ updated });
     }
 
     // 3a. Unread counts per folder: GET /api/v1/mailboxes/:id/counts
@@ -195,6 +264,27 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         counts[row.folder] = row.count;
       }
       return successResponse(counts);
+    }
+
+    // 3a1. Aliases usable as From: GET /api/v1/mailboxes/:id/aliases
+    const mailboxAliasesMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/aliases$/);
+    if (mailboxAliasesMatch && method === 'GET') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const mailboxId = mailboxAliasesMatch[1];
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canReadMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+
+      return successResponse(await queries.listAliasesForMailbox(env.DB, mailboxId));
     }
 
     // 3a2. Mark every unread message in a folder as read: POST /api/v1/mailboxes/:id/read-all
@@ -390,6 +480,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         throw new ValidationError('body', 'Request body must be a JSON object');
       }
       const fields = draftFields(payload as Record<string, unknown>);
+      const fromAddress = await resolveFromAddress(env.DB, mailbox, (payload as Record<string, unknown>).from);
       const id = generateUuidV7();
       const mailboxMessageId = generateUuidV7();
       const now = new Date().toISOString();
@@ -411,7 +502,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         parse_status: 'ready',
         created_at: now,
       });
-      await insertDraftAddresses(env, id, mailbox.address, fields.to, fields.cc);
+      await insertDraftAddresses(env, id, fromAddress, fields.to, fields.cc);
       await queries.insertMailboxMessage(env.DB, {
         id: mailboxMessageId,
         mailbox_id: mailbox.id,
@@ -457,6 +548,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         throw new ValidationError('body', 'Request body must be a JSON object');
       }
       const fields = draftFields(payload as Record<string, unknown>);
+      const fromAddress = await resolveFromAddress(env.DB, mailbox, (payload as Record<string, unknown>).from);
       const size = new TextEncoder().encode(fields.text).length;
 
       await putR2Object(
@@ -467,7 +559,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       );
       await queries.updateMessageSubjectAndSize(env.DB, message.id, fields.subject || null, size);
       await queries.deleteMessageAddresses(env.DB, message.id);
-      await insertDraftAddresses(env, message.id, mailbox.address, fields.to, fields.cc);
+      await insertDraftAddresses(env, message.id, fromAddress, fields.to, fields.cc);
 
       const delta = size - message.size_bytes;
       if (delta > 0) await queries.incrementMailboxUsedBytes(env.DB, mailbox.id, delta);
@@ -590,7 +682,34 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       }
       const clientRequestId = body.clientRequestId ?? null;
       const now = new Date().toISOString();
-      const rawMime = buildOutboundMime(body, mailbox.address);
+      let fromAddress = await resolveFromAddress(env.DB, mailbox, body.from);
+
+      // When sending from a draft without an explicit `from`, keep the draft's From.
+      if (body.from === undefined && typeof body.draftMailboxMessageId === 'string' && body.raw === undefined) {
+        try {
+          const draftRow = await queries.findMailboxMessage(env.DB, mailbox.id, body.draftMailboxMessageId);
+          if (draftRow) {
+            const draftAddresses = await queries.findMessageAddresses(env.DB, draftRow.message_id);
+            const draftFrom = draftAddresses.find((item) => item.type === 'from')?.address;
+            if (draftFrom && draftFrom.toLowerCase() !== mailbox.address.toLowerCase()) {
+              fromAddress = await resolveFromAddress(env.DB, mailbox, draftFrom);
+            }
+          }
+        } catch {
+          // Fall back to the mailbox address; the send itself is still validated below.
+          fromAddress = mailbox.address;
+        }
+      }
+
+      // A raw MIME payload carries its own From header: it must match the mailbox or an alias.
+      if (typeof body.raw === 'string') {
+        const rawFrom = extractRawFrom(body.raw);
+        if (rawFrom) {
+          fromAddress = await resolveFromAddress(env.DB, mailbox, rawFrom);
+        }
+      }
+
+      const rawMime = buildOutboundMime(body, fromAddress);
 
       // A queued job must always have its MIME available to the sender.
       await putR2Object(
@@ -672,7 +791,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
           ? value.filter((item): item is string => typeof item === 'string')
           : typeof value === 'string' ? [value] : [];
         const addresses: { type: 'from' | 'to' | 'cc'; address: string }[] = [
-          { type: 'from', address: mailbox.address },
+          { type: 'from', address: fromAddress },
           ...asList(body.to).map((address) => ({ type: 'to' as const, address })),
           ...asList(body.cc).map((address) => ({ type: 'cc' as const, address })),
         ];

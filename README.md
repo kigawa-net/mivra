@@ -86,9 +86,16 @@ the list refreshes every minute.
 
 Message actions in the list (mark read/unread, star, move to trash) call
 `PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` with `is_read`,
-`is_starred` or `folder`. Unread counts per folder come from
+`is_starred` or `folder`. Ticking the checkboxes selects messages for bulk
+`PATCH /api/v1/mailboxes/:id/messages` (`{ ids, is_read }`), and the 未読のみ
+toggle adds `?unread=1` to the list. Unread counts per folder come from
 `GET /api/v1/mailboxes/:id/counts` and are shown as badges in the sidebar;
-`POST /api/v1/mailboxes/:id/read-all` marks a whole folder read. A
+`POST /api/v1/mailboxes/:id/read-all` marks a whole folder read. Aliases usable
+as the sender come from `GET /api/v1/mailboxes/:id/aliases`; the composer lets
+you pick the From (`mailbox.address` or one of its aliases) and `POST
+/api/v1/messages/send` accepts the same `from` (drafts also store `from`, and a
+send from a draft without `from` keeps the draft's From). A raw MIME `send`
+must also carry a From that belongs to the mailbox. A
 successful send also stores a copy in the mailbox's Sent folder (best effort; a
 copy failure never fails the send). `DELETE` on the same path permanently removes
 a message that is already in the trash: when no other mailbox references it, the

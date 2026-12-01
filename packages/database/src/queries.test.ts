@@ -62,4 +62,29 @@ describe('Database Queries', () => {
     expect(results).toHaveLength(1);
     expect(results[0].subject).toBe('Test Subject');
   });
+
+  it('filters unread-only mailbox messages', async () => {
+    const mockAll = vi.fn().mockResolvedValue({ results: [] });
+    const mockBind = vi.fn().mockReturnValue({ all: mockAll });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    await queries.listMailboxMessages(mockDb, 'mbx-1', 'inbox', 10, undefined, undefined, true);
+
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('mm.is_read = 0'));
+    expect(mockBind).toHaveBeenCalledWith('mbx-1', 'inbox', 10);
+  });
+
+  it('marks selected messages read and returns the changed count', async () => {
+    const mockRun = vi.fn().mockResolvedValue({ meta: { changes: 2 } });
+    const mockBind = vi.fn().mockReturnValue({ run: mockRun });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    const updated = await queries.markMessagesRead(mockDb, 'mbx-1', ['mm-1', 'mm-2'], true);
+
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('UPDATE mailbox_messages SET is_read = ?'));
+    expect(mockBind).toHaveBeenCalledWith(1, 'mbx-1', 'mm-1', 'mm-2');
+    expect(updated).toBe(2);
+  });
 });
