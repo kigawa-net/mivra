@@ -83,6 +83,8 @@ export interface MessageRow {
   in_reply_to?: string | null;
   /** Space-separated References header (threading). */
   references_header?: string | null;
+  /** Root Message-ID of the conversation (own Message-ID when it starts one). */
+  thread_key?: string | null;
   subject: string | null;
   size_bytes: number;
   parse_status: 'receiving' | 'stored' | 'parsing' | 'ready' | 'parse_failed';

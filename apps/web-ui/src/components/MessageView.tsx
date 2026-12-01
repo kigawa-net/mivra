@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { initialOf, senderLabel } from '../format';
 import { useResource } from '../hooks/useResource';
@@ -27,14 +28,18 @@ export function resolveReplyFrom(
   return mailboxAddress;
 }
 
-export function MessageView({ id, selfAddress, aliasAddresses, isRead, onReply }: { id: string; selfAddress: string; aliasAddresses?: string[]; isRead?: number | boolean | null; onReply: (draft: ComposeDraft) => void }) {
+export function MessageView({ id, mailboxId, selfAddress, aliasAddresses, isRead, onReply }: { id: string; mailboxId: string; selfAddress: string; aliasAddresses?: string[]; isRead?: number | boolean | null; onReply: (draft: ComposeDraft) => void }) {
   const [showHtml, setShowHtml] = useState(false);
   const [html, setHtml] = useState<string | null>(null);
   const [loadingHtml, setLoadingHtml] = useState(false);
   const [allowImages, setAllowImages] = useState(false);
   const load = useCallback(async (signal: AbortSignal) => {
-    const [details, body] = await Promise.all([api.details(id, signal), api.body(id, 'text', signal)]);
-    return { details, body };
+    const [details, body, thread] = await Promise.all([
+      api.details(id, signal),
+      api.body(id, 'text', signal),
+      api.thread(id, signal).catch(() => []),
+    ]);
+    return { details, body, thread };
   }, [id]);
   const { data, loading, error } = useResource(load);
   async function toggleHtml() {
@@ -58,7 +63,7 @@ export function MessageView({ id, selfAddress, aliasAddresses, isRead, onReply }
   if (loading) return <p role="status" className="empty">メールを読み込み中…</p>;
   if (error) return <p role="alert" className="error">{error}</p>;
   if (!data) return null;
-  const { details, body } = data;
+  const { details, body, thread } = data;
   const from = details.addresses.find(address => address.type === 'from');
   const fromLabel = from ? (from.display_name || senderLabel(from.address)) : '（差出人不明）';
   const recipients = (type: string) => details.addresses
@@ -92,6 +97,13 @@ export function MessageView({ id, selfAddress, aliasAddresses, isRead, onReply }
       {to && <div><span>宛先</span>{to}</div>}
       {cc && <div><span>Cc</span>{cc}</div>}
     </div>}
+    {thread.length > 1 && <section className="thread-list">
+      <h3>スレッド ({thread.length})</h3>
+      <ul>{thread.filter((item) => item.id !== id).map((item) => <li key={item.id}>
+        <Link to={`/mailboxes/${encodeURIComponent(mailboxId)}/messages/${encodeURIComponent(item.id)}`}>{item.subject || '（件名なし）'}</Link>
+        <small>{new Date(item.created_at).toLocaleString('ja-JP')}{item.from_address ? ` · ${item.from_address}` : ''}</small>
+      </li>)}</ul>
+    </section>}
     <div className="body-toolbar">
       <button onClick={() => void toggleHtml()}>{showHtml ? 'テキストで表示' : 'HTMLで表示'}</button>
       {showHtml && <label className="inline-check"><input type="checkbox" checked={allowImages} onChange={(e) => setAllowImages(e.target.checked)} />外部画像を読み込む</label>}

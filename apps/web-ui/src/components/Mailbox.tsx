@@ -370,7 +370,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         </section>
         <section className="message-detail" aria-label="メール本文" ref={detailRef} tabIndex={-1}>
           {messageId && <Link className="detail-back" to={`/mailboxes/${encodeURIComponent(mailbox.id)}?folder=${folder}`}><Icon name="back" size={15} />一覧へ戻る</Link>}
-          {messageId ? <MessageView key={messageId} id={messageId} selfAddress={mailbox.address} aliasAddresses={aliasAddresses} isRead={selected?.is_read} onReply={(draft) => { setComposing(false); setReply(draft); }} /> : <div className="empty reader-placeholder"><span className="empty-icon"><Icon name="mailOpen" size={24} /></span><h2>メールを選択</h2><p>一覧からメールを選んで、内容を確認できます。</p></div>}
+          {messageId ? <MessageView key={messageId} id={messageId} mailboxId={mailbox.id} selfAddress={mailbox.address} aliasAddresses={aliasAddresses} isRead={selected?.is_read} onReply={(draft) => { setComposing(false); setReply(draft); }} /> : <div className="empty reader-placeholder"><span className="empty-icon"><Icon name="mailOpen" size={24} /></span><h2>メールを選択</h2><p>一覧からメールを選んで、内容を確認できます。</p></div>}
         </section>
       </div>}
     </main>

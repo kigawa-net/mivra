@@ -89,6 +89,11 @@ export type Queries = {
   listMailboxMessages: (db: D1Database, mailboxId: string, folder: string, limit?: number, beforeCreatedAt?: string, search?: string, unreadOnly?: boolean) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status']; from_address: string | null })[]>;
   getMessageDetails: (db: D1Database, messageId: string) => Promise<{ message: MessageRow; addresses: MessageAddressRow[]; attachments: AttachmentRow[] } | null>;
   insertMessage: (db: D1Database, message: MessageRow) => Promise<void>;
+  listThreadMessages: (
+    db: D1Database,
+    tenantId: string,
+    threadKey: string
+  ) => Promise<{ id: string; subject: string | null; created_at: string; from_address: string | null }[]>;
   insertMailboxMessage: (db: D1Database, mailboxMessage: MailboxMessageRow) => Promise<void>;
   updateMessageParseStatus: (db: D1Database, messageId: string, status: MessageRow['parse_status'], subject?: string, sizeBytes?: number) => Promise<void>;
   findSendJobById: (db: D1Database, jobId: string) => Promise<SendJobRow | null>;
@@ -674,9 +679,20 @@ export const queries: Queries = {
   },
 
   async insertMessage(db: D1Database, message: MessageRow): Promise<void> {
+    // Join an existing conversation when we know the parent, otherwise start a new one.
+    let threadKey = message.thread_key ?? null;
+    if (!threadKey && message.in_reply_to) {
+      const parent = await db
+        .prepare('SELECT thread_key FROM messages WHERE tenant_id = ? AND message_id_header = ? LIMIT 1')
+        .bind(message.tenant_id, message.in_reply_to)
+        .first<{ thread_key: string | null }>();
+      threadKey = parent?.thread_key ?? null;
+    }
+    threadKey = threadKey ?? message.message_id_header ?? message.id;
+
     await db
       .prepare(
-        'INSERT INTO messages (id, tenant_id, r2_raw_key, message_id_header, in_reply_to, references_header, subject, size_bytes, parse_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO messages (id, tenant_id, r2_raw_key, message_id_header, in_reply_to, references_header, thread_key, subject, size_bytes, parse_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       )
       .bind(
         message.id,
@@ -685,12 +701,33 @@ export const queries: Queries = {
         message.message_id_header,
         message.in_reply_to ?? null,
         message.references_header ?? null,
+        threadKey,
         message.subject,
         message.size_bytes,
         message.parse_status,
         message.created_at
       )
       .run();
+  },
+
+  async listThreadMessages(
+    db: D1Database,
+    tenantId: string,
+    threadKey: string
+  ): Promise<{ id: string; subject: string | null; created_at: string; from_address: string | null }[]> {
+    const res = await db
+      .prepare(
+        `SELECT m.id, m.subject, m.created_at,
+           (SELECT ma.address FROM message_addresses ma
+            WHERE ma.message_id = m.id AND ma.type = 'from' LIMIT 1) AS from_address
+         FROM messages m
+         WHERE m.tenant_id = ? AND m.thread_key = ?
+         ORDER BY m.created_at ASC
+         LIMIT 50`
+      )
+      .bind(tenantId, threadKey)
+      .all<{ id: string; subject: string | null; created_at: string; from_address: string | null }>();
+    return res.results;
   },
 
   async insertMailboxMessage(db: D1Database, mailboxMessage: MailboxMessageRow): Promise<void> {
