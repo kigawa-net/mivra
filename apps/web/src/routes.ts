@@ -317,6 +317,31 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       return successResponse({ folder });
     }
 
+    // 3a3. Recipient suggestions from the tenant's mail history: GET /api/v1/mailboxes/:id/contacts?q=
+    const contactsMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/contacts$/);
+    if (contactsMatch && method === 'GET') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const mailboxId = contactsMatch[1];
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canSendMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have permission to send mail from this mailbox.');
+      }
+
+      const query = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
+      if (!query) {
+        return successResponse([]);
+      }
+      return successResponse(await queries.searchContacts(env.DB, mailbox.tenant_id, query, 20));
+    }
+
     // 3b. Update a message inside a mailbox: PATCH /api/v1/mailboxes/:mailboxId/messages/:id
     const mailboxMessageMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/messages\/([^/]+)$/);
     if (mailboxMessageMatch && method === 'PATCH') {

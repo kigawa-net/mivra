@@ -91,7 +91,9 @@ Message actions in the list (mark read/unread, star, move to trash) call
 `PATCH /api/v1/mailboxes/:id/messages` (`{ ids, is_read }`), and the 未読のみ
 toggle adds `?unread=1` to the list. Unread counts per folder come from
 `GET /api/v1/mailboxes/:id/counts` and are shown as badges in the sidebar;
-`POST /api/v1/mailboxes/:id/read-all` marks a whole folder read. Aliases usable
+`POST /api/v1/mailboxes/:id/read-all` marks a whole folder read. The composer
+suggests recipients from the tenant's mail history
+(`GET /api/v1/mailboxes/:id/contacts?q=`). Aliases usable
 as the sender come from `GET /api/v1/mailboxes/:id/aliases`; the composer lets
 you pick the From (`mailbox.address` or one of its aliases) and `POST
 /api/v1/messages/send` accepts the same `from` (drafts also store `from`, and a

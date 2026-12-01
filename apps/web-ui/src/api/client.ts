@@ -28,6 +28,8 @@ export const api = {
   me: () => request<User>('/me'),
   mailboxes: (signal?: AbortSignal) => request<Mailbox[]>('/mailboxes', { signal }),
   aliases: (mailboxId: string, signal?: AbortSignal) => request<MailboxAlias[]>(`/mailboxes/${encodeURIComponent(mailboxId)}/aliases`, { signal }),
+  contacts: (id: string, q: string, signal?: AbortSignal) =>
+    request<{ address: string; display_name: string | null }[]>(`/mailboxes/${encodeURIComponent(id)}/contacts?q=${encodeURIComponent(q)}`, { signal }),
   counts: (id: string, signal?: AbortSignal) => request<Record<string, number>>(`/mailboxes/${encodeURIComponent(id)}/counts`, { signal }),
   readAll: (id: string, folder: string) => request<{ folder: string }>(`/mailboxes/${encodeURIComponent(id)}/read-all`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder }),

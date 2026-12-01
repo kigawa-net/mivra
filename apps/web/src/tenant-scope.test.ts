@@ -579,3 +579,41 @@ describe('unread-only list', () => {
     expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', 'inbox', 51, undefined, undefined, true);
   });
 });
+
+describe('contact suggestions', () => {
+  const mailbox = {
+    id: 'box-1', tenant_id: 'tenant-b', domain_id: 'domain', address: 'me@example.com',
+    quota_bytes: 1, used_bytes: 0, status: 'active', created_at: '', updated_at: '',
+  };
+
+  function contacts(query = '') {
+    return handleApiRequest(new Request(`https://mail.example.com/api/v1/mailboxes/box-1/contacts?q=${encodeURIComponent(query)}`), env);
+  }
+
+  it('returns matching addresses for a tenant user', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('owner');
+    const search = vi.spyOn(queries, 'searchContacts').mockResolvedValue([
+      { address: 'alice@example.com', display_name: 'Alice' },
+    ] as never);
+    session('mailbox_owner', 'tenant-b');
+
+    const response = await contacts('alice');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, data: [{ address: 'alice@example.com' }] });
+    expect(search).toHaveBeenCalledWith(expect.anything(), 'tenant-b', 'alice', 20);
+  });
+
+  it('returns nothing for a blank query and rejects other tenants', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('owner');
+    const search = vi.spyOn(queries, 'searchContacts').mockResolvedValue([] as never);
+    session('mailbox_owner', 'tenant-b');
+
+    expect(await (await contacts('   ')).json()).toMatchObject({ success: true, data: [] });
+    expect(search).not.toHaveBeenCalled();
+
+    session('mailbox_owner', 'tenant-a');
+    expect((await contacts('alice')).status).toBe(403);
+  });
+});

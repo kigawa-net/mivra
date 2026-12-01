@@ -31,6 +31,8 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
   const [draftId, setDraftId] = useState<string | undefined>(draftMailboxMessageId);
   const [from, setFrom] = useState(initial?.from ?? mailbox.address);
   const [files, setFiles] = useState<File[]>([]);
+  const [suggestions, setSuggestions] = useState<{ address: string; display_name: string | null }[]>([]);
+  const suggestTimer = useRef<number | undefined>(undefined);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -74,6 +76,18 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
     } catch (err) { setError(err instanceof Error ? err.message : '送信に失敗しました。'); }
     finally { setSending(false); }
   }
+  function suggest(value: string) {
+    window.clearTimeout(suggestTimer.current);
+    const query = value.split(',').pop()?.trim() ?? '';
+    if (query.length < 2) {
+      setSuggestions([]);
+      return;
+    }
+    suggestTimer.current = window.setTimeout(() => {
+      api.contacts(mailbox.id, query).then(setSuggestions, () => setSuggestions([]));
+    }, 250);
+  }
+
   async function saveDraft() {
     const form = formRef.current;
     if (!form || saving) return;
@@ -116,9 +130,10 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
               : <input value={mailbox.address} readOnly />}
             {aliasesError && <small role="alert">エイリアス一覧の取得に失敗しました（{aliasesError}）。再読み込みしてください。</small>}
           </label>
-          <label>宛先<input name="to" type="email" multiple required placeholder="name@example.com" defaultValue={initial?.to ?? ''} /><small>複数の宛先はカンマで区切ってください。</small></label>
+          <datalist id="compose-contacts">{suggestions.map((contact) => <option key={contact.address} value={contact.address}>{contact.display_name ?? ''}</option>)}</datalist>
+          <label>宛先<input name="to" type="email" multiple required placeholder="name@example.com" defaultValue={initial?.to ?? ''} list="compose-contacts" onChange={(event) => suggest(event.target.value)} /><small>複数の宛先はカンマで区切ってください。</small></label>
           <div className="field-row">
-            <label>Cc<input name="cc" type="email" multiple defaultValue={initial?.cc ?? ''} /></label>
+            <label>Cc<input name="cc" type="email" multiple defaultValue={initial?.cc ?? ''} list="compose-contacts" onChange={(event) => suggest(event.target.value)} /></label>
             <label>件名<input name="subject" required maxLength={998} defaultValue={initial?.subject ?? ''} /></label>
           </div>
           <label>本文<textarea name="text" rows={6} required defaultValue={initial?.text ?? ''} /></label>
