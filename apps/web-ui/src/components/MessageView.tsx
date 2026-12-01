@@ -47,7 +47,7 @@ export function MessageView({ id, selfAddress, aliasAddresses, isRead, onReply }
     setLoadingHtml(true);
     try {
       const result = await api.body(id, 'html');
-      setHtml(result.content);
+      setHtml(await inlineCidImages(id, result.content, data?.details.attachments ?? []));
     } catch {
       setHtml('');
     } finally {
@@ -199,4 +199,46 @@ function sandboxedHtml(html: string, allowImages: boolean): string {
   const images = allowImages ? 'https: data:' : 'data:';
   const policy = `default-src 'none'; style-src 'unsafe-inline'; img-src ${images}; font-src data:`;
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"></head><body>${html}</body></html>`;
+}
+
+/**
+ * Inline images are referenced as `cid:<content-id>` and cannot be fetched by a sandboxed
+ * iframe. Fetch them with the session cookie and embed them as data: URLs instead.
+ */
+async function inlineCidImages(
+  messageId: string,
+  html: string,
+  attachments: { id: string; content_id: string | null }[],
+): Promise<string> {
+  let output = html;
+  let budget = 2 * 1024 * 1024;
+  for (const attachment of attachments) {
+    if (!attachment.content_id || budget <= 0) continue;
+    const marker = `cid:${attachment.content_id}`;
+    if (!output.includes(marker)) continue;
+    try {
+      const response = await fetch(
+        `/api/v1/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachment.id)}`,
+        { credentials: 'include' }
+      );
+      if (!response.ok) continue;
+      const blob = await response.blob();
+      if (blob.size > budget) continue;
+      budget -= blob.size;
+      const dataUrl = await blobToDataUrl(blob);
+      output = output.split(marker).join(dataUrl);
+    } catch {
+      // Leave the cid reference alone; the image simply will not render.
+    }
+  }
+  return output;
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
 }

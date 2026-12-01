@@ -6,7 +6,7 @@ export interface Page<T> { items: T[]; hasMore: boolean; nextCursor: string | nu
 export interface MessageDetails {
   message: { id: string; subject: string | null; created_at: string };
   addresses: { id: string; type: string; address: string; display_name: string | null }[];
-  attachments: { id: string; filename: string; size_bytes: number }[];
+  attachments: { id: string; filename: string; size_bytes: number; content_id: string | null; is_inline: number }[];
 }
 export interface SendAttachment { filename: string; contentType: string; data: string }
 export interface SendMail { mailboxId: string; from?: string; to: string[]; cc: string[]; subject: string; text: string; clientRequestId: string; draftMailboxMessageId?: string; attachments?: SendAttachment[] }
