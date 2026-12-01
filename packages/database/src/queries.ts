@@ -67,6 +67,14 @@ export type Queries = {
   insertAlias: (db: D1Database, alias: AliasRow) => Promise<void>;
   deleteAlias: (db: D1Database, id: string) => Promise<void>;
 
+  getAdminStats: (db: D1Database) => Promise<{
+    tenants: number;
+    users: number;
+    domains: number;
+    mailboxes: number;
+    messages: number;
+    suspendedUsers: number;
+  }>;
   insertAuditLog: (db: D1Database, entry: AuditLogRow) => Promise<void>;
   deleteAuditLogBefore: (db: D1Database, cutoff: string) => Promise<void>;
   listAuditLog: (
@@ -460,6 +468,29 @@ export const queries: Queries = {
 
   async deleteAlias(db: D1Database, id: string): Promise<void> {
     await db.prepare('DELETE FROM aliases WHERE id = ?').bind(id).run();
+  },
+
+  // Admin: platform-wide counts for the dashboard
+  async getAdminStats(db: D1Database): Promise<{
+    tenants: number;
+    users: number;
+    domains: number;
+    mailboxes: number;
+    messages: number;
+    suspendedUsers: number;
+  }> {
+    const row = await db
+      .prepare(
+        `SELECT
+           (SELECT COUNT(*) FROM tenants) AS tenants,
+           (SELECT COUNT(*) FROM users) AS users,
+           (SELECT COUNT(*) FROM users WHERE status != 'active') AS suspendedUsers,
+           (SELECT COUNT(*) FROM domains) AS domains,
+           (SELECT COUNT(*) FROM mailboxes) AS mailboxes,
+           (SELECT COUNT(*) FROM messages) AS messages`
+      )
+      .first<{ tenants: number; users: number; suspendedUsers: number; domains: number; mailboxes: number; messages: number }>();
+    return row ?? { tenants: 0, users: 0, domains: 0, mailboxes: 0, messages: 0, suspendedUsers: 0 };
   },
 
   // Admin audit log

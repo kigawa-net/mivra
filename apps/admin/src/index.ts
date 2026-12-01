@@ -63,7 +63,7 @@ function wantsHtml(request: Request): boolean {
   return request.method === 'GET' && (request.headers.get('Accept') ?? '').includes('text/html');
 }
 
-const API_PATH = /^\/(tenants|users|domains|mailboxes|aliases|audit)(\/|$)/;
+const API_PATH = /^\/(tenants|users|domains|mailboxes|aliases|audit|stats)(\/|$)/;
 
 /** Serve the built admin UI. The SPA shell is returned for client-side routes; other files pass through. */
 async function serveUi(request: Request, assets: Fetcher, shell: boolean): Promise<Response> {
@@ -357,6 +357,9 @@ export default {
 
     try {
       if (request.method === 'POST' && pathname === '/import/messages') return await handleImportMessage(request, env, url);
+      if (request.method === 'GET' && pathname === '/stats') {
+        return jsonResponse(await queries.getAdminStats(env.DB));
+      }
       if (request.method === 'GET' && pathname === '/audit') {
         const { limit, beforeCreatedAt } = getPagination(url);
         const results = await queries.listAuditLog(env.DB, limit, beforeCreatedAt, {

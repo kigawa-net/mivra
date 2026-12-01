@@ -156,6 +156,8 @@ require an authenticated `platform_admin` session:
   target, time). Filters: `?action=` (prefix), `?actor=` (substring of the email),
   `?targetId=` (exact). Written automatically; an audit failure never fails the request.
   A daily cron (`scheduled()`) prunes rows older than `AUDIT_RETENTION_DAYS` (default 180).
+- Dashboard: `GET /stats` — platform-wide counts (tenants, users, suspended users,
+  domains, mailboxes, messages) for the admin dashboard.
 
 List endpoints use cursor pagination (`?limit=&before_cursor=`) and return
 `{ items, nextCursor, hasMore }`. `GET /health` is unauthenticated.
