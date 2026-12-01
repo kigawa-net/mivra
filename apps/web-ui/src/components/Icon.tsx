@@ -1,0 +1,39 @@
+import type { ReactNode, SVGProps } from 'react';
+
+export type IconName =
+  | 'inbox' | 'sent' | 'drafts' | 'archive' | 'junk' | 'trash'
+  | 'search' | 'refresh' | 'check' | 'mail' | 'mailOpen'
+  | 'star' | 'starFilled' | 'close' | 'paperclip'
+  | 'reply' | 'replyAll' | 'forward' | 'logout' | 'plus' | 'user';
+
+const paths: Record<IconName, ReactNode> = {
+  inbox: <><path d="M4 5h16l2 7v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-6z" /><path d="M2 12h5l2 3h6l2-3h5" /></>,
+  sent: <><path d="M21 3 10 14" /><path d="m21 3-7 18-4-7-7-4z" /></>,
+  drafts: <><path d="M13 4H6a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7" /><path d="m18 3 3 3-7 7h-3v-3z" /></>,
+  archive: <><path d="M3 5h18v4H3z" /><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9" /><path d="M10 13h4" /></>,
+  junk: <><path d="m10.3 4.3-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-2.7l-8-14a2 2 0 0 0-3.4 0z" /><path d="M12 9v4" /><path d="M12 17h.01" /></>,
+  trash: <><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="m19 6-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /></>,
+  search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></>,
+  refresh: <><path d="M21 12a9 9 0 1 1-2.6-6.4" /><path d="M21 3v6h-6" /></>,
+  check: <path d="m4 12 5 5L20 6" />,
+  mail: <><rect x="3" y="5" width="18" height="14" rx="1" /><path d="m3 7 9 6 9-6" /></>,
+  mailOpen: <><path d="m3 9 9-6 9 6v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" /><path d="m3 9 9 6 9-6" /></>,
+  star: <path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.9z" />,
+  starFilled: <path fill="currentColor" d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.9z" />,
+  close: <><path d="M6 6l12 12" /><path d="M18 6 6 18" /></>,
+  paperclip: <path d="m21 11-9 9a5 5 0 0 1-7-7l9-9a3.5 3.5 0 1 1 5 5l-9 9a2 2 0 0 1-3-3l8-8" />,
+  reply: <><path d="M9 14 4 9l5-5" /><path d="M4 9h9a6 6 0 0 1 6 6v4" /></>,
+  replyAll: <><path d="M9 15 4 10l5-5" /><path d="m13 15-5-5 5-5" /><path d="M9 10h5a6 6 0 0 1 6 6v3" /></>,
+  forward: <><path d="m15 14 5-5-5-5" /><path d="M20 9h-9a6 6 0 0 0-6 6v4" /></>,
+  logout: <><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4" /><path d="m14 8 4 4-4 4" /><path d="M18 12H8" /></>,
+  plus: <><path d="M12 5v14" /><path d="M5 12h14" /></>,
+  user: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
+};
+
+export function Icon({ name, size = 18, ...props }: { name: IconName; size?: number } & Omit<SVGProps<SVGSVGElement>, 'name'>) {
+  return <svg
+    width={size} height={size} viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round"
+    aria-hidden="true" focusable="false" {...props}
+  >{paths[name]}</svg>;
+}
