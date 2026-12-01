@@ -4,7 +4,7 @@ import { generateUuidV7, NotFoundError, ForbiddenError, ValidationError } from '
 import { canReadMailbox, canSendMailbox, canAccessTenant, serializeSessionCookie } from '@mivra/auth';
 import { StorageKeys, getR2ObjectText, putR2Object } from '@mivra/storage';
 import { requireAuth } from './middleware/auth.js';
-import { buildOutboundMime } from './send-mime.js';
+import { buildOutboundMime, parseAttachments } from './send-mime.js';
 
 export interface Env {
   ASSETS?: Fetcher;
@@ -651,6 +651,23 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
           parse_status: 'ready',
           created_at: now,
         });
+        for (const attachment of parseAttachments(body.attachments)) {
+          const attachmentId = generateUuidV7();
+          const bytes = Uint8Array.from(atob(attachment.data), (char) => char.charCodeAt(0));
+          const key = StorageKeys.attachment(mailbox.tenant_id, messageId, attachmentId);
+          await putR2Object(env.MAIL_STORAGE, key, bytes, { contentType: attachment.contentType });
+          await queries.insertAttachment(env.DB, {
+            id: attachmentId,
+            message_id: messageId,
+            r2_key: key,
+            filename: attachment.filename,
+            content_type: attachment.contentType,
+            size_bytes: bytes.length,
+            content_id: null,
+            is_inline: 0,
+            created_at: now,
+          });
+        }
         const asList = (value: unknown): string[] => Array.isArray(value)
           ? value.filter((item): item is string => typeof item === 'string')
           : typeof value === 'string' ? [value] : [];

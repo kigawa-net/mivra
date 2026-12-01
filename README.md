@@ -79,7 +79,9 @@ has 返信 / 全員に返信 / 転送 buttons that open the composer prefilled (
 iframe: scripts and remote resources are blocked unless the reader opts into
 loading external images. The composer can save drafts (`POST/PATCH
 /api/v1/mailboxes/:id/drafts`); clicking a draft in the Drafts folder reopens it
-in the composer, and sending it deletes the draft.
+in the composer, and sending it deletes the draft. Files picked in the composer
+are sent as `multipart/mixed` attachments (base64, up to 10 MB in total) and the
+sent copy keeps them downloadable.
 
 Message actions in the list (mark read/unread, star, move to trash) call
 `PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` with `is_read`,

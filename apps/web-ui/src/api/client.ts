@@ -7,7 +7,8 @@ export interface MessageDetails {
   addresses: { id: string; type: string; address: string; display_name: string | null }[];
   attachments: { id: string; filename: string; size_bytes: number }[];
 }
-export interface SendMail { mailboxId: string; to: string[]; cc: string[]; subject: string; text: string; clientRequestId: string; draftMailboxMessageId?: string }
+export interface SendAttachment { filename: string; contentType: string; data: string }
+export interface SendMail { mailboxId: string; to: string[]; cc: string[]; subject: string; text: string; clientRequestId: string; draftMailboxMessageId?: string; attachments?: SendAttachment[] }
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
