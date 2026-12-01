@@ -100,4 +100,63 @@ describe('mivra-receiver Worker', () => {
       })
     );
   });
+
+  it('should reject email for a disabled mailbox', async () => {
+    const mailbox = {
+      id: '018f0000-0000-7000-8000-000000000001',
+      tenant_id: '018f0000-0000-7000-8000-000000000002',
+      address: 'user@example.com',
+      quota_bytes: 10000000,
+      used_bytes: 0,
+      status: 'disabled',
+    };
+    const mockDb = {
+      prepare: vi.fn().mockReturnValue({
+        bind: vi.fn().mockReturnValue({ first: vi.fn().mockResolvedValue(mailbox), run: vi.fn() }),
+      }),
+    } as unknown as D1Database;
+    const mockEnv: Env = {
+      DB: mockDb, MAIL_STORAGE: {} as R2Bucket,
+      RECEIVE_QUEUE: { send: vi.fn() } as unknown as Queue, ENVIRONMENT: 'test',
+    };
+    const setReject = vi.fn();
+    const email = {
+      from: 'sender@external.com', to: 'user@example.com', headers: new Headers(),
+      raw: new Response('From: a@example.com\r\n\r\nbody').body as ReadableStream,
+      rawSize: 1024, setReject,
+    } as unknown as ForwardableEmailMessage;
+
+    await receiver.email(email, mockEnv, mockCtx);
+    expect(setReject).toHaveBeenCalledWith(expect.stringContaining('mailbox is disabled'));
+  });
+
+  it('should reject email for a suspended tenant', async () => {
+    const mailbox = {
+      id: '018f0000-0000-7000-8000-000000000001',
+      tenant_id: '018f0000-0000-7000-8000-000000000002',
+      address: 'user@example.com',
+      quota_bytes: 10000000,
+      used_bytes: 0,
+      status: 'active',
+    };
+    const first = vi.fn()
+      .mockResolvedValueOnce(mailbox)
+      .mockResolvedValueOnce({ id: mailbox.tenant_id, status: 'suspended' });
+    const mockDb = {
+      prepare: vi.fn().mockReturnValue({ bind: vi.fn().mockReturnValue({ first, run: vi.fn() }) }),
+    } as unknown as D1Database;
+    const mockEnv: Env = {
+      DB: mockDb, MAIL_STORAGE: {} as R2Bucket,
+      RECEIVE_QUEUE: { send: vi.fn() } as unknown as Queue, ENVIRONMENT: 'test',
+    };
+    const setReject = vi.fn();
+    const email = {
+      from: 'sender@external.com', to: 'user@example.com', headers: new Headers(),
+      raw: new Response('From: a@example.com\r\n\r\nbody').body as ReadableStream,
+      rawSize: 1024, setReject,
+    } as unknown as ForwardableEmailMessage;
+
+    await receiver.email(email, mockEnv, mockCtx);
+    expect(setReject).toHaveBeenCalledWith(expect.stringContaining('tenant is not active'));
+  });
 });
