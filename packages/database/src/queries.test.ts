@@ -20,6 +20,26 @@ describe('Database Queries', () => {
     expect(user?.email).toBe('user@example.com');
   });
 
+  it('finds a user by email and updates the OIDC subject', async () => {
+    const mockFirst = vi.fn().mockResolvedValue({
+      id: '018f0000-0000-7000-8000-000000000003',
+      email: 'account@kigawa.net',
+    });
+    const mockRun = vi.fn().mockResolvedValue({ success: true });
+    const mockBind = vi.fn().mockReturnValue({ first: mockFirst, run: mockRun });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    const user = await queries.findUserByEmail(mockDb, 'Account@Kigawa.net');
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('LOWER(email) = LOWER(?)'));
+    expect(user?.email).toBe('account@kigawa.net');
+
+    await queries.updateUserOidc(mockDb, '018f0000-0000-7000-8000-000000000003',
+      'https://user.kigawa.net/realms/kigawa-net', 'sub-123');
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('UPDATE users SET oidc_issuer'));
+    expect(mockRun).toHaveBeenCalledOnce();
+  });
+
   it('should list mailbox messages with pagination cursor', async () => {
     const mockAll = vi.fn().mockResolvedValue({
       results: [

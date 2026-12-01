@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import parser from './index.js';
+import parser, { decodeMimeWords } from './index.js';
 import type { Env } from './index.js';
 import type { ReceiveQueueMessage } from '@mivra/domain';
 
@@ -60,5 +60,26 @@ describe('mivra-parser Worker', () => {
     expect(mockPut).toHaveBeenCalledTimes(2); // body.txt and body.html
     expect(ack).toHaveBeenCalled();
     expect(retry).not.toHaveBeenCalled();
+  });
+});
+
+describe('decodeMimeWords', () => {
+  it('decodes ISO-2022-JP base64', () => {
+    expect(decodeMimeWords('=?ISO-2022-JP?B?GyRCRnxLXDhsGyhC?=')).toBe('日本語');
+  });
+
+  it('decodes UTF-8 base64 and Q encoding', () => {
+    expect(decodeMimeWords('=?UTF-8?B?44GT44KT44Gr44Gh44Gv?=')).toBe('こんにちは');
+    expect(decodeMimeWords('=?UTF-8?Q?Hello_World?=')).toBe('Hello World');
+  });
+
+  it('joins adjacent encoded-words and leaves plain text alone', () => {
+    expect(decodeMimeWords('=?UTF-8?B?5pel5pys?= =?UTF-8?B?6Kqe?=')).toBe('日本語');
+    expect(decodeMimeWords('Plain subject')).toBe('Plain subject');
+    expect(decodeMimeWords(null)).toBeNull();
+  });
+
+  it('leaves malformed encoded-words unchanged', () => {
+    expect(decodeMimeWords('=?NO-SUCH?B?AAA?=')).toBe('=?NO-SUCH?B?AAA?=');
   });
 });

@@ -137,3 +137,13 @@ export interface DeliveryEventRow {
   occurred_at: string;
   created_at: string;
 }
+
+export interface ImportRecordRow {
+  id: string; // UUIDv7
+  tenant_id: string;
+  mailbox_id: string;
+  dedup_key: string;
+  message_id: string; // messages.id
+  folder: MailboxMessageRow['folder'];
+  imported_at: string;
+}

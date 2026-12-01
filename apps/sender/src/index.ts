@@ -5,7 +5,7 @@
 import { queries, type SendJobRow } from '@mivra/database';
 import { generateUuidV7, type SendQueueMessage } from '@mivra/domain';
 import { StorageKeys, getR2ObjectText } from '@mivra/storage';
-import { sha256Hex, signV4 } from './sigv4.js';
+import { sendViaSesApiV2 } from './ses.js';
 
 export interface Env {
   DB: D1Database;
@@ -115,45 +115,4 @@ async function deliverViaSes(
   } catch (error) {
     throw new Error(`SES delivery failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
-}
-
-/**
- * Send email via Amazon SES API v2 with SigV4 signing
- */
-async function sendViaSesApiV2(
-  region: string,
-  accessKeyId: string,
-  secretAccessKey: string,
-  rawMime: string,
-  configurationSet: string | undefined
-): Promise<string> {
-  const host = `email.${region}.amazonaws.com`;
-  const path = '/email/raw';
-  const headers: Record<string, string> = {
-    host,
-    'content-type': 'text/plain',
-    'content-length': String(new TextEncoder().encode(rawMime).length),
-    'x-amz-content-sha256': await sha256Hex(rawMime),
-  };
-  if (configurationSet) {
-    headers['x-amz-ses-configuration-set-name'] = configurationSet;
-  }
-  const { authorization, xAmzDate } = await signV4({
-    method: 'POST', path, region, service: 'ses', headers,
-    body: rawMime, accessKeyId, secretAccessKey,
-  });
-  const response = await fetch(`https://${host}${path}`, {
-    method: 'POST',
-    headers: { ...headers, authorization, 'x-amz-date': xAmzDate },
-    body: rawMime,
-  });
-  if (!response.ok) {
-    throw new Error(`SES API error ${response.status}: ${await response.text()}`);
-  }
-  const data: unknown = await response.json();
-  if (typeof data !== 'object' || data === null || !('MessageId' in data)
-      || typeof data.MessageId !== 'string' || !data.MessageId.trim()) {
-    throw new Error('SES API response missing MessageId');
-  }
-  return data.MessageId;
 }

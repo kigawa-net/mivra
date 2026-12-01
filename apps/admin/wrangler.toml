@@ -25,6 +25,16 @@ database_name = "mivra-db"
 database_id = "local-mivra-db"
 migrations_dir = "../../migrations"
 
+[[r2_buckets]]
+binding = "MAIL_STORAGE"
+bucket_name = "mivra-mail-data"
+
+[[queues.producers]]
+binding = "RECEIVE_QUEUE"
+queue = "mivra-receive-queue"
+
+# IMPORT_TOKEN (bulk import endpoint) is a Worker secret: wrangler secret put IMPORT_TOKEN --env <env>.
+
 [vars]
 ENVIRONMENT = "development"
 KEYCLOAK_ISSUER_URL = "http://localhost:8080/realms/kigawa-net"
@@ -54,6 +64,14 @@ database_name = "mivra-db-staging"
 database_id = "3e7bc742-1231-4d46-88bc-c15d9cf37175"
 migrations_dir = "../../migrations"
 
+[[env.staging.r2_buckets]]
+binding = "MAIL_STORAGE"
+bucket_name = "mivra-mail-data-staging"
+
+[[env.staging.queues.producers]]
+binding = "RECEIVE_QUEUE"
+queue = "mivra-receive-queue-staging"
+
 # Production Environment
 [env.production]
 name = "mivra-admin-production"
@@ -67,6 +85,8 @@ ENVIRONMENT = "production"
 KEYCLOAK_ISSUER_URL = "https://user.kigawa.net/realms/kigawa-net"
 KEYCLOAK_CLIENT_ID = "mivra-admin"
 COOKIE_NAME = "mivra_session"
+GITHUB_OIDC_REPOSITORY = "project-fusha/infra"
+GITHUB_OIDC_REF = "refs/heads/main"
 AUDIT_RETENTION_DAYS = "180"
 # SESSION_SECRET is a Worker secret (wrangler secret put SESSION_SECRET --env production),
 # shared with the web Worker. Never commit its value.
@@ -76,3 +96,11 @@ binding = "DB"
 database_name = "mivra-db-production"
 database_id = "4a8afcea-f849-43ed-a354-755c16310799"
 migrations_dir = "../../migrations"
+
+[[env.production.r2_buckets]]
+binding = "MAIL_STORAGE"
+bucket_name = "mivra-mail-data-prod"
+
+[[env.production.queues.producers]]
+binding = "RECEIVE_QUEUE"
+queue = "mivra-receive-queue-prod"

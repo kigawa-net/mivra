@@ -1,10 +1,11 @@
 import {
   beginLogin, CALLBACK_PATH, canManagePlatform, completeLogin, LOGIN_PATH, loginUrl, parseSessionCookie,
-  serializeSessionCookie, verifySessionToken, type LoginFlowConfig, type SessionData,
+  serializeSessionCookie, verifyGitHubOidc, verifySessionToken, type LoginFlowConfig, type SessionData,
 } from '@mivra/auth';
 import { decodeCursor, encodeCursor, jsonResponse } from '@mivra/api';
 import { queries } from '@mivra/database';
-import { generateUuidV7 } from '@mivra/domain';
+import { generateUuidV7, type ReceiveQueueMessage } from '@mivra/domain';
+import { StorageKeys, putR2Object } from '@mivra/storage';
 import type { DomainRow, MailboxRow, TenantRow, UserRow } from '@mivra/database';
 
 /** Default mailbox quota, matching the schema default (10 GiB). */
@@ -13,6 +14,16 @@ const DEFAULT_MAILBOX_QUOTA_BYTES = 10 * 1024 * 1024 * 1024;
 export interface Env {
   DB: D1Database;
   ASSETS?: Fetcher;
+  MAIL_STORAGE: R2Bucket;
+  RECEIVE_QUEUE: Queue<ReceiveQueueMessage>;
+  /** Shared secret for the bulk import endpoint; the endpoint answers 503 when unset. */
+  IMPORT_TOKEN?: string;
+  /** GitHub Actions OIDC: repository allowed to import (e.g. project-fusha/infra). */
+  GITHUB_OIDC_REPOSITORY?: string;
+  /** GitHub Actions OIDC: required ref (e.g. refs/heads/main). */
+  GITHUB_OIDC_REF?: string;
+  /** GitHub Actions OIDC: required audience, when the workflow requests a custom one. */
+  GITHUB_OIDC_AUDIENCE?: string;
   ENVIRONMENT: string;
   COOKIE_NAME: string;
   SESSION_SECRET: string;
@@ -83,8 +94,13 @@ async function handleLogin(request: Request, env: Env, pathname: string): Promis
     sessionSecret: env.SESSION_SECRET,
   };
   if (pathname === LOGIN_PATH) return beginLogin(request, config);
-  return completeLogin(request, config, async ({ issuer, subject }) => {
-    const user = await queries.findUserByOidc(env.DB, issuer, subject);
+  return completeLogin(request, config, async ({ issuer, subject, email }) => {
+    let user = await queries.findUserByOidc(env.DB, issuer, subject);
+    // Users provisioned by email before their Keycloak subject was known.
+    if (!user && email) {
+      user = await queries.findUserByEmail(env.DB, email);
+      if (user) await queries.updateUserOidc(env.DB, user.id, issuer, subject);
+    }
     if (!user || user.status !== 'active' || !canManagePlatform(user.role)) return null;
     return { userId: user.id, email: user.email, role: user.role, tenantId: user.tenant_id ?? undefined };
   });
@@ -129,6 +145,119 @@ function parseMailboxAddress(address: string): { localPart: string; domain: stri
 
 function log(event: string, fields: Record<string, unknown> = {}) {
   console.log(JSON.stringify({ event, ...fields }));
+}
+
+const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
+const IMPORT_FOLDERS = ['inbox', 'sent', 'drafts', 'trash', 'junk', 'archive'] as const;
+const IMPORT_CONTENT_TYPES = ['message/rfc822', 'application/octet-stream'];
+
+function timingSafeEqual(a: string, b: string): boolean {
+  const encoder = new TextEncoder();
+  const x = encoder.encode(a);
+  const y = encoder.encode(b);
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return diff === 0;
+}
+
+function parseFlag(value: string | null): 0 | 1 | null {
+  if (value === null) return 0;
+  return value === '1' ? 1 : value === '0' ? 0 : null;
+}
+
+async function handleImportMessage(request: Request, env: Env, url: URL): Promise<Response> {
+  const params = url.searchParams;
+
+  const mailboxId = params.get('mailboxId');
+  const address = params.get('address')?.trim().toLowerCase();
+  const dedupKey = params.get('dedupKey');
+  const folder = params.get('folder') ?? 'inbox';
+  const isRead = parseFlag(params.get('isRead'));
+  const isStarred = parseFlag(params.get('isStarred'));
+  const receivedParam = params.get('receivedAt');
+  const receivedMs = receivedParam === null ? Date.now() : Date.parse(receivedParam);
+
+  if (!mailboxId && !address) return jsonResponse({ error: 'mailboxId or address is required' }, 400);
+  if (mailboxId && address) return jsonResponse({ error: 'Specify either mailboxId or address, not both' }, 400);
+  if (!dedupKey || dedupKey.length > 200) return jsonResponse({ error: 'dedupKey is required (1-200 characters)' }, 400);
+  if (!(IMPORT_FOLDERS as readonly string[]).includes(folder)) return jsonResponse({ error: 'Invalid folder' }, 400);
+  if (isRead === null || isStarred === null) return jsonResponse({ error: 'isRead and isStarred must be 1 or 0' }, 400);
+  if (Number.isNaN(receivedMs)) return jsonResponse({ error: 'receivedAt must be an ISO 8601 date' }, 400);
+  const contentType = (request.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase();
+  if (!IMPORT_CONTENT_TYPES.includes(contentType)) return jsonResponse({ error: 'Content-Type must be message/rfc822 or application/octet-stream' }, 415);
+  const declared = Number.parseInt(request.headers.get('Content-Length') ?? '', 10);
+  if (declared > MAX_IMPORT_BYTES) return jsonResponse({ error: 'Message too large' }, 413);
+
+  // External-domain relays resolve the mailbox from the envelope recipient.
+  const mailbox = mailboxId
+    ? await queries.findMailboxById(env.DB, mailboxId)
+    : await queries.findMailboxByAddress(env.DB, address as string);
+  if (!mailbox) return jsonResponse({ error: 'Mailbox not found' }, 404);
+  if (mailbox.status !== 'active') return jsonResponse({ error: 'Mailbox is not active' }, 409);
+
+  const raw = await request.arrayBuffer();
+  const size = raw.byteLength;
+  if (size === 0) return jsonResponse({ error: 'Body is empty' }, 400);
+  if (size > MAX_IMPORT_BYTES) return jsonResponse({ error: 'Message too large' }, 413);
+  if (mailbox.used_bytes + size > mailbox.quota_bytes) return jsonResponse({ error: 'Mailbox quota exceeded' }, 413);
+
+  const existing = await queries.findImportRecord(env.DB, mailbox.tenant_id, dedupKey);
+  if (existing) return jsonResponse({ status: 'duplicate', messageId: existing.message_id }, 200);
+
+  const messageId = generateUuidV7();
+  const receivedAt = new Date(receivedMs).toISOString();
+  const input = {
+    messageId,
+    mailboxMessageId: generateUuidV7(),
+    importRecordId: generateUuidV7(),
+    tenantId: mailbox.tenant_id,
+    mailboxId: mailbox.id,
+    r2RawKey: StorageKeys.rawMessage(mailbox.tenant_id, messageId),
+    sizeBytes: size,
+    folder: folder as (typeof IMPORT_FOLDERS)[number],
+    isRead,
+    isStarred,
+    receivedAt,
+    dedupKey,
+    importedAt: new Date().toISOString(),
+  };
+
+  // 1. Raw object first: D1 rows must never point at a missing object.
+  await putR2Object(env.MAIL_STORAGE, input.r2RawKey, raw, {
+    contentType: 'message/rfc822',
+    customMetadata: { tenantId: mailbox.tenant_id, mailboxId: mailbox.id, source: 'import' },
+  });
+
+  // 2. All D1 writes in one atomic batch. A concurrent import of the same dedupKey fails
+  //    on UNIQUE(tenant_id, dedup_key); then the R2 object is orphaned and removed.
+  try {
+    await env.DB.batch(queries.buildImportStatements(env.DB, input));
+  } catch (error) {
+    await env.MAIL_STORAGE.delete(input.r2RawKey).catch(() => undefined);
+    const raced = await queries.findImportRecord(env.DB, mailbox.tenant_id, dedupKey).catch(() => null);
+    if (raced) return jsonResponse({ status: 'duplicate', messageId: raced.message_id }, 200);
+    throw error;
+  }
+
+  // 3. Hand off to the parser. If that fails, compensate so the client can retry cleanly.
+  const payload: ReceiveQueueMessage = {
+    messageId,
+    tenantId: mailbox.tenant_id,
+    mailboxIds: [mailbox.id],
+    r2RawKey: input.r2RawKey,
+    receivedAt,
+  };
+  try {
+    await env.RECEIVE_QUEUE.send(payload);
+  } catch (error) {
+    await env.DB.batch(queries.buildImportRollbackStatements(env.DB, input)).catch((e) => console.error(JSON.stringify({ event: 'admin_import_rollback_failed', messageId, error: String(e) })));
+    await env.MAIL_STORAGE.delete(input.r2RawKey).catch(() => undefined);
+    console.error(JSON.stringify({ event: 'admin_import_enqueue_failed', messageId, error: error instanceof Error ? error.message : String(error) }));
+    return jsonResponse({ error: 'Failed to enqueue message for parsing' }, 502);
+  }
+
+  log('admin_message_imported', { messageId, mailboxId: mailbox.id, folder, size });
+  return jsonResponse({ status: 'imported', messageId }, 201);
 }
 
 /**
@@ -192,16 +321,42 @@ export default {
       return serveUi(request, env.ASSETS, false);
     }
 
-    const session = await requirePlatformAdmin(request, env, env.COOKIE_NAME);
-    if (isResponse(session)) {
+    // Bulk import: shared-secret token / GitHub OIDC for relays and CI; a platform_admin session is also accepted.
+    let importAuthorized = false;
+    if (request.method === 'POST' && pathname === '/import/messages') {
+      const presented = request.headers.get('X-Import-Token') ?? url.searchParams.get('token');
+      if (presented !== null) {
+        if (!env.IMPORT_TOKEN) return jsonResponse({ error: 'Import is not configured' }, 503);
+        if (!timingSafeEqual(presented, env.IMPORT_TOKEN)) return jsonResponse({ error: 'Unauthorized' }, 401);
+        importAuthorized = true;
+      } else {
+        // GitHub Actions can present its OIDC token instead of the shared secret.
+        const authorization = request.headers.get('Authorization') ?? '';
+        if (authorization.startsWith('Bearer ') && env.GITHUB_OIDC_REPOSITORY) {
+          const claims = await verifyGitHubOidc(authorization.slice('Bearer '.length), {
+            repository: env.GITHUB_OIDC_REPOSITORY,
+            ref: env.GITHUB_OIDC_REF,
+            audience: env.GITHUB_OIDC_AUDIENCE,
+          });
+          if (claims) importAuthorized = true;
+        }
+      }
+    }
+
+    const session = importAuthorized ? null : await requirePlatformAdmin(request, env, env.COOKIE_NAME);
+    if (session && isResponse(session)) {
       // Browser navigations go to the login screen; API clients keep the JSON 401.
       return wantsHtml(request) ? redirectToLogin(url) : session;
     }
+    if (!session && !importAuthorized) return jsonResponse({ error: 'Unauthorized' }, 401);
 
     // Authenticated browser navigation (Accept: text/html) gets the SPA; API clients fall through to JSON.
     if (env.ASSETS && wantsHtml(request) && (pathname === '/' || API_PATH.test(pathname))) return serveUi(request, env.ASSETS, true);
 
+    const adminSession = session as SessionData;
+
     try {
+      if (request.method === 'POST' && pathname === '/import/messages') return await handleImportMessage(request, env, url);
       if (request.method === 'GET' && pathname === '/audit') {
         const { limit, beforeCreatedAt } = getPagination(url);
         const results = await queries.listAuditLog(env.DB, limit, beforeCreatedAt, {
@@ -223,7 +378,7 @@ export default {
         const tenant: TenantRow = { id: generateUuidV7(), name: body.name.trim(), status: 'active', created_at: now, updated_at: now };
         await queries.insertTenant(env.DB, tenant);
         log('admin_tenant_created', { id: tenant.id });
-        await audit(env, session, 'tenant.created', tenant.id);
+        await audit(env, adminSession, 'tenant.created', tenant.id);
         return jsonResponse({ success: true, data: { id: tenant.id } }, 201);
       }
 
@@ -243,7 +398,7 @@ export default {
         if (Object.keys(updates).length === 0) return jsonResponse({ error: 'No updatable fields' }, 400);
         await queries.updateTenant(env.DB, tenantMatch[1], updates);
         log('admin_tenant_updated', { id: tenantMatch[1], fields: Object.keys(updates) });
-        await audit(env, session, 'tenant.updated', tenantMatch[1]);
+        await audit(env, adminSession, 'tenant.updated', tenantMatch[1]);
         return jsonResponse({ success: true, data: { id: tenantMatch[1] } });
       }
 
@@ -266,7 +421,7 @@ export default {
         };
         const id = await queries.createUser(env.DB, user);
         log('admin_user_created', { id });
-        await audit(env, session, 'user.created', id);
+        await audit(env, adminSession, 'user.created', id);
         return jsonResponse({ success: true, data: { id } }, 201);
       }
       const userMatch = pathname.match(/^\/users\/([^/]+)$/);
@@ -307,13 +462,13 @@ export default {
 
         await queries.updateUser(env.DB, user.id, updates);
         log('admin_user_updated', { id: user.id, fields: Object.keys(updates) });
-        await audit(env, session, 'user.updated', user.id);
+        await audit(env, adminSession, 'user.updated', user.id);
         return jsonResponse({ success: true, data: { id: user.id } });
       }
       if (request.method === 'DELETE' && userMatch) {
         await queries.deleteUser(env.DB, userMatch[1]);
         log('admin_user_deleted', { id: userMatch[1] });
-        await audit(env, session, 'user.deleted', userMatch[1]);
+        await audit(env, adminSession, 'user.deleted', userMatch[1]);
         return jsonResponse({ success: true, data: { id: userMatch[1] } });
       }
 
@@ -336,7 +491,7 @@ export default {
         };
         const id = await queries.createDomain(env.DB, domain);
         log('admin_domain_created', { id });
-        await audit(env, session, 'domain.created', id);
+        await audit(env, adminSession, 'domain.created', id);
         return jsonResponse({ success: true, data: { id } }, 201);
       }
       const domainMatch = pathname.match(/^\/domains\/([^/]+)$/);
@@ -364,7 +519,7 @@ export default {
 
         await queries.updateDomain(env.DB, domainMatch[1], updates);
         log('admin_domain_updated', { id: domainMatch[1], fields: Object.keys(updates) });
-        await audit(env, session, 'domain.updated', domainMatch[1]);
+        await audit(env, adminSession, 'domain.updated', domainMatch[1]);
         return jsonResponse({ success: true, data: { id: domainMatch[1] } });
       }
       if (request.method === 'DELETE' && domainMatch) {
@@ -375,7 +530,7 @@ export default {
         if (mailboxes > 0) return jsonResponse({ error: 'Domain still has mailboxes' }, 409);
         await queries.deleteDomain(env.DB, domain.id);
         log('admin_domain_deleted', { id: domain.id });
-        await audit(env, session, 'domain.deleted', domain.id);
+        await audit(env, adminSession, 'domain.deleted', domain.id);
         return jsonResponse({ success: true, data: { id: domain.id } });
       }
 
@@ -419,7 +574,7 @@ export default {
         };
         await queries.insertMailbox(env.DB, mailbox);
         log('admin_mailbox_created', { id: mailbox.id, tenantId: tenant.id });
-        await audit(env, session, 'mailbox.created', mailbox.id);
+        await audit(env, adminSession, 'mailbox.created', mailbox.id);
         return jsonResponse({ success: true, data: { id: mailbox.id } }, 201);
       }
 
@@ -444,7 +599,7 @@ export default {
           const member = { id: generateUuidV7(), mailbox_id: mailboxId, user_id: user.id, role: body.role as 'owner' | 'member' | 'viewer', created_at: new Date().toISOString() };
           await queries.insertMailboxMember(env.DB, member);
           log('admin_mailbox_member_added', { mailboxId, userId: user.id, role: member.role });
-          await audit(env, session, 'mailbox.member_added', mailboxId);
+          await audit(env, adminSession, 'mailbox.member_added', mailboxId);
           return jsonResponse({ success: true, data: { id: member.id } }, 201);
         }
         return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, POST' } });
@@ -455,7 +610,7 @@ export default {
         const [, mailboxId, userId] = mailboxMemberDeleteMatch;
         await queries.deleteMailboxMember(env.DB, mailboxId, userId);
         log('admin_mailbox_member_removed', { mailboxId, userId });
-        await audit(env, session, 'mailbox.member_removed', mailboxId);
+        await audit(env, adminSession, 'mailbox.member_removed', mailboxId);
         return jsonResponse({ success: true, data: { mailboxId, userId } });
       }
 
@@ -495,14 +650,14 @@ export default {
         const alias = { id: generateUuidV7(), tenant_id: tenant.id, source_address: sourceAddress, mailbox_id: mailbox.id, created_at: new Date().toISOString() };
         await queries.insertAlias(env.DB, alias);
         log('admin_alias_created', { id: alias.id, tenantId: tenant.id, mailboxId: mailbox.id });
-        await audit(env, session, 'alias.created', alias.id);
+        await audit(env, adminSession, 'alias.created', alias.id);
         return jsonResponse({ success: true, data: { id: alias.id } }, 201);
       }
       const aliasMatch = pathname.match(/^\/aliases\/([^/]+)$/);
       if (request.method === 'DELETE' && aliasMatch) {
         await queries.deleteAlias(env.DB, aliasMatch[1]);
         log('admin_alias_deleted', { id: aliasMatch[1] });
-        await audit(env, session, 'alias.deleted', aliasMatch[1]);
+        await audit(env, adminSession, 'alias.deleted', aliasMatch[1]);
         return jsonResponse({ success: true, data: { id: aliasMatch[1] } });
       }
 
@@ -523,7 +678,7 @@ export default {
         if (Object.keys(updates).length === 0) return jsonResponse({ error: 'No updatable fields' }, 400);
         await queries.updateMailbox(env.DB, mailboxMatch[1], updates);
         log('admin_mailbox_updated', { id: mailboxMatch[1], fields: Object.keys(updates) });
-        await audit(env, session, 'mailbox.updated', mailboxMatch[1]);
+        await audit(env, adminSession, 'mailbox.updated', mailboxMatch[1]);
         return jsonResponse({ success: true, data: { id: mailboxMatch[1] } });
       }
       if (request.method === 'DELETE' && mailboxMatch) {
@@ -538,7 +693,7 @@ export default {
         if (aliases > 0) return jsonResponse({ error: 'Mailbox still has aliases' }, 409);
         await queries.deleteMailbox(env.DB, mailbox.id);
         log('admin_mailbox_deleted', { id: mailbox.id });
-        await audit(env, session, 'mailbox.deleted', mailbox.id);
+        await audit(env, adminSession, 'mailbox.deleted', mailbox.id);
         return jsonResponse({ success: true, data: { id: mailbox.id } });
       }
       return jsonResponse({ error: 'Not found' }, 404);
