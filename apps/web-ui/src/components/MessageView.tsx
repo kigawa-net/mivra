@@ -3,7 +3,7 @@ import { api } from '../api/client';
 import { useResource } from '../hooks/useResource';
 import type { ComposeDraft } from './Compose';
 
-export function MessageView({ id, onReply }: { id: string; onReply: (draft: ComposeDraft) => void }) {
+export function MessageView({ id, selfAddress, onReply }: { id: string; selfAddress: string; onReply: (draft: ComposeDraft) => void }) {
   const load = useCallback(async (signal: AbortSignal) => {
     const [details, body] = await Promise.all([api.details(id, signal), api.body(id, signal)]);
     return { details, body };
@@ -17,7 +17,11 @@ export function MessageView({ id, onReply }: { id: string; onReply: (draft: Comp
     <span className="eyebrow">MESSAGE</span>
     <div className="reader-heading">
       <h2>{details.message.subject || '（件名なし）'}</h2>
-      <button onClick={() => onReply(replyDraft(details, body.content))}>返信</button>
+      <span className="reader-actions">
+        <button onClick={() => onReply(replyDraft(details, body.content))}>返信</button>
+        <button onClick={() => onReply(replyAllDraft(details, body.content, selfAddress))}>全員に返信</button>
+        <button onClick={() => onReply(forwardDraft(details, body.content))}>転送</button>
+      </span>
     </div>
     <time>{new Date(details.message.created_at).toLocaleString('ja-JP')}</time>
     <dl>{['from', 'to', 'cc'].map(type => {
@@ -33,16 +37,73 @@ export function MessageView({ id, onReply }: { id: string; onReply: (draft: Comp
   </article>;
 }
 
+const quote = (body: string) => (body ? body.split('\n').map(line => `> ${line}`).join('\n') : '');
+
 function replyDraft(
   details: { message: { subject: string | null; created_at: string }; addresses: { type: string; address: string; display_name: string | null }[] },
   body: string,
 ): ComposeDraft {
   const from = details.addresses.find(address => address.type === 'from');
   const subject = details.message.subject ?? '';
-  const quoted = body ? body.split('\n').map(line => `> ${line}`).join('\n') : '';
   return {
     to: from?.address ?? '',
     subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
-    text: `\n\n${new Date(details.message.created_at).toLocaleString('ja-JP')} に ${from?.display_name || from?.address || ''} さんが書きました:\n${quoted}`,
+    text: `\n\n${new Date(details.message.created_at).toLocaleString('ja-JP')} に ${from?.display_name || from?.address || ''} さんが書きました:\n${quote(body)}`,
+  };
+}
+
+function replyAllDraft(
+  details: { message: { subject: string | null; created_at: string }; addresses: { type: string; address: string; display_name: string | null }[] },
+  body: string,
+  selfAddress: string,
+): ComposeDraft {
+  const from = details.addresses.find(address => address.type === 'from');
+  const recipients = details.addresses
+    .filter(address => address.type === 'to' || address.type === 'cc')
+    .map(address => address.address);
+  const seen = new Set<string>();
+  const to = [from?.address, ...recipients]
+    .filter((address): address is string => Boolean(address))
+    .filter(address => {
+      const key = address.toLowerCase();
+      if (key === selfAddress.toLowerCase() || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+
+  const subject = details.message.subject ?? '';
+  return {
+    to: to.join(', '),
+    subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
+    text: `\n\n${new Date(details.message.created_at).toLocaleString('ja-JP')} に ${from?.display_name || from?.address || ''} さんが書きました:\n${quote(body)}`,
+  };
+}
+
+function forwardDraft(
+  details: {
+    message: { subject: string | null; created_at: string };
+    addresses: { type: string; address: string; display_name: string | null }[];
+  },
+  body: string,
+): ComposeDraft {
+  const describe = (type: string) => details.addresses
+    .filter(address => address.type === type)
+    .map(address => address.display_name ? `${address.display_name} <${address.address}>` : address.address)
+    .join(', ');
+  const subject = details.message.subject ?? '';
+  const header = [
+    '---------- 転送されたメッセージ ----------',
+    `日時: ${new Date(details.message.created_at).toLocaleString('ja-JP')}`,
+    `差出人: ${describe('from')}`,
+    `宛先: ${describe('to')}`,
+    describe('cc') ? `Cc: ${describe('cc')}` : '',
+    `件名: ${subject}`,
+    '',
+  ].filter(line => line !== '').join('\n');
+
+  return {
+    to: '',
+    subject: /^fwd:/i.test(subject) ? subject : `Fwd: ${subject}`,
+    text: `\n\n${header}\n${quote(body)}`,
   };
 }

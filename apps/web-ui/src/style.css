@@ -7,3 +7,4 @@
 .search-form{display:flex;gap:6px;align-items:center}.search-form input{width:220px;padding:8px 10px}
 .message-link .from{display:block;font-size:11px;color:#7a8882;margin-top:2px;overflow-wrap:anywhere}
 .reader-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.reader-heading button{flex-shrink:0}
+.reader-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}.reader-actions button{font-size:12px;padding:5px 10px}
