@@ -169,7 +169,17 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   async function emptyTrash() {
     if (!window.confirm('ゴミ箱のメールをすべて完全に削除しますか？元に戻せません。')) return;
     try {
-      await api.emptyTrash(mailbox.id);
+      // The API deletes at most 100 messages per call, so keep going while it reports more.
+      let deleted = 0;
+      let remaining = 0;
+      for (let round = 0; round < 10; round += 1) {
+        const result = await api.emptyTrash(mailbox.id);
+        deleted += result.deleted;
+        remaining = result.remaining;
+        if (remaining <= 0) break;
+      }
+      setToast(remaining > 0 ? `ゴミ箱に ${remaining} 件残っています。もう一度実行してください。` : `${deleted} 件を完全に削除しました。`);
+      window.setTimeout(() => setToast(null), 6000);
       setOlder([]);
       setHasMore(null);
       setRevision(value => value + 1);
