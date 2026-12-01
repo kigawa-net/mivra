@@ -57,6 +57,10 @@ max_batch_timeout = 5
 name = "mivra-parser-production"
 [env.production.vars]
 ENVIRONMENT = "production"
+# Production VAPID identity (private key lives in the VAPID_PRIVATE_KEY secret).
+VAPID_PUBLIC_KEY = "BFO2R0fLUvbA8IAAe964U-urSd2mBb7RS9y6tsNafCU7H4Z4WPyC0sgViGpMyyFvi3WIDxFuxHh42LvqZZcv29Y"
+VAPID_SUBJECT = "mailto:admin@example.com"
+# VAPID_PRIVATE_KEY is a Worker secret (wrangler secret put VAPID_PRIVATE_KEY --env production).
 
 [[env.production.d1_databases]]
 binding = "DB"

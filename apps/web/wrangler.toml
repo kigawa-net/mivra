@@ -82,6 +82,9 @@ KEYCLOAK_CLIENT_ID = "mivra-web"
 COOKIE_NAME = "mivra_session"
 # SESSION_SECRET is a Worker secret (wrangler secret put SESSION_SECRET --env production),
 # shared with the admin Worker. Never commit its value.
+# Production VAPID public key for Web Push (private key lives in the
+# mivra-parser-production VAPID_PRIVATE_KEY secret).
+VAPID_PUBLIC_KEY = "BFO2R0fLUvbA8IAAe964U-urSd2mBb7RS9y6tsNafCU7H4Z4WPyC0sgViGpMyyFvi3WIDxFuxHh42LvqZZcv29Y"
 
 [[env.production.d1_databases]]
 binding = "DB"
