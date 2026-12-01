@@ -77,7 +77,9 @@ downloaded from `GET /api/v1/messages/:id/attachments/:attachmentId`. The reader
 has 返信 / 全員に返信 / 転送 buttons that open the composer prefilled (recipients,
 `Re:`/`Fwd:` subject and a quoted body). HTML mail can be viewed in a sandboxed
 iframe: scripts and remote resources are blocked unless the reader opts into
-loading external images.
+loading external images. The composer can save drafts (`POST/PATCH
+/api/v1/mailboxes/:id/drafts`); clicking a draft in the Drafts folder reopens it
+in the composer, and sending it deletes the draft.
 
 Message actions in the list (mark read/unread, star, move to trash) call
 `PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` with `is_read`,

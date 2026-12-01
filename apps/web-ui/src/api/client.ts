@@ -7,7 +7,7 @@ export interface MessageDetails {
   addresses: { id: string; type: string; address: string; display_name: string | null }[];
   attachments: { id: string; filename: string; size_bytes: number }[];
 }
-export interface SendMail { mailboxId: string; to: string[]; cc: string[]; subject: string; text: string; clientRequestId: string }
+export interface SendMail { mailboxId: string; to: string[]; cc: string[]; subject: string; text: string; clientRequestId: string; draftMailboxMessageId?: string }
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -43,6 +43,14 @@ export const api = {
   updateMessage: (mailboxId: string, id: string, patch: { is_read?: number; is_starred?: number; folder?: string }) =>
     request<{ id: string }>(`/mailboxes/${encodeURIComponent(mailboxId)}/messages/${encodeURIComponent(id)}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
+    }),
+  createDraft: (mailboxId: string, draft: { to: string[]; cc: string[]; subject: string; text: string }) =>
+    request<{ id: string; mailboxMessageId: string }>(`/mailboxes/${encodeURIComponent(mailboxId)}/drafts`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft),
+    }),
+  updateDraft: (mailboxId: string, mailboxMessageId: string, draft: { to: string[]; cc: string[]; subject: string; text: string }) =>
+    request<{ id: string; mailboxMessageId: string }>(`/mailboxes/${encodeURIComponent(mailboxId)}/drafts/${encodeURIComponent(mailboxMessageId)}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft),
     }),
   send: (mail: SendMail) => request<{ sendJobId: string; status: string }>('/messages/send', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mail),

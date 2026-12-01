@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { api, type Mailbox } from '../api/client';
 
 export interface ComposeDraft {
@@ -8,10 +8,20 @@ export interface ComposeDraft {
   text?: string;
 }
 
-export function Compose({ mailbox, onClose, initial, title }: { mailbox: Mailbox; onClose: () => void; initial?: ComposeDraft; title?: string }) {
+export function Compose({ mailbox, onClose, initial, title, draftMailboxMessageId }: {
+  mailbox: Mailbox;
+  onClose: () => void;
+  initial?: ComposeDraft;
+  title?: string;
+  draftMailboxMessageId?: string;
+}) {
   const [sending, setSending] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [draftId, setDraftId] = useState<string | undefined>(draftMailboxMessageId);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (sending || sent) return;
@@ -20,15 +30,46 @@ export function Compose({ mailbox, onClose, initial, title }: { mailbox: Mailbox
     setSending(true);
     setError('');
     try {
-      await api.send({ mailboxId: mailbox.id, to: addresses('to'), cc: addresses('cc'), subject: String(form.get('subject')), text: String(form.get('text')), clientRequestId: crypto.randomUUID() });
+      await api.send({
+        mailboxId: mailbox.id,
+        to: addresses('to'),
+        cc: addresses('cc'),
+        subject: String(form.get('subject')),
+        text: String(form.get('text')),
+        clientRequestId: crypto.randomUUID(),
+        draftMailboxMessageId: draftId,
+      });
       setSent(true);
     } catch (err) { setError(err instanceof Error ? err.message : '送信に失敗しました。'); }
     finally { setSending(false); }
   }
+  async function saveDraft() {
+    const form = formRef.current;
+    if (!form || saving) return;
+    const data = new FormData(form);
+    const addresses = (name: string) => String(data.get(name) ?? '').split(',').map(value => value.trim()).filter(Boolean);
+    const payload = {
+      to: addresses('to'),
+      cc: addresses('cc'),
+      subject: String(data.get('subject')),
+      text: String(data.get('text')),
+    };
+    setSaving(true);
+    setError('');
+    try {
+      const result = draftId
+        ? await api.updateDraft(mailbox.id, draftId, payload)
+        : await api.createDraft(mailbox.id, payload);
+      setDraftId(result.mailboxMessageId);
+      setSaved(true);
+    } catch (err) { setError(err instanceof Error ? err.message : '下書きの保存に失敗しました。'); }
+    finally { setSaving(false); }
+  }
+
   return <section className="compose" aria-labelledby="compose-title">
     <div className="section-heading"><h2 id="compose-title">{title ?? '新しいメール'}</h2><button onClick={onClose} disabled={sending}>閉じる</button></div>
     {sent ? <div role="status"><h3>送信を受け付けました</h3><p>メールは送信キューに登録されました。</p><button onClick={onClose}>メールボックスに戻る</button></div> :
-      <form onSubmit={event => void submit(event)}>
+      <form ref={formRef} onSubmit={event => void submit(event)} onChange={() => setSaved(false)}>
         <fieldset disabled={sending}>
           <label>差出人<input value={mailbox.address} readOnly /></label>
           <label>宛先<input name="to" type="email" multiple required placeholder="name@example.com" defaultValue={initial?.to ?? ''} /><small>複数の宛先はカンマで区切ってください。</small></label>
@@ -36,7 +77,11 @@ export function Compose({ mailbox, onClose, initial, title }: { mailbox: Mailbox
           <label>件名<input name="subject" required maxLength={998} defaultValue={initial?.subject ?? ''} /></label>
           <label>本文<textarea name="text" rows={14} required defaultValue={initial?.text ?? ''} /></label>
           {error && <p className="error" role="alert">{error}</p>}
-          <button className="primary" type="submit">{sending ? '送信中…' : 'メールを送信'}</button>
+          <div className="compose-actions">
+            <button className="primary" type="submit">{sending ? '送信中…' : 'メールを送信'}</button>
+            <button type="button" onClick={() => void saveDraft()} disabled={saving}>{saving ? '保存中…' : '下書き保存'}</button>
+            {saved && <span className="muted" role="status">下書きを保存しました</span>}
+          </div>
         </fieldset>
       </form>}
   </section>;
