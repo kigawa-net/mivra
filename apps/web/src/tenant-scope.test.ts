@@ -374,3 +374,33 @@ describe('attachment download', () => {
     expect((await getFile(storageEnv(vi.fn()))).status).toBe(404);
   });
 });
+
+describe('unread counts', () => {
+  const mailbox = {
+    id: 'box-1', tenant_id: 'tenant-b', domain_id: 'domain', address: 'box@example.com',
+    quota_bytes: 1, used_bytes: 0, status: 'active', created_at: '', updated_at: '',
+  };
+
+  function getCounts() {
+    return handleApiRequest(new Request('https://mail.example.com/api/v1/mailboxes/box-1/counts'), env);
+  }
+
+  it('returns unread counts per folder', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    vi.spyOn(queries, 'countUnreadByFolder').mockResolvedValue([
+      { folder: 'inbox', count: 3 },
+      { folder: 'junk', count: 1 },
+    ] as never);
+    session('mailbox_member', 'tenant-b');
+    const response = await getCounts();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, data: { inbox: 3, junk: 1 } });
+  });
+
+  it('rejects another tenant', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    session('mailbox_member', 'tenant-a');
+    expect((await getCounts()).status).toBe(403);
+  });
+});
