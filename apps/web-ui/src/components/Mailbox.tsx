@@ -23,6 +23,8 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const [search, setSearch] = useState('');
   const load = useCallback((signal: AbortSignal) => api.messages(mailbox.id, folder, undefined, signal, search || undefined), [mailbox.id, folder, revision, search]);
   const { data, loading, error } = useResource(load);
+  const loadCounts = useCallback((signal: AbortSignal) => api.counts(mailbox.id, signal), [mailbox.id, revision]);
+  const { data: counts } = useResource(loadCounts);
   const items = [...(data?.items ?? []), ...older];
   const canSend = user.role === 'platform_admin' || mailbox.member_role === 'owner' || mailbox.member_role === 'member';
   async function emptyTrash() {
@@ -68,7 +70,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       <nav aria-label="メールボックス">{mailboxes.map(item => <Link key={item.id} className={`mailbox-link ${item.id === mailbox.id ? 'selected' : ''}`} to={`/mailboxes/${encodeURIComponent(item.id)}`}><span>＠</span>{item.address}</Link>)}</nav>
       <button className="primary compose-button" disabled={!canSend} onClick={() => { setReply(null); setComposing(true); }}>＋ 新しいメール</button>
       {!canSend && <small className="muted">このメールボックスは閲覧専用です。</small>}
-      <nav className="folders" aria-label="フォルダー">{folders.map(([key, label]) => <button key={key} aria-current={key === folder && !search ? 'page' : undefined} className={key === folder && !search ? 'active' : ''} onClick={() => { setComposing(false); setReply(null); setOlder([]); setHasMore(null); setSearch(''); setSearchInput(''); setParams({ folder: key }); }}>{label}</button>)}</nav>
+      <nav className="folders" aria-label="フォルダー">{folders.map(([key, label]) => <button key={key} aria-current={key === folder && !search ? 'page' : undefined} className={key === folder && !search ? 'active' : ''} onClick={() => { setComposing(false); setReply(null); setOlder([]); setHasMore(null); setSearch(''); setSearchInput(''); setParams({ folder: key }); }}>{label}{counts?.[key] ? <span className="badge">{counts[key]}</span> : null}</button>)}</nav>
       <div className="quota"><small>ストレージ使用量</small><progress value={mailbox.used_bytes} max={mailbox.quota_bytes || 1} /><small>{(mailbox.used_bytes / 1024 ** 2).toFixed(1)} / {(mailbox.quota_bytes / 1024 ** 2).toFixed(0)} MB</small></div>
     </aside>
     <main className="mail-content">

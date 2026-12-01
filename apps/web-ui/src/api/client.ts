@@ -24,6 +24,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   me: () => request<User>('/me'),
   mailboxes: (signal?: AbortSignal) => request<Mailbox[]>('/mailboxes', { signal }),
+  counts: (id: string, signal?: AbortSignal) => request<Record<string, number>>(`/mailboxes/${encodeURIComponent(id)}/counts`, { signal }),
   messages: (id: string, folder: string, before?: string, signal?: AbortSignal, q?: string) => {
     const params = new URLSearchParams({ folder, limit: '50' });
     // The current API's `before` parameter expects the last row's timestamp.

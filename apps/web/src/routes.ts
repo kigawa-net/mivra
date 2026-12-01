@@ -94,6 +94,31 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       return successResponse(paginated);
     }
 
+    // 3a. Unread counts per folder: GET /api/v1/mailboxes/:id/counts
+    const countsMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/counts$/);
+    if (countsMatch && method === 'GET') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const mailboxId = countsMatch[1];
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canReadMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+
+      const counts: Record<string, number> = {};
+      for (const row of await queries.countUnreadByFolder(env.DB, mailboxId)) {
+        counts[row.folder] = row.count;
+      }
+      return successResponse(counts);
+    }
+
     // 3b. Update a message inside a mailbox: PATCH /api/v1/mailboxes/:mailboxId/messages/:id
     const mailboxMessageMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/messages\/([^/]+)$/);
     if (mailboxMessageMatch && method === 'PATCH') {
