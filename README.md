@@ -101,7 +101,8 @@ you pick the From (`mailbox.address` or one of its aliases) and `POST
 send from a draft without `from` keeps the draft's From). A raw MIME `send`
 must also carry a From that belongs to the mailbox. A
 successful send also stores a copy in the mailbox's Sent folder (best effort; a
-copy failure never fails the send). `DELETE` on the same path permanently removes
+copy failure never fails the send) and keeps its generated `Message-ID` for
+threading. `DELETE` on the same path permanently removes
 a message that is already in the trash: when no other mailbox references it, the
 R2 objects (raw, body text/HTML, attachments) are deleted too. `POST
 /api/v1/mailboxes/:id/trash/empty` purges up to 100 trashed messages per call and

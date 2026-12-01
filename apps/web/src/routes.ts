@@ -785,11 +785,13 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
           typeof body.text === 'string' ? body.text : '',
           { contentType: 'text/plain; charset=utf-8' }
         );
+        // Keep the Message-ID of the sent copy so later threading can match replies.
+        const sentMessageId = /^Message-ID:\s*(<[^>]+>)/mi.exec(rawMime)?.[1] ?? null;
         await queries.insertMessage(env.DB, {
           id: messageId,
           tenant_id: mailbox.tenant_id,
           r2_raw_key: rawKey,
-          message_id_header: null,
+          message_id_header: sentMessageId,
           subject: typeof body.subject === 'string' ? body.subject : null,
           size_bytes: sizeBytes,
           parse_status: 'ready',

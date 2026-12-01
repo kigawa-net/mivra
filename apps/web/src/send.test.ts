@@ -89,6 +89,8 @@ describe('sent folder copy', () => {
     expect(insertMessage).toHaveBeenCalledOnce();
     const stored = insertMessage.mock.calls[0][1];
     expect(stored).toMatchObject({ tenant_id: 'tenant', subject: 'hi', parse_status: 'ready' });
+    // The generated Message-ID is kept on the sent copy for threading.
+    expect(stored.message_id_header).toMatch(/^<.+@example\.com>$/);
 
     const addressTypes = insertAddress.mock.calls.map(call => call[1].type);
     expect(addressTypes).toEqual(['from', 'to', 'cc']);
