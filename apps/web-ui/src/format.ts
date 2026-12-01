@@ -1,0 +1,33 @@
+const dateFormat = new Intl.DateTimeFormat('ja-JP', { month: 'numeric', day: 'numeric' });
+const timeFormat = new Intl.DateTimeFormat('ja-JP', { hour: '2-digit', minute: '2-digit' });
+const fullDateFormat = new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: 'numeric', day: 'numeric' });
+
+/** Compact timestamp for the message list: time today, date before then. */
+export function listDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const sameDay = date.getFullYear() === now.getFullYear()
+    && date.getMonth() === now.getMonth()
+    && date.getDate() === now.getDate();
+  if (sameDay) return timeFormat.format(date);
+  return date.getFullYear() === now.getFullYear() ? dateFormat.format(date) : fullDateFormat.format(date);
+}
+
+/** `Name <a@b>` → `Name`, while bare addresses fall back to the local part. */
+export function senderLabel(address: string | null): string {
+  if (!address) return '（差出人不明）';
+  const named = address.match(/^\s*"?([^"<]+)"?\s*<[^>]+>\s*$/);
+  if (named) return named[1].trim();
+  return address.includes('@') ? address.split('@')[0] : address;
+}
+
+export function initialOf(label: string): string {
+  return Array.from(label.trim())[0]?.toUpperCase() ?? '?';
+}
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  return `${(bytes / 1024 ** 2).toFixed(bytes >= 10 * 1024 ** 2 ? 0 : 1)} MB`;
+}
