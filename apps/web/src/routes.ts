@@ -198,11 +198,47 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       const before = url.searchParams.get('before') ?? undefined;
       // Trim and cap so a pathological query cannot blow up the LIKE pattern.
       const search = (url.searchParams.get('q') ?? '').trim().slice(0, 100) || undefined;
+      const unreadOnly = url.searchParams.get('unread') === '1';
 
-      const items = await queries.listMailboxMessages(env.DB, mailboxId, folder, limit + 1, before, search);
+      const items = await queries.listMailboxMessages(env.DB, mailboxId, folder, limit + 1, before, search, unreadOnly);
       const paginated = paginateResults(items, limit);
 
       return successResponse(paginated);
+    }
+
+    // 3a0. Bulk mark messages read/unread: PATCH /api/v1/mailboxes/:id/messages
+    if (mailboxMessagesMatch && method === 'PATCH') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const mailboxId = mailboxMessagesMatch[1];
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canReadMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+
+      const payload: unknown = await request.json().catch(() => null);
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw new ValidationError('body', 'Request body must be a JSON object');
+      }
+      const body = payload as Record<string, unknown>;
+      if (!Array.isArray(body.ids) || body.ids.length === 0 || body.ids.length > 100
+        || body.ids.some((id) => typeof id !== 'string' || !id.trim())) {
+        throw new ValidationError('ids', 'ids must be an array of 1 to 100 message IDs');
+      }
+      let isRead: boolean;
+      if (body.is_read === true || body.is_read === 1) isRead = true;
+      else if (body.is_read === false || body.is_read === 0) isRead = false;
+      else throw new ValidationError('is_read', 'must be a boolean');
+
+      const updated = await queries.markMessagesRead(env.DB, mailboxId, [...new Set(body.ids as string[])], isRead);
+      return successResponse({ updated });
     }
 
     // 3a. Unread counts per folder: GET /api/v1/mailboxes/:id/counts

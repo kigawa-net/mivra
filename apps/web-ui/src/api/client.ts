@@ -32,12 +32,13 @@ export const api = {
   readAll: (id: string, folder: string) => request<{ folder: string }>(`/mailboxes/${encodeURIComponent(id)}/read-all`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder }),
   }),
-  messages: (id: string, folder: string, before?: string, signal?: AbortSignal, q?: string) => {
+  messages: (id: string, folder: string, before?: string, signal?: AbortSignal, q?: string, unreadOnly?: boolean) => {
     const params = new URLSearchParams({ folder, limit: '50' });
     // The current API's `before` parameter expects the last row's timestamp.
     if (before) params.set('before', before);
     // A non-empty q searches every folder by subject.
     if (q) params.set('q', q);
+    if (unreadOnly) params.set('unread', '1');
     return request<Page<Mail>>(`/mailboxes/${encodeURIComponent(id)}/messages?${params}`, { signal });
   },
   details: (id: string, signal?: AbortSignal) => request<MessageDetails>(`/messages/${encodeURIComponent(id)}`, { signal }),
@@ -50,6 +51,10 @@ export const api = {
   updateMessage: (mailboxId: string, id: string, patch: { is_read?: number; is_starred?: number; folder?: string }) =>
     request<{ id: string }>(`/mailboxes/${encodeURIComponent(mailboxId)}/messages/${encodeURIComponent(id)}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
+    }),
+  bulkUpdateRead: (mailboxId: string, ids: string[], isRead: boolean) =>
+    request<{ updated: number }>(`/mailboxes/${encodeURIComponent(mailboxId)}/messages`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, is_read: isRead ? 1 : 0 }),
     }),
   createDraft: (mailboxId: string, draft: DraftMail) =>
     request<{ id: string; mailboxMessageId: string }>(`/mailboxes/${encodeURIComponent(mailboxId)}/drafts`, {

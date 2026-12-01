@@ -76,7 +76,7 @@ export type Queries = {
     beforeCreatedAt?: string,
     filters?: { action?: string; actor?: string; targetId?: string }
   ) => Promise<AuditLogRow[]>;
-  listMailboxMessages: (db: D1Database, mailboxId: string, folder: string, limit?: number, beforeCreatedAt?: string, search?: string) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status']; from_address: string | null })[]>;
+  listMailboxMessages: (db: D1Database, mailboxId: string, folder: string, limit?: number, beforeCreatedAt?: string, search?: string, unreadOnly?: boolean) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status']; from_address: string | null })[]>;
   getMessageDetails: (db: D1Database, messageId: string) => Promise<{ message: MessageRow; addresses: MessageAddressRow[]; attachments: AttachmentRow[] } | null>;
   insertMessage: (db: D1Database, message: MessageRow) => Promise<void>;
   insertMailboxMessage: (db: D1Database, mailboxMessage: MailboxMessageRow) => Promise<void>;
@@ -97,6 +97,7 @@ export type Queries = {
   countTrashMessages: (db: D1Database, mailboxId: string) => Promise<number>;
   countUnreadByFolder: (db: D1Database, mailboxId: string) => Promise<{ folder: string; count: number }[]>;
   markFolderRead: (db: D1Database, mailboxId: string, folder: string) => Promise<void>;
+  markMessagesRead: (db: D1Database, mailboxId: string, mailboxMessageIds: string[], isRead: boolean) => Promise<number>;
   findMessageById: (db: D1Database, messageId: string, tenantId: string) => Promise<MessageRow | null>;
   findMessageAddresses: (db: D1Database, messageId: string) => Promise<MessageAddressRow[]>;
   findMessageAttachments: (db: D1Database, messageId: string) => Promise<AttachmentRow[]>;
@@ -525,7 +526,8 @@ export const queries: Queries = {
     folder: string,
     limit = 50,
     beforeCreatedAt?: string,
-    search?: string
+    search?: string,
+    unreadOnly = false
   ): Promise<
     (MailboxMessageRow & {
       subject: string | null;
@@ -551,6 +553,9 @@ export const queries: Queries = {
     } else {
       conditions.push('mm.folder = ?');
       params.push(folder);
+    }
+    if (unreadOnly) {
+      conditions.push('mm.is_read = 0');
     }
 
     let sql = `
@@ -780,6 +785,15 @@ export const queries: Queries = {
       .prepare("UPDATE mailbox_messages SET is_read = 1 WHERE mailbox_id = ? AND folder = ? AND is_read = 0 AND deleted_at IS NULL")
       .bind(mailboxId, folder)
       .run();
+  },
+
+  async markMessagesRead(db: D1Database, mailboxId: string, mailboxMessageIds: string[], isRead: boolean): Promise<number> {
+    const placeholders = mailboxMessageIds.map(() => '?').join(',');
+    const result = await db
+      .prepare(`UPDATE mailbox_messages SET is_read = ? WHERE mailbox_id = ? AND id IN (${placeholders}) AND deleted_at IS NULL`)
+      .bind(isRead ? 1 : 0, mailboxId, ...mailboxMessageIds)
+      .run();
+    return result.meta.changes ?? 0;
   },
 
   async countUnreadByFolder(db: D1Database, mailboxId: string): Promise<{ folder: string; count: number }[]> {

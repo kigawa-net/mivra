@@ -19,3 +19,9 @@
 .message-link>div .read-state{margin-left:8px}
 .message-link time{margin-left:auto}
 .reader .read-state{margin-left:8px;vertical-align:middle}
+.list-toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid #edf0ed;font-size:12px;color:#5b6a60}
+.list-toolbar .bulk-count{font-weight:700;color:#153d36}
+.list-toolbar .bulk-actions{display:flex;gap:6px;flex-wrap:wrap}
+.list-toolbar button{padding:3px 9px;font-size:11px;border-radius:7px}
+.message-row{grid-template-columns:auto minmax(0,1fr) auto}
+.row-check{width:16px;height:16px;accent-color:#153d36;flex-shrink:0}

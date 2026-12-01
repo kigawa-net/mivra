@@ -17,7 +17,8 @@ All endpoints return JSON responses and require session authentication unless ot
 
 ### Mailboxes
 - `GET /api/v1/mailboxes` — Lists accessible mailboxes for current user
-- `GET /api/v1/mailboxes/:id/messages?folder=inbox&limit=50&before=...` — Cursor-paginated message list
+- `GET /api/v1/mailboxes/:id/messages?folder=inbox&limit=50&before=...` — Cursor-paginated message list (`q=` searches every folder, `unread=1` shows unread only)
+- `PATCH /api/v1/mailboxes/:id/messages` — Bulk mark read/unread: `{ ids: string[1..100], is_read: boolean }`
 - `GET /api/v1/mailboxes/:id/aliases` — Aliases that deliver to this mailbox (usable as `from` when sending)
 
 ### Messages

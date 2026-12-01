@@ -178,7 +178,7 @@ describe('message search', () => {
     session('mailbox_member', 'tenant-b');
     const response = await get('/api/v1/mailboxes/box-1/messages?q=%20hello%20');
     expect(response.status).toBe(200);
-    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', 'inbox', 51, undefined, 'hello');
+    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', 'inbox', 51, undefined, 'hello', false);
   });
 
   it('omits a blank search', async () => {
@@ -187,7 +187,7 @@ describe('message search', () => {
     const list = vi.spyOn(queries, 'listMailboxMessages').mockResolvedValue([] as never);
     session('mailbox_member', 'tenant-b');
     await get('/api/v1/mailboxes/box-1/messages?q=%20%20');
-    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', 'inbox', 51, undefined, undefined);
+    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', 'inbox', 51, undefined, undefined, false);
   });
 });
 
@@ -513,5 +513,69 @@ describe('mark all read', () => {
 
     session('mailbox_member', 'tenant-a');
     expect((await post({ folder: 'inbox' })).status).toBe(403);
+  });
+});
+
+describe('bulk mark read', () => {
+  const mailbox = {
+    id: 'box-1', tenant_id: 'tenant-b', domain_id: 'domain', address: 'box@example.com',
+    quota_bytes: 1, used_bytes: 0, status: 'active', created_at: '', updated_at: '',
+  };
+
+  function patch(body: unknown) {
+    return handleApiRequest(new Request('https://mail.example.com/api/v1/mailboxes/box-1/messages', {
+      method: 'PATCH', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
+    }), env);
+  }
+
+  function allowMember() {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    return vi.spyOn(queries, 'markMessagesRead').mockResolvedValue(2);
+  }
+
+  it('marks the selected messages read and returns the updated count', async () => {
+    const mark = allowMember();
+    session('mailbox_member', 'tenant-b');
+    const response = await patch({ ids: ['mm-1', 'mm-2'], is_read: 1 });
+    expect(response.status).toBe(200);
+    expect(mark).toHaveBeenCalledWith(expect.anything(), 'box-1', ['mm-1', 'mm-2'], true);
+    expect(await response.json()).toMatchObject({ success: true, data: { updated: 2 } });
+  });
+
+  it('marks the selected messages unread', async () => {
+    const mark = allowMember();
+    session('mailbox_member', 'tenant-b');
+    const response = await patch({ ids: ['mm-1'], is_read: false });
+    expect(response.status).toBe(200);
+    expect(mark).toHaveBeenCalledWith(expect.anything(), 'box-1', ['mm-1'], false);
+  });
+
+  it('rejects another tenant, an empty selection and a non-boolean flag', async () => {
+    allowMember();
+    session('mailbox_member', 'tenant-a');
+    expect((await patch({ ids: ['mm-1'], is_read: 1 })).status).toBe(403);
+
+    session('mailbox_member', 'tenant-b');
+    expect((await patch({ ids: [], is_read: 1 })).status).toBe(400);
+    expect((await patch({ ids: 'mm-1', is_read: 1 })).status).toBe(400);
+    expect((await patch({ ids: ['mm-1'] })).status).toBe(400);
+  });
+});
+
+describe('unread-only list', () => {
+  const mailbox = {
+    id: 'box-1', tenant_id: 'tenant-b', domain_id: 'domain', address: 'box@example.com',
+    quota_bytes: 1, used_bytes: 0, status: 'active', created_at: '', updated_at: '',
+  };
+
+  it('passes the unread flag to the query', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    const list = vi.spyOn(queries, 'listMailboxMessages').mockResolvedValue([] as never);
+    session('mailbox_member', 'tenant-b');
+    const response = await get('/api/v1/mailboxes/box-1/messages?unread=1');
+    expect(response.status).toBe(200);
+    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', 'inbox', 51, undefined, undefined, true);
   });
 });

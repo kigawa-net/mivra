@@ -85,7 +85,9 @@ sent copy keeps them downloadable.
 
 Message actions in the list (mark read/unread, star, move to trash) call
 `PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` with `is_read`,
-`is_starred` or `folder`. Unread counts per folder come from
+`is_starred` or `folder`. Ticking the checkboxes selects messages for bulk
+`PATCH /api/v1/mailboxes/:id/messages` (`{ ids, is_read }`), and the 未読のみ
+toggle adds `?unread=1` to the list. Unread counts per folder come from
 `GET /api/v1/mailboxes/:id/counts` and are shown as badges in the sidebar;
 `POST /api/v1/mailboxes/:id/read-all` marks a whole folder read. Aliases usable
 as the sender come from `GET /api/v1/mailboxes/:id/aliases`; the composer lets
