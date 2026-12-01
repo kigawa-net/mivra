@@ -703,6 +703,14 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       if (!canSendMailbox(session.role, memberRole)) {
         throw new ForbiddenError('You do not have permission to send mail from this mailbox.');
       }
+      // A disabled mailbox or suspended tenant must not send.
+      if (mailbox.status !== 'active') {
+        throw new ForbiddenError('This mailbox is disabled.');
+      }
+      const tenant = await queries.findTenantById(env.DB, mailbox.tenant_id);
+      if (!tenant || tenant.status !== 'active') {
+        throw new ForbiddenError('This tenant is not active.');
+      }
 
       // Simple abuse guard: cap sends per mailbox per rolling hour.
       const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();

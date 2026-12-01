@@ -41,6 +41,17 @@ async function handleEmail(message: ForwardableEmailMessage, env: Env): Promise<
     return;
   }
 
+  // A disabled mailbox must not accept new mail, even when the address still resolves.
+  if (mailbox.status !== 'active') {
+    message.setReject('Recipient mailbox is disabled.');
+    return;
+  }
+  const tenant = await queries.findTenantById(env.DB, mailbox.tenant_id);
+  if (!tenant || tenant.status !== 'active') {
+    message.setReject('Recipient tenant is not active.');
+    return;
+  }
+
   // Check mailbox quota
   if (mailbox.used_bytes + message.rawSize > mailbox.quota_bytes) {
     message.setReject('Recipient mailbox storage quota exceeded.');

@@ -20,6 +20,7 @@ function setup() {
   });
   const insert = vi.spyOn(queries, 'insertSendJob').mockResolvedValue(undefined);
   const countSends = vi.spyOn(queries, 'countSendJobsSince').mockResolvedValue(0);
+  vi.spyOn(queries, 'findTenantById').mockResolvedValue({ id: 'tenant', status: 'active' } as never);
   const insertMessage = vi.spyOn(queries, 'insertMessage').mockResolvedValue(undefined);
   const insertAddress = vi.spyOn(queries, 'insertMessageAddress').mockResolvedValue(undefined);
   const insertMailboxMessage = vi.spyOn(queries, 'insertMailboxMessage').mockResolvedValue(undefined);
@@ -209,5 +210,24 @@ describe('send rate limit', () => {
     const { env, request, countSends } = setup();
     countSends.mockResolvedValue(99);
     expect((await handleApiRequest(request({ mailboxId: 'mailbox', to: ['a@example.com'], subject: 'hi', text: 'hello' }), env)).status).toBe(202);
+  });
+});
+
+describe('status enforcement on send', () => {
+  const mail = { mailboxId: 'mailbox', to: ['a@example.com'], subject: 'hi', text: 'hello' };
+
+  it('rejects a disabled mailbox', async () => {
+    const { env, request } = setup();
+    vi.mocked(queries.findMailboxById).mockResolvedValue({
+      id: 'mailbox', tenant_id: 'tenant', domain_id: 'domain', address: 'sender@example.com',
+      quota_bytes: 1000, used_bytes: 0, status: 'disabled', created_at: '', updated_at: '',
+    } as never);
+    expect((await handleApiRequest(request(mail), env)).status).toBe(403);
+  });
+
+  it('rejects a suspended tenant', async () => {
+    const { env, request } = setup();
+    vi.mocked(queries.findTenantById).mockResolvedValue({ id: 'tenant', status: 'suspended' } as never);
+    expect((await handleApiRequest(request(mail), env)).status).toBe(403);
   });
 });
