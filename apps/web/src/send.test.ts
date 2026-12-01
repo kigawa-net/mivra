@@ -105,3 +105,27 @@ describe('sent folder copy', () => {
     expect(response.status).toBe(202);
   });
 });
+
+describe('draft cleanup on send', () => {
+  it('deletes the draft that was sent', async () => {
+    const { env, request, insertMessage, insertAddress, insertMailboxMessage, increment } = setup();
+    vi.spyOn(queries, 'findMailboxMessage').mockResolvedValue({ id: 'mm-draft', message_id: 'm-draft', folder: 'drafts' } as never);
+    vi.spyOn(queries, 'findMessageById').mockResolvedValue({ id: 'm-draft', tenant_id: 'tenant', size_bytes: 5 } as never);
+    vi.spyOn(queries, 'findMessageAttachments').mockResolvedValue([] as never);
+    const removePlacement = vi.spyOn(queries, 'deleteMailboxMessage').mockResolvedValue(undefined);
+    vi.spyOn(queries, 'decrementMailboxUsedBytes').mockResolvedValue(undefined);
+    vi.spyOn(queries, 'countMailboxMessagesForMessage').mockResolvedValue(0);
+    vi.spyOn(queries, 'deleteMessage').mockResolvedValue(undefined);
+
+    const response = await handleApiRequest(request({
+      mailboxId: 'mailbox', to: ['a@example.com'], subject: 'hi', text: 'hello', draftMailboxMessageId: 'mm-draft',
+    }), env);
+    expect(response.status).toBe(202);
+    expect(removePlacement).toHaveBeenCalledWith(expect.anything(), 'mm-draft');
+    // The Sent copy still happens.
+    expect(insertMessage).toHaveBeenCalled();
+    expect(insertMailboxMessage).toHaveBeenCalled();
+    expect(insertAddress).toHaveBeenCalled();
+    expect(increment).toHaveBeenCalled();
+  });
+});

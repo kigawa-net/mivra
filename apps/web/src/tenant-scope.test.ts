@@ -404,3 +404,79 @@ describe('unread counts', () => {
     expect((await getCounts()).status).toBe(403);
   });
 });
+
+describe('drafts', () => {
+  const mailbox = {
+    id: 'box-1', tenant_id: 'tenant-b', domain_id: 'domain', address: 'me@example.com',
+    quota_bytes: 1000, used_bytes: 0, status: 'active', created_at: '', updated_at: '',
+  };
+
+  function draftEnv() {
+    return { ...env, MAIL_STORAGE: { put: vi.fn().mockResolvedValue({ key: 'k' }) } } as unknown as Env;
+  }
+
+  function create(body: unknown) {
+    return handleApiRequest(new Request('https://mail.example.com/api/v1/mailboxes/box-1/drafts', {
+      method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
+    }), draftEnv());
+  }
+
+  function update(id: string, body: unknown) {
+    return handleApiRequest(new Request(`https://mail.example.com/api/v1/mailboxes/box-1/drafts/${id}`, {
+      method: 'PATCH', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
+    }), draftEnv());
+  }
+
+  function allowDraftAccess() {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('owner');
+    return {
+      insertMessage: vi.spyOn(queries, 'insertMessage').mockResolvedValue(undefined),
+      insertAddress: vi.spyOn(queries, 'insertMessageAddress').mockResolvedValue(undefined),
+      insertPlacement: vi.spyOn(queries, 'insertMailboxMessage').mockResolvedValue(undefined),
+      increment: vi.spyOn(queries, 'incrementMailboxUsedBytes').mockResolvedValue(undefined),
+      decrement: vi.spyOn(queries, 'decrementMailboxUsedBytes').mockResolvedValue(undefined),
+    };
+  }
+
+  it('creates a draft in the drafts folder', async () => {
+    const spies = allowDraftAccess();
+    session('mailbox_owner', 'tenant-b');
+
+    const response = await create({ to: ['a@example.com'], cc: ['b@example.com'], subject: 'hello', text: 'body' });
+    expect(response.status).toBe(201);
+    const body = (await response.json()) as { data: { id: string; mailboxMessageId: string } };
+    expect(body.data.id).toBeTruthy();
+
+    expect(spies.insertMessage.mock.calls[0][1]).toMatchObject({ subject: 'hello', size_bytes: 4 });
+    expect(spies.insertPlacement.mock.calls[0][1]).toMatchObject({ folder: 'drafts', is_read: 1 });
+    expect(spies.insertAddress.mock.calls.map((call) => call[1].type)).toEqual(['from', 'to', 'cc']);
+    expect(spies.increment).toHaveBeenCalledWith(expect.anything(), 'box-1', 4);
+  });
+
+  it('updates a draft and adjusts the used bytes', async () => {
+    const spies = allowDraftAccess();
+    vi.spyOn(queries, 'findMailboxMessage').mockResolvedValue({ id: 'mm-1', message_id: 'm-1', folder: 'drafts' } as never);
+    vi.spyOn(queries, 'findMessageById').mockResolvedValue({ id: 'm-1', tenant_id: 'tenant-b', size_bytes: 4 } as never);
+    const updateMessage = vi.spyOn(queries, 'updateMessageSubjectAndSize').mockResolvedValue(undefined);
+    const clearAddresses = vi.spyOn(queries, 'deleteMessageAddresses').mockResolvedValue(undefined);
+    session('mailbox_owner', 'tenant-b');
+
+    const response = await update('mm-1', { to: ['a@example.com'], subject: 'edited', text: 'longer body' });
+    expect(response.status).toBe(200);
+    expect(updateMessage).toHaveBeenCalledWith(expect.anything(), 'm-1', 'edited', 11);
+    expect(clearAddresses).toHaveBeenCalledWith(expect.anything(), 'm-1');
+    expect(spies.increment).toHaveBeenCalledWith(expect.anything(), 'box-1', 7);
+  });
+
+  it('rejects non-drafts and non-members', async () => {
+    allowDraftAccess();
+    vi.spyOn(queries, 'findMailboxMessage').mockResolvedValue({ id: 'mm-1', message_id: 'm-1', folder: 'inbox' } as never);
+    session('mailbox_owner', 'tenant-b');
+    expect((await update('mm-1', { text: 'x' })).status).toBe(404);
+
+    session('mailbox_member', 'tenant-b');
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('viewer');
+    expect((await create({ text: 'x' })).status).toBe(403);
+  });
+});
