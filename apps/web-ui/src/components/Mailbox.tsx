@@ -173,6 +173,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   useEffect(() => {
     if (messageId && window.matchMedia('(max-width: 1080px)').matches) {
       detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      detailRef.current?.focus({ preventScroll: true });
     }
   }, [messageId]);
   async function more() {
@@ -297,7 +298,10 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
           {data && (hasMore ?? data.hasMore) && <div className="list-footer"><button className="load-more" disabled={paging} onClick={() => void more()}>{paging ? '読み込み中…' : '以前のメールを読み込む'}</button></div>}
           {pagingError && <p className="error" role="alert">{pagingError}</p>}
         </section>
-        <section className="message-detail" aria-label="メール本文" ref={detailRef}>{messageId ? <MessageView key={messageId} id={messageId} selfAddress={mailbox.address} aliasAddresses={aliasAddresses} isRead={selected?.is_read} onReply={(draft) => { setComposing(false); setReply(draft); }} /> : <div className="empty reader-placeholder"><span className="empty-icon"><Icon name="mailOpen" size={24} /></span><h2>メールを選択</h2><p>一覧からメールを選んで、内容を確認できます。</p></div>}</section>
+        <section className="message-detail" aria-label="メール本文" ref={detailRef} tabIndex={-1}>
+          {messageId && <Link className="detail-back" to={`/mailboxes/${encodeURIComponent(mailbox.id)}?folder=${folder}`}><Icon name="back" size={15} />一覧へ戻る</Link>}
+          {messageId ? <MessageView key={messageId} id={messageId} selfAddress={mailbox.address} aliasAddresses={aliasAddresses} isRead={selected?.is_read} onReply={(draft) => { setComposing(false); setReply(draft); }} /> : <div className="empty reader-placeholder"><span className="empty-icon"><Icon name="mailOpen" size={24} /></span><h2>メールを選択</h2><p>一覧からメールを選んで、内容を確認できます。</p></div>}
+        </section>
       </div>}
     </main>
   </>;
