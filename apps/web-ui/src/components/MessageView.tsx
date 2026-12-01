@@ -1,14 +1,35 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { api } from '../api/client';
 import { useResource } from '../hooks/useResource';
 import type { ComposeDraft } from './Compose';
 
 export function MessageView({ id, selfAddress, onReply }: { id: string; selfAddress: string; onReply: (draft: ComposeDraft) => void }) {
+  const [showHtml, setShowHtml] = useState(false);
+  const [html, setHtml] = useState<string | null>(null);
+  const [loadingHtml, setLoadingHtml] = useState(false);
+  const [allowImages, setAllowImages] = useState(false);
   const load = useCallback(async (signal: AbortSignal) => {
-    const [details, body] = await Promise.all([api.details(id, signal), api.body(id, signal)]);
+    const [details, body] = await Promise.all([api.details(id, signal), api.body(id, 'text', signal)]);
     return { details, body };
   }, [id]);
   const { data, loading, error } = useResource(load);
+  async function toggleHtml() {
+    if (showHtml) {
+      setShowHtml(false);
+      return;
+    }
+    setShowHtml(true);
+    if (html !== null) return;
+    setLoadingHtml(true);
+    try {
+      const result = await api.body(id, 'html');
+      setHtml(result.content);
+    } catch {
+      setHtml('');
+    } finally {
+      setLoadingHtml(false);
+    }
+  }
   if (loading) return <p role="status" className="empty">メールを読み込み中…</p>;
   if (error) return <p role="alert" className="error">{error}</p>;
   if (!data) return null;
@@ -28,7 +49,17 @@ export function MessageView({ id, selfAddress, onReply }: { id: string; selfAddr
       const addresses = details.addresses.filter(address => address.type === type);
       return addresses.length > 0 && <div key={type}><dt>{type.toUpperCase()}</dt><dd>{addresses.map(a => a.display_name ? `${a.display_name} <${a.address}>` : a.address).join(', ')}</dd></div>;
     })}</dl>
-    <pre className="message-body">{body.content || 'テキスト本文はありません。'}</pre>
+    <div className="body-toolbar">
+      <button onClick={() => void toggleHtml()}>{showHtml ? 'テキストで表示' : 'HTMLで表示'}</button>
+      {showHtml && <label className="inline-check"><input type="checkbox" checked={allowImages} onChange={(e) => setAllowImages(e.target.checked)} />外部画像を読み込む</label>}
+    </div>
+    {showHtml
+      ? (loadingHtml
+        ? <p className="empty" role="status">HTML を読み込み中…</p>
+        : html
+          ? <iframe className="message-html" sandbox="" title="HTML 本文" srcDoc={sandboxedHtml(html, allowImages)} />
+          : <p className="empty">HTML 本文はありません。</p>)
+      : <pre className="message-body">{body.content || 'テキスト本文はありません。'}</pre>}
     {details.attachments.length > 0 && <section className="attachments"><h3>添付ファイル</h3>
       <ul>{details.attachments.map(file => <li key={file.id}>
         <a href={`/api/v1/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(file.id)}`} download={file.filename}>{file.filename}</a> <small>({Math.ceil(file.size_bytes / 1024)} KB)</small>
@@ -106,4 +137,14 @@ function forwardDraft(
     subject: /^fwd:/i.test(subject) ? subject : `Fwd: ${subject}`,
     text: `\n\n${header}\n${quote(body)}`,
   };
+}
+
+/**
+ * HTML mail is untrusted. Render it in a sandboxed iframe (no scripts, no same-origin)
+ * and block every remote resource unless the reader opts into loading images.
+ */
+function sandboxedHtml(html: string, allowImages: boolean): string {
+  const images = allowImages ? 'https: data:' : 'data:';
+  const policy = `default-src 'none'; style-src 'unsafe-inline'; img-src ${images}; font-src data:`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"></head><body>${html}</body></html>`;
 }
