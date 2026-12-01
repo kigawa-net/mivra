@@ -87,6 +87,8 @@ export type Queries = {
   deleteMailboxMessage: (db: D1Database, id: string) => Promise<void>;
   countMailboxMessagesForMessage: (db: D1Database, messageId: string) => Promise<number>;
   decrementMailboxUsedBytes: (db: D1Database, mailboxId: string, bytes: number) => Promise<void>;
+  listTrashMessages: (db: D1Database, mailboxId: string, limit?: number) => Promise<(MailboxMessageRow & { size_bytes: number })[]>;
+  countTrashMessages: (db: D1Database, mailboxId: string) => Promise<number>;
   findMessageById: (db: D1Database, messageId: string, tenantId: string) => Promise<MessageRow | null>;
   findMessageAddresses: (db: D1Database, messageId: string) => Promise<MessageAddressRow[]>;
   findMessageAttachments: (db: D1Database, messageId: string) => Promise<AttachmentRow[]>;
@@ -683,6 +685,33 @@ export const queries: Queries = {
     const res = await db
       .prepare('SELECT COUNT(*) as count FROM mailbox_messages WHERE message_id = ?')
       .bind(messageId)
+      .first<{ count: number }>();
+    return res?.count ?? 0;
+  },
+
+  async listTrashMessages(
+    db: D1Database,
+    mailboxId: string,
+    limit = 100
+  ): Promise<(MailboxMessageRow & { size_bytes: number })[]> {
+    const res = await db
+      .prepare(
+        `SELECT mm.*, m.size_bytes
+         FROM mailbox_messages mm
+         INNER JOIN messages m ON m.id = mm.message_id
+         WHERE mm.mailbox_id = ? AND mm.folder = 'trash'
+         ORDER BY mm.created_at ASC
+         LIMIT ?`
+      )
+      .bind(mailboxId, limit)
+      .all<MailboxMessageRow & { size_bytes: number }>();
+    return res.results;
+  },
+
+  async countTrashMessages(db: D1Database, mailboxId: string): Promise<number> {
+    const res = await db
+      .prepare("SELECT COUNT(*) as count FROM mailbox_messages WHERE mailbox_id = ? AND folder = 'trash'")
+      .bind(mailboxId)
       .first<{ count: number }>();
     return res?.count ?? 0;
   },

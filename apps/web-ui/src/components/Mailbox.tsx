@@ -24,6 +24,15 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const { data, loading, error } = useResource(load);
   const items = [...(data?.items ?? []), ...older];
   const canSend = user.role === 'platform_admin' || mailbox.member_role === 'owner' || mailbox.member_role === 'member';
+  async function emptyTrash() {
+    if (!window.confirm('ゴミ箱のメールをすべて完全に削除しますか？元に戻せません。')) return;
+    try {
+      await api.emptyTrash(mailbox.id);
+      setOlder([]);
+      setHasMore(null);
+      setRevision(value => value + 1);
+    } catch (err) { setPagingError(err instanceof Error ? err.message : '削除に失敗しました。'); }
+  }
   async function purge(mail: Mail) {
     if (!window.confirm('このメールを完全に削除しますか？元に戻せません。')) return;
     try {
@@ -68,6 +77,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
           <button type="submit" disabled={loading || paging}>検索</button>
           {search && <button type="button" onClick={() => { setSearchInput(''); setSearch(''); }}>解除</button>}
         </form>
+        {folder === 'trash' && <button onClick={() => void emptyTrash()} disabled={loading || paging}>ゴミ箱を空にする</button>}
         <button disabled={loading || paging} onClick={() => { setOlder([]); setHasMore(null); setRevision(value => value + 1); }}>更新</button></div>
       {composing ? <Compose mailbox={mailbox} onClose={() => setComposing(false)} /> : <div className="mail-panels">
         <section className="message-list" aria-label="メール一覧" aria-busy={loading}>

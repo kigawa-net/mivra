@@ -203,6 +203,66 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       return successResponse({ id: row.id, purged });
     }
 
+    // 3d. Empty the trash of one mailbox: POST /api/v1/mailboxes/:mailboxId/trash/empty
+    const trashEmptyMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/trash\/empty$/);
+    if (trashEmptyMatch && method === 'POST') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const mailboxId = trashEmptyMatch[1];
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canReadMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+
+      // Bounded per call so one request cannot run for minutes; the client can call again.
+      const rows = await queries.listTrashMessages(env.DB, mailboxId, 100);
+      let freedBytes = 0;
+      const touchedMessages = new Set<string>();
+      for (const row of rows) {
+        await queries.deleteMailboxMessage(env.DB, row.id);
+        freedBytes += row.size_bytes;
+        touchedMessages.add(row.message_id);
+      }
+      if (freedBytes > 0) {
+        await queries.decrementMailboxUsedBytes(env.DB, mailboxId, freedBytes);
+      }
+
+      const objectKeys: string[] = [];
+      for (const messageId of touchedMessages) {
+        const remainingPlacements = await queries.countMailboxMessagesForMessage(env.DB, messageId);
+        if (remainingPlacements > 0) continue;
+        const message = await queries.findMessageById(env.DB, messageId, mailbox.tenant_id);
+        if (!message) continue;
+        const attachments = await queries.findMessageAttachments(env.DB, message.id);
+        await queries.deleteMessage(env.DB, mailbox.tenant_id, message.id);
+        objectKeys.push(
+          StorageKeys.rawMessage(mailbox.tenant_id, message.id),
+          StorageKeys.messageBodyText(mailbox.tenant_id, message.id),
+          StorageKeys.messageBodyHtml(mailbox.tenant_id, message.id),
+          ...attachments.map((attachment) => StorageKeys.attachment(mailbox.tenant_id, message.id, attachment.id)),
+        );
+      }
+      if (objectKeys.length) {
+        try {
+          await env.MAIL_STORAGE.delete(objectKeys);
+        } catch (error) {
+          console.error(JSON.stringify({
+            event: 'trash_empty_r2_failed',
+            error: error instanceof Error ? error.message : String(error),
+          }));
+        }
+      }
+
+      return successResponse({ deleted: rows.length, remaining: await queries.countTrashMessages(env.DB, mailboxId) });
+    }
+
     // 4. Message details: GET /api/v1/messages/:id
     const messageDetailsMatch = path.match(/^\/api\/v1\/messages\/([^/]+)$/);
     if (messageDetailsMatch && method === 'GET') {
