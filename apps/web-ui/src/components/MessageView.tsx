@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { Fragment, useCallback, useState } from 'react';
 import { api } from '../api/client';
 import { initialOf, senderLabel } from '../format';
 import { useResource } from '../hooks/useResource';
@@ -47,7 +47,8 @@ export function MessageView({ id, selfAddress, aliasAddresses, isRead, onReply }
     setLoadingHtml(true);
     try {
       const result = await api.body(id, 'html');
-      setHtml(await inlineCidImages(id, result.content, data?.details.attachments ?? []));
+      const withImages = await inlineCidImages(id, result.content, data?.details.attachments ?? []);
+      setHtml(externalizeAnchors(withImages));
     } catch {
       setHtml('');
     } finally {
@@ -99,9 +100,11 @@ export function MessageView({ id, selfAddress, aliasAddresses, isRead, onReply }
       ? (loadingHtml
         ? <p className="empty" role="status">HTML を読み込み中…</p>
         : html
-          ? <iframe className="message-html" sandbox="" title="HTML 本文" srcDoc={sandboxedHtml(html, allowImages)} />
+          ? <iframe className="message-html" sandbox="allow-popups allow-popups-to-escape-sandbox" title="HTML 本文" srcDoc={sandboxedHtml(html, allowImages)} />
           : <p className="empty">HTML 本文はありません。</p>)
-      : <pre className="message-body">{body.content || 'テキスト本文はありません。'}</pre>}
+      : body.content
+        ? <pre className="message-body">{renderLinkified(body.content)}</pre>
+        : <pre className="message-body">テキスト本文はありません。</pre>}
     {details.attachments.length > 0 && <section className="attachments"><h3>添付ファイル</h3>
       <ul>{details.attachments.map(file => <li key={file.id}>
         <Icon name="paperclip" size={14} />
@@ -112,6 +115,86 @@ export function MessageView({ id, selfAddress, aliasAddresses, isRead, onReply }
 }
 
 const quote = (body: string) => (body ? body.split('\n').map(line => `> ${line}`).join('\n') : '');
+
+/** A URL found in plain text, rendered as an anchor by renderLinkified. */
+export type TextPart = string | { url: string };
+
+const URL_PATTERN = /https?:\/\/[^\s<>"'`]+/g;
+
+/** Split plain text into strings and link parts. Trailing punctuation and unbalanced closers stay outside the link. */
+export function splitLinks(text: string): TextPart[] {
+  const parts: TextPart[] = [];
+  let rest = text;
+  for (;;) {
+    URL_PATTERN.lastIndex = 0;
+    const match = URL_PATTERN.exec(rest);
+    if (!match || match.index === undefined) {
+      parts.push(rest);
+      break;
+    }
+    const raw = match[0];
+    const url = trimUrlEnd(raw);
+    const head = rest.slice(0, match.index);
+    const tail = raw.slice(url.length) + rest.slice(match.index + raw.length);
+    if (head) parts.push(head);
+    if (url) parts.push({ url });
+    rest = tail;
+    if (!rest) break;
+  }
+  return parts.filter(part => part !== '');
+}
+
+function trimUrlEnd(raw: string): string {
+  let url = raw.replace(/[.,;:!?]+$/, '');
+  for (const [open, close] of [['(', ')'], ['[', ']'], ['{', '}']] as const) {
+    while (url.endsWith(close)) {
+      const opens = url.split(open).length - 1;
+      const closes = url.split(close).length - 1;
+      if (closes > opens) url = url.slice(0, -1);
+      else break;
+    }
+  }
+  return url;
+}
+
+function renderLinkified(text: string) {
+  return splitLinks(text).map((part, index) =>
+    typeof part === 'string'
+      ? <Fragment key={index}>{part}</Fragment>
+      : <a key={index} href={part.url} target="_blank" rel="noopener noreferrer">{part.url}</a>
+  );
+}
+
+/** Schemes that must never become a clickable link inside mail HTML. */
+const DANGEROUS_SCHEMES = new Set(['javascript', 'data', 'vbscript', 'file']);
+
+/**
+ * Rewrite anchors in untrusted mail HTML so every link opens in a new tab:
+ * add target/rel, and drop hrefs with dangerous schemes. Attribute-aware so
+ * `>` inside quoted values does not end the tag early.
+ */
+export function externalizeAnchors(html: string): string {
+  return html.replace(/<a\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi, (_tag, attrs: string) => {
+    let next = attrs as string;
+    const href = /href\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i.exec(next);
+    if (href) {
+      const raw = href[1];
+      const quoted = raw[0] === '"' || raw[0] === "'";
+      const value = quoted ? raw.slice(1, -1) : raw;
+      const scheme = value.replace(/\s+/g, '').split(':')[0]?.toLowerCase() ?? '';
+      if (DANGEROUS_SCHEMES.has(scheme)) {
+        next = next.replace(href[0], ' ').replace(/\s{2,}/g, ' ');
+      }
+    }
+    if (/target\s*=/i.test(next)) {
+      next = next.replace(/target\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i, 'target="_blank"');
+    } else {
+      next += ' target="_blank"';
+    }
+    if (!/rel\s*=/i.test(next)) next += ' rel="noopener noreferrer"';
+    return `<a${next}>`;
+  });
+}
 
 function replyDraft(
   details: { message: { subject: string | null; created_at: string; message_id_header: string | null }; addresses: { type: string; address: string; display_name: string | null }[] },
@@ -194,6 +277,8 @@ function forwardDraft(
 /**
  * HTML mail is untrusted. Render it in a sandboxed iframe (no scripts, no same-origin)
  * and block every remote resource unless the reader opts into loading images.
+ * Links are rewritten to open in a new tab (see externalizeAnchors) and the
+ * sandbox allows popups so they can escape the frame.
  */
 function sandboxedHtml(html: string, allowImages: boolean): string {
   const images = allowImages ? 'https: data:' : 'data:';
