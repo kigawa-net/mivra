@@ -67,10 +67,14 @@ const API_PATH = /^\/(tenants|users|domains|mailboxes|aliases|audit|stats)(\/|$)
 
 /** Serve the built admin UI. The SPA shell is returned for client-side routes; other files pass through. */
 async function serveUi(request: Request, assets: Fetcher, shell: boolean): Promise<Response> {
-  if (!shell) return assets.fetch(request);
-  const response = await assets.fetch(new Request(new URL('/index.html', request.url), request));
+  const response = shell
+    ? await assets.fetch(new Request(new URL('/index.html', request.url), request))
+    : await assets.fetch(request);
   const headers = new Headers(response.headers);
-  headers.set('Cache-Control', 'no-store');
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('Referrer-Policy', 'no-referrer');
+  headers.set('X-Frame-Options', 'DENY');
+  if (shell) headers.set('Cache-Control', 'no-store');
   return new Response(response.body, { status: response.status, headers });
 }
 

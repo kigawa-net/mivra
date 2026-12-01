@@ -2,6 +2,13 @@
  * Standard HTTP response utilities for Mivra API endpoints.
  */
 
+/** Headers every API response should carry. */
+export const securityHeaders: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'X-Frame-Options': 'DENY',
+};
+
 export function jsonResponse<T>(
   data: T,
   status = 200,
@@ -11,6 +18,7 @@ export function jsonResponse<T>(
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
+      ...securityHeaders,
       ...headers,
     },
   });
