@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { api, ROLES, type Status, type User } from '../api';
-import { EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusSelect, TableWrap, TenantSelect } from '../components';
+import { EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
 import { errorText, usePagedList, useTenantContext } from '../hooks';
 
 const STATUSES: readonly Status[] = ['active', 'suspended', 'deleted'];
@@ -10,7 +10,8 @@ export default function Users() {
   const { tenants, tenantId, setTenantId } = useTenantContext();
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
-  const list = usePagedList<User>('/users', { tenantId: tenantId || undefined, q: search || undefined, limit: '50' });
+  const [statusFilter, setStatusFilter] = useState('');
+  const list = usePagedList<User>('/users', { tenantId: tenantId || undefined, q: search || undefined, status: statusFilter || undefined, limit: '50' });
   const [form, setForm] = useState(blank);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState({ name: '', role: 'viewer' as string, tenant_id: '' });
@@ -57,6 +58,7 @@ export default function Users() {
       <div className="list-filters">
         <TenantSelect tenants={tenants.items} value={tenantId} onChange={setTenantId} />
         <SearchBox value={query} onChange={setQuery} onSearch={setSearch} placeholder="メール・名前で検索" busy={list.loading} />
+        <StatusFilter value={statusFilter} options={STATUSES} onChange={setStatusFilter} />
       </div>
       <form className="inline-form" onSubmit={create}>
         {field('oidc_issuer', 'OIDC Issuer')}{field('oidc_subject', 'OIDC Subject')}{field('email', 'メール')}{field('name', '名前', false)}
@@ -117,7 +119,7 @@ export default function Users() {
           </tbody>
         </table>
       </TableWrap>
-      {!list.loading && list.items.length === 0 && <EmptyState icon="users" title={search ? '該当するユーザーがいません。' : 'ユーザーがありません。'} />}
+      {!list.loading && list.items.length === 0 && <EmptyState icon="users" title={search || statusFilter ? '該当するユーザーがいません。' : 'ユーザーがありません。'} />}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
     </section>
   );

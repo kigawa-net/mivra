@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { api, type Mailbox, type MailboxMember, type User } from '../api';
-import { EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusSelect, TableWrap, TenantSelect } from '../components';
+import { EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
 import { errorText, usePagedList, useTenantContext } from '../hooks';
 
 const STATUSES = ['active', 'disabled'] as const;
@@ -11,8 +11,9 @@ export default function Mailboxes() {
   const { tenants, tenantId, setTenantId } = useTenantContext();
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
   const users = usePagedList<User>('/users', { limit: '100' });
-  const list = usePagedList<Mailbox>('/mailboxes', { tenantId, q: search || undefined, limit: '50' }, tenantId !== '');
+  const list = usePagedList<Mailbox>('/mailboxes', { tenantId, q: search || undefined, status: statusFilter || undefined, limit: '50' }, tenantId !== '');
 
   const [address, setAddress] = useState('');
   const [quotaGib, setQuotaGib] = useState('10');
@@ -97,6 +98,7 @@ export default function Mailboxes() {
       <div className="list-filters">
         <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setSelected(null); }} />
         <SearchBox value={query} onChange={setQuery} onSearch={setSearch} placeholder="アドレスで検索" busy={list.loading} />
+        <StatusFilter value={statusFilter} options={STATUSES} onChange={setStatusFilter} />
       </div>
       {tenantId && (
         <form className="inline-form" onSubmit={create}>
@@ -139,7 +141,7 @@ export default function Mailboxes() {
           </table>
         </TableWrap>
       ) : <EmptyState icon="tenants" title="テナントを選択してください。" />}
-      {tenantId && !list.loading && list.items.length === 0 && <EmptyState icon="mailboxes" title={search ? '該当するメールボックスがありません。' : 'メールボックスがありません。'} />}
+      {tenantId && !list.loading && list.items.length === 0 && <EmptyState icon="mailboxes" title={search || statusFilter ? '該当するメールボックスがありません。' : 'メールボックスがありません。'} />}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
 
       {selected && (

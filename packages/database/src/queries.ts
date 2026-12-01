@@ -140,7 +140,8 @@ export type Queries = {
     db: D1Database,
     limit?: number,
     beforeCreatedAt?: string,
-    search?: string
+    search?: string,
+    status?: string
   ) => Promise<TenantRow[]>;
   updateTenant: (
     db: D1Database,
@@ -154,7 +155,8 @@ export type Queries = {
     tenantId?: string,
     limit?: number,
     beforeCreatedAt?: string,
-    search?: string
+    search?: string,
+    status?: string
   ) => Promise<UserRow[]>;
   createUser: (
     db: D1Database,
@@ -178,7 +180,8 @@ export type Queries = {
     tenantId: string,
     limit?: number,
     beforeCreatedAt?: string,
-    search?: string
+    search?: string,
+    status?: string
   ) => Promise<DomainRow[]>;
   createDomain: (
     db: D1Database,
@@ -200,7 +203,8 @@ export type Queries = {
     tenantId: string,
     limit?: number,
     beforeCreatedAt?: string,
-    search?: string
+    search?: string,
+    status?: string
   ) => Promise<MailboxRow[]>;
   updateMailbox: (
     db: D1Database,
@@ -1177,7 +1181,8 @@ export const queries: Queries = {
     db: D1Database,
     limit = 50,
     beforeCreatedAt?: string,
-    search?: string
+    search?: string,
+    status?: string
   ): Promise<TenantRow[]> {
     let sql = 'SELECT * FROM tenants';
     const conditions: string[] = [];
@@ -1186,6 +1191,10 @@ export const queries: Queries = {
     if (search) {
       conditions.push("(name LIKE ? ESCAPE '\\' OR id LIKE ? ESCAPE '\\')");
       params.push(likePattern(search), likePattern(search));
+    }
+    if (status) {
+      conditions.push('status = ?');
+      params.push(status);
     }
     if (beforeCreatedAt) {
       conditions.push('created_at < ?');
@@ -1227,7 +1236,8 @@ export const queries: Queries = {
     tenantId?: string,
     limit = 50,
     beforeCreatedAt?: string,
-    search?: string
+    search?: string,
+    status?: string
   ): Promise<UserRow[]> {
     let sql = 'SELECT * FROM users';
     const params: (string | number)[] = [];
@@ -1240,6 +1250,10 @@ export const queries: Queries = {
     if (search) {
       conditions.push("(email LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\' OR id LIKE ? ESCAPE '\\')");
       params.push(likePattern(search), likePattern(search), likePattern(search));
+    }
+    if (status) {
+      conditions.push('status = ?');
+      params.push(status);
     }
     if (beforeCreatedAt) {
       conditions.push('created_at < ?');
@@ -1336,7 +1350,8 @@ export const queries: Queries = {
     tenantId: string,
     limit = 50,
     beforeCreatedAt?: string,
-    search?: string
+    search?: string,
+    status?: string
   ): Promise<DomainRow[]> {
     let sql = 'SELECT * FROM domains WHERE tenant_id = ?';
     const params: (string | number)[] = [tenantId];
@@ -1344,6 +1359,10 @@ export const queries: Queries = {
     if (search) {
       sql += " AND domain LIKE ? ESCAPE '\\'";
       params.push(likePattern(search));
+    }
+    if (status) {
+      sql += ' AND status = ?';
+      params.push(status);
     }
     if (beforeCreatedAt) {
       sql += ' AND created_at < ?';
@@ -1423,7 +1442,8 @@ export const queries: Queries = {
     tenantId: string,
     limit = 50,
     beforeCreatedAt?: string,
-    search?: string
+    search?: string,
+    status?: string
   ): Promise<MailboxRow[]> {
     let sql = 'SELECT * FROM mailboxes WHERE tenant_id = ?';
     const params: (string | number)[] = [tenantId];
@@ -1431,6 +1451,10 @@ export const queries: Queries = {
     if (search) {
       sql += " AND address LIKE ? ESCAPE '\\'";
       params.push(likePattern(search));
+    }
+    if (status) {
+      sql += ' AND status = ?';
+      params.push(status);
     }
     if (beforeCreatedAt) {
       sql += ' AND created_at < ?';
