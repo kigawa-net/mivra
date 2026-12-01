@@ -19,6 +19,7 @@ function setup() {
     quota_bytes: 1000, used_bytes: 0, status: 'active', created_at: '', updated_at: '',
   });
   const insert = vi.spyOn(queries, 'insertSendJob').mockResolvedValue(undefined);
+  const countSends = vi.spyOn(queries, 'countSendJobsSince').mockResolvedValue(0);
   const insertMessage = vi.spyOn(queries, 'insertMessage').mockResolvedValue(undefined);
   const insertAddress = vi.spyOn(queries, 'insertMessageAddress').mockResolvedValue(undefined);
   const insertMailboxMessage = vi.spyOn(queries, 'insertMailboxMessage').mockResolvedValue(undefined);
@@ -31,7 +32,7 @@ function setup() {
   const request = (body: unknown) => new Request('https://example.com/api/v1/messages/send', {
     method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
   });
-  return { env, request, insert, put, send, insertMessage, insertAddress, insertMailboxMessage, increment };
+  return { env, request, insert, put, send, insertMessage, insertAddress, insertMailboxMessage, increment, countSends };
 }
 
 describe('send endpoint MIME persistence', () => {
@@ -192,5 +193,21 @@ describe('send as alias', () => {
     expect(response.status).toBe(200);
     const body = await response.json() as { data: { source_address: string }[] };
     expect(body.data.map((a) => a.source_address)).toEqual(['info@example.com']);
+  });
+});
+
+describe('send rate limit', () => {
+  it('rejects the 101st send within an hour', async () => {
+    const { env, request, countSends, insert } = setup();
+    countSends.mockResolvedValue(100);
+    const response = await handleApiRequest(request({ mailboxId: 'mailbox', to: ['a@example.com'], subject: 'hi', text: 'hello' }), env);
+    expect(response.status).toBe(429);
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it('allows a send below the limit', async () => {
+    const { env, request, countSends } = setup();
+    countSends.mockResolvedValue(99);
+    expect((await handleApiRequest(request({ mailboxId: 'mailbox', to: ['a@example.com'], subject: 'hi', text: 'hello' }), env)).status).toBe(202);
   });
 });

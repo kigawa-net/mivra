@@ -1,10 +1,13 @@
 import { jsonResponse, successResponse, paginateResults, formatErrorResponse } from '@mivra/api';
 import { queries } from '@mivra/database';
-import { generateUuidV7, NotFoundError, ForbiddenError, ValidationError } from '@mivra/domain';
+import { generateUuidV7, NotFoundError, ForbiddenError, ValidationError, RateLimitError } from '@mivra/domain';
 import { canReadMailbox, canSendMailbox, canAccessTenant, serializeSessionCookie } from '@mivra/auth';
 import { StorageKeys, getR2ObjectText, putR2Object } from '@mivra/storage';
 import { requireAuth } from './middleware/auth.js';
 import { buildOutboundMime, parseAttachments } from './send-mime.js';
+
+/** Sends allowed per mailbox in a rolling hour. */
+const SEND_RATE_LIMIT_PER_HOUR = 100;
 import { parseEmailAddress } from '@mivra/mail';
 
 /** Resolve the From address for a send/draft: mailbox address or one of its aliases. */
@@ -699,6 +702,13 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
       if (!canSendMailbox(session.role, memberRole)) {
         throw new ForbiddenError('You do not have permission to send mail from this mailbox.');
+      }
+
+      // Simple abuse guard: cap sends per mailbox per rolling hour.
+      const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+      const recentSends = await queries.countSendJobsSince(env.DB, mailbox.id, oneHourAgo);
+      if (recentSends >= SEND_RATE_LIMIT_PER_HOUR) {
+        throw new RateLimitError(0, 3600);
       }
 
       const sendJobId = generateUuidV7();
