@@ -4,7 +4,7 @@ export type IconName =
   | 'inbox' | 'sent' | 'drafts' | 'archive' | 'junk' | 'trash'
   | 'search' | 'refresh' | 'check' | 'mail' | 'mailOpen'
   | 'star' | 'starFilled' | 'close' | 'paperclip'
-  | 'reply' | 'replyAll' | 'forward' | 'logout' | 'plus' | 'user' | 'back';
+  | 'reply' | 'replyAll' | 'forward' | 'logout' | 'plus' | 'user' | 'back' | 'move';
 
 const paths: Record<IconName, ReactNode> = {
   inbox: <><path d="M4 5h16l2 7v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-6z" /><path d="M2 12h5l2 3h6l2-3h5" /></>,
@@ -29,6 +29,7 @@ const paths: Record<IconName, ReactNode> = {
   plus: <><path d="M12 5v14" /><path d="M5 12h14" /></>,
   user: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
   back: <path d="m15 5-7 7 7 7" />,
+  move: <><path d="M3 7a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" /><path d="M9 13h6" /><path d="m12 10 3 3-3 3" /></>,
 };
 
 export function Icon({ name, size = 18, ...props }: { name: IconName; size?: number } & Omit<SVGProps<SVGSVGElement>, 'name'>) {
