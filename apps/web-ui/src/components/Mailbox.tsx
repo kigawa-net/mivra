@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, type Mail, type Mailbox as MailboxInfo, type User } from '../api/client';
 import { useResource } from '../hooks/useResource';
-import { Compose } from './Compose';
+import { Compose, type ComposeDraft } from './Compose';
 import { MessageView } from './MessageView';
 
 const folders = [['inbox', '受信トレイ'], ['sent', '送信済み'], ['drafts', '下書き'], ['archive', 'アーカイブ'], ['junk', '迷惑メール'], ['trash', 'ゴミ箱']];
@@ -13,6 +13,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const folder = folders.some(([key]) => key === params.get('folder')) ? params.get('folder')! : 'inbox';
   const mailbox = mailboxes.find(item => item.id === mailboxId) ?? mailboxes[0];
   const [composing, setComposing] = useState(false);
+  const [reply, setReply] = useState<ComposeDraft | null>(null);
   const [revision, setRevision] = useState(0);
   const [older, setOlder] = useState<Mail[]>([]);
   const [hasMore, setHasMore] = useState<boolean | null>(null);
@@ -65,9 +66,9 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     <aside className="sidebar">
       <p className="eyebrow">WORKSPACE</p><h2>メールボックス</h2>
       <nav aria-label="メールボックス">{mailboxes.map(item => <Link key={item.id} className={`mailbox-link ${item.id === mailbox.id ? 'selected' : ''}`} to={`/mailboxes/${encodeURIComponent(item.id)}`}><span>＠</span>{item.address}</Link>)}</nav>
-      <button className="primary compose-button" disabled={!canSend} onClick={() => setComposing(true)}>＋ 新しいメール</button>
+      <button className="primary compose-button" disabled={!canSend} onClick={() => { setReply(null); setComposing(true); }}>＋ 新しいメール</button>
       {!canSend && <small className="muted">このメールボックスは閲覧専用です。</small>}
-      <nav className="folders" aria-label="フォルダー">{folders.map(([key, label]) => <button key={key} aria-current={key === folder && !search ? 'page' : undefined} className={key === folder && !search ? 'active' : ''} onClick={() => { setComposing(false); setOlder([]); setHasMore(null); setSearch(''); setSearchInput(''); setParams({ folder: key }); }}>{label}</button>)}</nav>
+      <nav className="folders" aria-label="フォルダー">{folders.map(([key, label]) => <button key={key} aria-current={key === folder && !search ? 'page' : undefined} className={key === folder && !search ? 'active' : ''} onClick={() => { setComposing(false); setReply(null); setOlder([]); setHasMore(null); setSearch(''); setSearchInput(''); setParams({ folder: key }); }}>{label}</button>)}</nav>
       <div className="quota"><small>ストレージ使用量</small><progress value={mailbox.used_bytes} max={mailbox.quota_bytes || 1} /><small>{(mailbox.used_bytes / 1024 ** 2).toFixed(1)} / {(mailbox.quota_bytes / 1024 ** 2).toFixed(0)} MB</small></div>
     </aside>
     <main className="mail-content">
@@ -79,7 +80,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         </form>
         {folder === 'trash' && <button onClick={() => void emptyTrash()} disabled={loading || paging}>ゴミ箱を空にする</button>}
         <button disabled={loading || paging} onClick={() => { setOlder([]); setHasMore(null); setRevision(value => value + 1); }}>更新</button></div>
-      {composing ? <Compose mailbox={mailbox} onClose={() => setComposing(false)} /> : <div className="mail-panels">
+      {(composing || reply) ? <Compose mailbox={mailbox} initial={reply ?? undefined} title={reply ? '返信' : undefined} onClose={() => { setComposing(false); setReply(null); }} /> : <div className="mail-panels">
         <section className="message-list" aria-label="メール一覧" aria-busy={loading}>
           {loading && <p className="empty" role="status">読み込み中…</p>}
           {error && <p className="error" role="alert">{error}</p>}
@@ -97,7 +98,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
           {data && (hasMore ?? data.hasMore) && <button className="load-more" disabled={paging} onClick={() => void more()}>{paging ? '読み込み中…' : '以前のメールを読み込む'}</button>}
           {pagingError && <p className="error" role="alert">{pagingError}</p>}
         </section>
-        <section className="message-detail" aria-label="メール本文">{messageId ? <MessageView id={messageId} /> : <div className="empty reader-placeholder"><span className="empty-icon">↗</span><h2>メールを選択</h2><p>一覧からメールを選んで、内容を確認できます。</p></div>}</section>
+        <section className="message-detail" aria-label="メール本文">{messageId ? <MessageView id={messageId} onReply={(draft) => { setComposing(false); setReply(draft); }} /> : <div className="empty reader-placeholder"><span className="empty-icon">↗</span><h2>メールを選択</h2><p>一覧からメールを選んで、内容を確認できます。</p></div>}</section>
       </div>}
     </main>
   </>;
