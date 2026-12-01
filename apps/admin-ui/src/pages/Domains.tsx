@@ -2,13 +2,12 @@ import { useState, type FormEvent } from 'react';
 import { api, type Domain } from '../api';
 import { EmptyState, LoadMore, Notice, PageHeader, StatusSelect, TableWrap, TenantSelect } from '../components';
 import { formatDateTime } from '../format';
-import { errorText, usePagedList, useTenants } from '../hooks';
+import { errorText, usePagedList, useTenantContext } from '../hooks';
 
 const STATUSES = ['pending', 'verified', 'failed', 'disabled'] as const;
 
 export default function Domains() {
-  const tenants = useTenants();
-  const [tenantId, setTenantId] = useState('');
+  const { tenants, tenantId, setTenantId } = useTenantContext();
   const list = usePagedList<Domain>('/domains', { tenantId, limit: '50' }, tenantId !== '');
   const [domain, setDomain] = useState('');
   const [error, setError] = useState('');

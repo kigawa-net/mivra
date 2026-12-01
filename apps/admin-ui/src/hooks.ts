@@ -9,7 +9,7 @@ export function errorText(error: unknown): string {
 export function usePagedList<T>(base: string, params: Record<string, string | undefined>, enabled = true) {
   const [items, setItems] = useState<T[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState('');
   const key = JSON.stringify(params);
 
@@ -37,4 +37,33 @@ export function usePagedList<T>(base: string, params: Record<string, string | un
 
 export function useTenants() {
   return usePagedList<Tenant>('/tenants', { limit: '100' });
+}
+
+const TENANT_KEY = 'mivra.admin.tenant';
+
+/** Tenant filter shared by the admin pages; the choice survives tab moves and reloads. */
+export function useStoredTenant() {
+  const [tenantId, setTenantId] = useState(() => {
+    try { return window.localStorage.getItem(TENANT_KEY) ?? ''; } catch { return ''; }
+  });
+  const update = useCallback((id: string) => {
+    setTenantId(id);
+    try {
+      if (id) window.localStorage.setItem(TENANT_KEY, id);
+      else window.localStorage.removeItem(TENANT_KEY);
+    } catch { /* storage can be unavailable in private modes */ }
+  }, []);
+  return [tenantId, update] as const;
+}
+
+/** Stored tenant plus the tenant list, dropping a stale id that is no longer returned by the API. */
+export function useTenantContext() {
+  const tenants = useTenants();
+  const [tenantId, setTenantId] = useStoredTenant();
+  useEffect(() => {
+    if (tenantId && !tenants.loading && !tenants.error && !tenants.hasMore && !tenants.items.some((tenant) => tenant.id === tenantId)) {
+      setTenantId('');
+    }
+  }, [tenantId, tenants.loading, tenants.error, tenants.hasMore, tenants.items, setTenantId]);
+  return { tenants, tenantId, setTenantId };
 }

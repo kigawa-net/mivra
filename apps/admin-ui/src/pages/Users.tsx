@@ -1,14 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import { api, ROLES, type Status, type User } from '../api';
 import { EmptyState, LoadMore, Notice, PageHeader, StatusSelect, TableWrap, TenantSelect } from '../components';
-import { errorText, usePagedList, useTenants } from '../hooks';
+import { errorText, usePagedList, useTenantContext } from '../hooks';
 
 const STATUSES: readonly Status[] = ['active', 'suspended', 'deleted'];
 const blank = { oidc_issuer: '', oidc_subject: '', email: '', name: '', role: 'viewer' as string, tenant_id: '' };
 
 export default function Users() {
-  const tenants = useTenants();
-  const [tenantId, setTenantId] = useState('');
+  const { tenants, tenantId, setTenantId } = useTenantContext();
   const list = usePagedList<User>('/users', { tenantId: tenantId || undefined, limit: '50' });
   const [form, setForm] = useState(blank);
   const [editing, setEditing] = useState<string | null>(null);
