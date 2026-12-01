@@ -25,6 +25,11 @@ coverage/
 # Temporary files
 *.log
 .temp/
+
+# Terraform
+infrastructure/terraform/.terraform/
+infrastructure/terraform/*.tfstate
+infrastructure/terraform/*.tfstate.*
 # Accidental OIDC callback dumps (the filename contains the authorization code)
 callback*code=*
 
