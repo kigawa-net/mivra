@@ -14,10 +14,12 @@ export interface ComposeDraft {
 
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
-export function Compose({ mailbox, fromOptions: propFromOptions, onClose, initial, title, draftMailboxMessageId }: {
+export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: propAliasesError, onClose, initial, title, draftMailboxMessageId }: {
   mailbox: Mailbox;
   /** Sender candidates fetched by the parent; when omitted the composer loads them itself. */
   fromOptions?: string[];
+  /** Alias list load failure from the parent (shown as a warning, not fatal). */
+  aliasesError?: string | null;
   onClose: () => void;
   initial?: ComposeDraft;
   title?: string;
@@ -35,9 +37,10 @@ export function Compose({ mailbox, fromOptions: propFromOptions, onClose, initia
   const loadAliases = useCallback((signal: AbortSignal): Promise<MailboxAlias[]> =>
     propFromOptions ? Promise.resolve([]) : api.aliases(mailbox.id, signal),
   [mailbox.id, propFromOptions]);
-  const { data: aliases } = useResource(loadAliases);
+  const { data: aliases, error: ownAliasesError } = useResource(loadAliases);
   useEffect(() => { setFrom(initial?.from ?? mailbox.address); }, [initial?.from, mailbox.address]);
   const fromOptions = propFromOptions ?? [mailbox.address, ...(aliases ?? []).map((a) => a.source_address)];
+  const aliasesError = propAliasesError ?? ownAliasesError;
   const attachmentBytes = files.reduce((total, file) => total + file.size, 0);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -111,6 +114,7 @@ export function Compose({ mailbox, fromOptions: propFromOptions, onClose, initia
             {fromOptions.length > 1
               ? <select value={from} onChange={(e) => setFrom(e.target.value)}>{fromOptions.map((address) => <option key={address} value={address}>{address}</option>)}</select>
               : <input value={mailbox.address} readOnly />}
+            {aliasesError && <small role="alert">エイリアス一覧の取得に失敗しました（{aliasesError}）。再読み込みしてください。</small>}
           </label>
           <label>宛先<input name="to" type="email" multiple required placeholder="name@example.com" defaultValue={initial?.to ?? ''} /><small>複数の宛先はカンマで区切ってください。</small></label>
           <div className="field-row">

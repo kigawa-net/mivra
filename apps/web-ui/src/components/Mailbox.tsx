@@ -53,7 +53,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const loadCounts = useCallback((signal: AbortSignal) => api.counts(mailbox.id, signal), [mailbox.id, revision]);
   const { data: counts } = useResource(loadCounts);
   const loadAliases = useCallback((signal: AbortSignal) => api.aliases(mailbox.id, signal), [mailbox.id, revision]);
-  const { data: aliases } = useResource(loadAliases);
+  const { data: aliases, error: aliasesError } = useResource(loadAliases);
   const aliasAddresses = useMemo(() => (aliases ?? []).map((a) => a.source_address), [aliases]);
   const fromOptions = useMemo(() => [mailbox.address, ...aliasAddresses], [mailbox.address, aliasAddresses]);
   const items = [...(data?.items ?? []), ...older];
@@ -216,6 +216,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       {(composing || reply || draft) ? <Compose
         mailbox={mailbox}
         fromOptions={fromOptions}
+        aliasesError={aliasesError ?? null}
         initial={draft ?? reply ?? undefined}
         title={draft ? '下書き' : reply ? '返信' : undefined}
         draftMailboxMessageId={draft?.mailboxMessageId}
