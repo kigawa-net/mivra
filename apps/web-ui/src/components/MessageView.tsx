@@ -22,8 +22,9 @@ export function MessageView({ id }: { id: string }) {
     })}</dl>
     <pre className="message-body">{body.content || 'テキスト本文はありません。'}</pre>
     {details.attachments.length > 0 && <section className="attachments"><h3>添付ファイル</h3>
-      <p className="muted">添付ファイルのダウンロードには現在対応していません。</p>
-      <ul>{details.attachments.map(file => <li key={file.id}>{file.filename} <small>({Math.ceil(file.size_bytes / 1024)} KB)</small></li>)}</ul>
+      <ul>{details.attachments.map(file => <li key={file.id}>
+        <a href={`/api/v1/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(file.id)}`} download={file.filename}>{file.filename}</a> <small>({Math.ceil(file.size_bytes / 1024)} KB)</small>
+      </li>)}</ul>
     </section>}
   </article>;
 }

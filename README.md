@@ -72,7 +72,8 @@ requests (API 401) redirect the browser to the Keycloak login page; see the
 Authentication section below.
 
 The message list shows the From address; the search box (`?q=`) matches the
-subject or the From address/display name across every folder.
+subject or the From address/display name across every folder. Attachments are
+downloaded from `GET /api/v1/messages/:id/attachments/:attachmentId`.
 
 Message actions in the list (mark read/unread, star, move to trash) call
 `PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` with `is_read`,
