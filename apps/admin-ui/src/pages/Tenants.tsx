@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { api, type Status, type Tenant } from '../api';
-import { LoadMore, Notice, StatusSelect } from '../components';
+import { EmptyState, LoadMore, Notice, PageHeader, StatusSelect, TableWrap } from '../components';
+import { formatDateTime } from '../format';
 import { errorText, usePagedList } from '../hooks';
 
 const STATUSES: readonly Status[] = ['active', 'suspended', 'deleted'];
@@ -28,40 +29,44 @@ export default function Tenants() {
 
   return (
     <section>
-      <h2>テナント</h2>
+      <PageHeader title="テナント" description="組織（テナント）の作成と状態を管理します。" />
       <form className="inline-form" onSubmit={create}>
         <label>テナント名<input value={name} onChange={(e) => setName(e.target.value)} required /></label>
         <button className="primary" type="submit">作成</button>
       </form>
       <Notice error={error || list.error} />
-      <table>
-        <thead><tr><th>ID</th><th>名前</th><th>状態</th><th>作成日時</th><th /></tr></thead>
-        <tbody>
-          {list.items.map((t) => (
-            <tr key={t.id}>
-              <td><code>{t.id}</code></td>
-              <td>
-                {editing === t.id
-                  ? <input value={draftName} onChange={(e) => setDraftName(e.target.value)} />
-                  : t.name}
-              </td>
-              <td><StatusSelect value={t.status} options={STATUSES} onChange={(s) => void setStatus(t.id, s)} /></td>
-              <td>{t.created_at}</td>
-              <td>
-                {editing === t.id ? (
-                  <>
-                    <button className="primary" onClick={saveName}>保存</button>{' '}
-                    <button onClick={() => setEditing(null)}>キャンセル</button>
-                  </>
-                ) : (
-                  <button onClick={() => { setEditing(t.id); setDraftName(t.name); }}>名前を変更</button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {!list.loading && list.items.length === 0 && <p className="empty">テナントがありません。</p>}
+      <TableWrap>
+        <table>
+          <thead><tr><th>ID</th><th>名前</th><th>状態</th><th>作成日時</th><th /></tr></thead>
+          <tbody>
+            {list.items.map((t) => (
+              <tr key={t.id}>
+                <td><code>{t.id}</code></td>
+                <td>
+                  {editing === t.id
+                    ? <input value={draftName} onChange={(e) => setDraftName(e.target.value)} />
+                    : t.name}
+                </td>
+                <td><StatusSelect value={t.status} options={STATUSES} onChange={(s) => void setStatus(t.id, s)} /></td>
+                <td>{formatDateTime(t.created_at)}</td>
+                <td>
+                  <div className="row-actions">
+                    {editing === t.id ? (
+                      <>
+                        <button className="primary" onClick={saveName}>保存</button>
+                        <button onClick={() => setEditing(null)}>キャンセル</button>
+                      </>
+                    ) : (
+                      <button onClick={() => { setEditing(t.id); setDraftName(t.name); }}>名前を変更</button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+      {!list.loading && list.items.length === 0 && <EmptyState icon="tenants" title="テナントがありません。" />}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
     </section>
   );

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { api, type Mailbox, type MailboxMember, type User } from '../api';
-import { LoadMore, Notice, StatusSelect, TenantSelect } from '../components';
+import { EmptyState, LoadMore, Notice, PageHeader, StatusSelect, TableWrap, TenantSelect } from '../components';
 import { errorText, usePagedList, useTenants } from '../hooks';
 
 const STATUSES = ['active', 'disabled'] as const;
@@ -92,7 +92,7 @@ export default function Mailboxes() {
 
   return (
     <section>
-      <h2>メールボックス</h2>
+      <PageHeader title="メールボックス" description="メールボックスの容量・状態・メンバーを管理します。" />
       <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setSelected(null); }} />
       {tenantId && (
         <form className="inline-form" onSubmit={create}>
@@ -103,35 +103,39 @@ export default function Mailboxes() {
       )}
       <Notice error={error || list.error} />
       {tenantId ? (
-        <table>
-          <thead><tr><th>アドレス</th><th>状態</th><th>使用量</th><th /></tr></thead>
-          <tbody>
-            {list.items.map((m) => (
-              <tr key={m.id}>
-                <td>{m.address}</td>
-                <td><StatusSelect value={m.status} options={STATUSES} onChange={(s) => void setStatus(m.id, s)} /></td>
-                <td>
-                  {Math.round(m.used_bytes / GIB)} / {Math.round(m.quota_bytes / GIB)} GiB{' '}
-                  {editingQuota === m.id ? (
-                    <>
-                      <input type="number" min="1" step="1" value={quotaDraft} onChange={(e) => setQuotaDraft(e.target.value)} style={{ width: '6em' }} />{' '}
-                      <button className="primary" onClick={() => saveQuota(m.id)}>保存</button>{' '}
-                      <button onClick={() => setEditingQuota(null)}>キャンセル</button>
-                    </>
-                  ) : (
-                    <button onClick={() => { setEditingQuota(m.id); setQuotaDraft(String(Math.round(m.quota_bytes / GIB))); }}>容量変更</button>
-                  )}
-                </td>
-                <td>
-                  <button onClick={() => void openMembers(m)}>メンバー</button>{' '}
-                  <button onClick={() => remove(m)}>削除</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : <p className="empty">テナントを選択してください。</p>}
-      {tenantId && !list.loading && list.items.length === 0 && <p className="empty">メールボックスがありません。</p>}
+        <TableWrap>
+          <table>
+            <thead><tr><th>アドレス</th><th>状態</th><th>使用量</th><th /></tr></thead>
+            <tbody>
+              {list.items.map((m) => (
+                <tr key={m.id}>
+                  <td>{m.address}</td>
+                  <td><StatusSelect value={m.status} options={STATUSES} onChange={(s) => void setStatus(m.id, s)} /></td>
+                  <td>
+                    {Math.round(m.used_bytes / GIB)} / {Math.round(m.quota_bytes / GIB)} GiB{' '}
+                    {editingQuota === m.id ? (
+                      <>
+                        <input className="quota-input" type="number" min="1" step="1" value={quotaDraft} onChange={(e) => setQuotaDraft(e.target.value)} />{' '}
+                        <button className="primary" onClick={() => saveQuota(m.id)}>保存</button>{' '}
+                        <button onClick={() => setEditingQuota(null)}>キャンセル</button>
+                      </>
+                    ) : (
+                      <button onClick={() => { setEditingQuota(m.id); setQuotaDraft(String(Math.round(m.quota_bytes / GIB))); }}>容量変更</button>
+                    )}
+                  </td>
+                  <td>
+                    <div className="row-actions">
+                      <button onClick={() => void openMembers(m)}>メンバー</button>
+                      <button className="danger" onClick={() => remove(m)}>削除</button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      ) : <EmptyState icon="tenants" title="テナントを選択してください。" />}
+      {tenantId && !list.loading && list.items.length === 0 && <EmptyState icon="mailboxes" title="メールボックスがありません。" />}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
 
       {selected && (
@@ -151,18 +155,20 @@ export default function Mailboxes() {
             </label>
             <button className="primary" type="submit">追加</button>
           </form>
-          <table>
-            <thead><tr><th>メール</th><th>名前</th><th>ロール</th><th /></tr></thead>
-            <tbody>
-              {members.map((m) => (
-                <tr key={m.id}>
-                  <td>{m.email}</td><td>{m.name ?? ''}</td><td>{m.role}</td>
-                  <td><button onClick={() => removeMember(m.user_id)}>解除</button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {members.length === 0 && <p className="empty">メンバーがいません。</p>}
+          <TableWrap>
+            <table>
+              <thead><tr><th>メール</th><th>名前</th><th>ロール</th><th /></tr></thead>
+              <tbody>
+                {members.map((m) => (
+                  <tr key={m.id}>
+                    <td>{m.email}</td><td>{m.name ?? ''}</td><td>{m.role}</td>
+                    <td><div className="row-actions"><button className="danger" onClick={() => removeMember(m.user_id)}>解除</button></div></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableWrap>
+          {members.length === 0 && <EmptyState icon="users" title="メンバーがいません。" />}
         </section>
       )}
     </section>

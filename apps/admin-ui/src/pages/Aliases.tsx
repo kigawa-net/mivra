@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { api, type Alias, type Mailbox } from '../api';
-import { LoadMore, Notice, TenantSelect } from '../components';
+import { EmptyState, LoadMore, Notice, PageHeader, TableWrap, TenantSelect } from '../components';
+import { formatDateTime } from '../format';
 import { errorText, usePagedList, useTenants } from '../hooks';
 
 export default function Aliases() {
@@ -32,8 +33,7 @@ export default function Aliases() {
 
   return (
     <section>
-      <h2>エイリアス</h2>
-      <p className="muted">別アドレス宛のメールを、既存のメールボックスに届けます。</p>
+      <PageHeader title="エイリアス" description="別アドレス宛のメールを、既存のメールボックスに届けます。" />
       <TenantSelect tenants={tenants.items} value={tenantId} onChange={setTenantId} />
       {tenantId && (
         <form className="inline-form" onSubmit={create}>
@@ -49,21 +49,23 @@ export default function Aliases() {
       )}
       <Notice error={error || list.error} />
       {tenantId ? (
-        <table>
-          <thead><tr><th>受け取るアドレス</th><th>届け先</th><th>作成日時</th><th /></tr></thead>
-          <tbody>
-            {list.items.map((a) => (
-              <tr key={a.id}>
-                <td>{a.source_address}</td>
-                <td>{a.mailbox_address}</td>
-                <td>{a.created_at}</td>
-                <td><button onClick={() => remove(a.id)}>削除</button></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : <p className="empty">テナントを選択してください。</p>}
-      {tenantId && !list.loading && list.items.length === 0 && <p className="empty">エイリアスがありません。</p>}
+        <TableWrap>
+          <table>
+            <thead><tr><th>受け取るアドレス</th><th>届け先</th><th>作成日時</th><th /></tr></thead>
+            <tbody>
+              {list.items.map((a) => (
+                <tr key={a.id}>
+                  <td>{a.source_address}</td>
+                  <td>{a.mailbox_address}</td>
+                  <td>{formatDateTime(a.created_at)}</td>
+                  <td><div className="row-actions"><button className="danger" onClick={() => remove(a.id)}>削除</button></div></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      ) : <EmptyState icon="tenants" title="テナントを選択してください。" />}
+      {tenantId && !list.loading && list.items.length === 0 && <EmptyState icon="aliases" title="エイリアスがありません。" />}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
     </section>
   );

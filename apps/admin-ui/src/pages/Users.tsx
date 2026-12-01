@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { api, ROLES, type Status, type User } from '../api';
-import { LoadMore, Notice, StatusSelect, TenantSelect } from '../components';
+import { EmptyState, LoadMore, Notice, PageHeader, StatusSelect, TableWrap, TenantSelect } from '../components';
 import { errorText, usePagedList, useTenants } from '../hooks';
 
 const STATUSES: readonly Status[] = ['active', 'suspended', 'deleted'];
@@ -51,7 +51,7 @@ export default function Users() {
 
   return (
     <section>
-      <h2>ユーザー</h2>
+      <PageHeader title="ユーザー" description="ユーザーのロール・所属テナント・状態を管理します。" />
       <TenantSelect tenants={tenants.items} value={tenantId} onChange={setTenantId} />
       <form className="inline-form" onSubmit={create}>
         {field('oidc_issuer', 'OIDC Issuer')}{field('oidc_subject', 'OIDC Subject')}{field('email', 'メール')}{field('name', '名前', false)}
@@ -69,44 +69,50 @@ export default function Users() {
         <button className="primary" type="submit">作成</button>
       </form>
       <Notice error={error || list.error} />
-      <table>
-        <thead><tr><th>メール</th><th>名前</th><th>テナント</th><th>ロール</th><th>状態</th><th /></tr></thead>
-        <tbody>
-          {list.items.map((u) => (editing === u.id ? (
-            <tr key={u.id}>
-              <td>{u.email}</td>
-              <td><input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></td>
-              <td>
-                <select value={draft.tenant_id} onChange={(e) => setDraft({ ...draft, tenant_id: e.target.value })}>
-                  <option value="">（なし）</option>
-                  {tenants.items.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                </select>
-              </td>
-              <td>
-                <select value={draft.role} onChange={(e) => setDraft({ ...draft, role: e.target.value })}>
-                  {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
-                </select>
-              </td>
-              <td>{u.status}</td>
-              <td>
-                <button className="primary" onClick={saveEdit}>保存</button>{' '}
-                <button onClick={() => setEditing(null)}>キャンセル</button>
-              </td>
-            </tr>
-          ) : (
-            <tr key={u.id}>
-              <td>{u.email}</td><td>{u.name ?? ''}</td>
-              <td>{u.tenant_id ? u.tenant_id.slice(0, 8) : '—'}</td><td>{u.role}</td>
-              <td><StatusSelect value={u.status} options={STATUSES} onChange={(status) => void run(() => api('PATCH', `/users/${u.id}`, { status }))} /></td>
-              <td>
-                <button onClick={() => startEdit(u)}>編集</button>{' '}
-                <button onClick={() => { if (window.confirm(`${u.email} を削除しますか?`)) void run(() => api('DELETE', `/users/${u.id}`)); }}>削除</button>
-              </td>
-            </tr>
-          )))}
-        </tbody>
-      </table>
-      {!list.loading && list.items.length === 0 && <p className="empty">ユーザーがありません。</p>}
+      <TableWrap>
+        <table>
+          <thead><tr><th>メール</th><th>名前</th><th>テナント</th><th>ロール</th><th>状態</th><th /></tr></thead>
+          <tbody>
+            {list.items.map((u) => (editing === u.id ? (
+              <tr key={u.id}>
+                <td>{u.email}</td>
+                <td><input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></td>
+                <td>
+                  <select value={draft.tenant_id} onChange={(e) => setDraft({ ...draft, tenant_id: e.target.value })}>
+                    <option value="">（なし）</option>
+                    {tenants.items.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                </td>
+                <td>
+                  <select value={draft.role} onChange={(e) => setDraft({ ...draft, role: e.target.value })}>
+                    {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                  </select>
+                </td>
+                <td>{u.status}</td>
+                <td>
+                  <div className="row-actions">
+                    <button className="primary" onClick={saveEdit}>保存</button>
+                    <button onClick={() => setEditing(null)}>キャンセル</button>
+                  </div>
+                </td>
+              </tr>
+            ) : (
+              <tr key={u.id}>
+                <td>{u.email}</td><td>{u.name ?? ''}</td>
+                <td>{u.tenant_id ? u.tenant_id.slice(0, 8) : '—'}</td><td>{u.role}</td>
+                <td><StatusSelect value={u.status} options={STATUSES} onChange={(status) => void run(() => api('PATCH', `/users/${u.id}`, { status }))} /></td>
+                <td>
+                  <div className="row-actions">
+                    <button onClick={() => startEdit(u)}>編集</button>
+                    <button className="danger" onClick={() => { if (window.confirm(`${u.email} を削除しますか?`)) void run(() => api('DELETE', `/users/${u.id}`)); }}>削除</button>
+                  </div>
+                </td>
+              </tr>
+            )))}
+          </tbody>
+        </table>
+      </TableWrap>
+      {!list.loading && list.items.length === 0 && <EmptyState icon="users" title="ユーザーがありません。" />}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
     </section>
   );
