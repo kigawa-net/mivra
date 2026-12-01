@@ -95,6 +95,7 @@ export type Queries = {
   listTrashMessages: (db: D1Database, mailboxId: string, limit?: number) => Promise<(MailboxMessageRow & { size_bytes: number })[]>;
   countTrashMessages: (db: D1Database, mailboxId: string) => Promise<number>;
   countUnreadByFolder: (db: D1Database, mailboxId: string) => Promise<{ folder: string; count: number }[]>;
+  markFolderRead: (db: D1Database, mailboxId: string, folder: string) => Promise<void>;
   findMessageById: (db: D1Database, messageId: string, tenantId: string) => Promise<MessageRow | null>;
   findMessageAddresses: (db: D1Database, messageId: string) => Promise<MessageAddressRow[]>;
   findMessageAttachments: (db: D1Database, messageId: string) => Promise<AttachmentRow[]>;
@@ -763,6 +764,13 @@ export const queries: Queries = {
       .bind(mailboxId, limit)
       .all<MailboxMessageRow & { size_bytes: number }>();
     return res.results;
+  },
+
+  async markFolderRead(db: D1Database, mailboxId: string, folder: string): Promise<void> {
+    await db
+      .prepare("UPDATE mailbox_messages SET is_read = 1 WHERE mailbox_id = ? AND folder = ? AND is_read = 0 AND deleted_at IS NULL")
+      .bind(mailboxId, folder)
+      .run();
   },
 
   async countUnreadByFolder(db: D1Database, mailboxId: string): Promise<{ folder: string; count: number }[]> {
