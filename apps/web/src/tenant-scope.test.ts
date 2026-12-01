@@ -723,3 +723,31 @@ describe('contact editing', () => {
     expect((await patch({})).status).toBe(400);
   });
 });
+
+describe('signature', () => {
+  function patch(body: unknown) {
+    return handleApiRequest(new Request('https://mail.example.com/api/v1/me', {
+      method: 'PATCH', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
+    }), env);
+  }
+
+  it('stores and clears the signature', async () => {
+    const update = vi.spyOn(queries, 'updateUserSignature').mockResolvedValue(undefined);
+    session('mailbox_member', 'tenant-b');
+
+    expect((await patch({ signature: '-- \nMe' })).status).toBe(200);
+    expect(update).toHaveBeenCalledWith(expect.anything(), 'user-1', '-- \nMe');
+
+    expect((await patch({ signature: null })).status).toBe(200);
+    expect(update).toHaveBeenLastCalledWith(expect.anything(), 'user-1', null);
+  });
+
+  it('rejects invalid signatures', async () => {
+    const update = vi.spyOn(queries, 'updateUserSignature').mockResolvedValue(undefined);
+    session('mailbox_member', 'tenant-b');
+    expect((await patch({ signature: 42 })).status).toBe(400);
+    expect((await patch({ signature: 'x'.repeat(2001) })).status).toBe(400);
+    expect((await patch({})).status).toBe(400);
+    expect(update).not.toHaveBeenCalled();
+  });
+});

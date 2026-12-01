@@ -20,6 +20,8 @@ export interface UserRow {
   name: string | null;
   role: 'platform_admin' | 'tenant_admin' | 'mailbox_owner' | 'mailbox_member' | 'viewer';
   status: 'active' | 'suspended' | 'deleted';
+  /** Appended by the composer; null when the user has no signature. */
+  signature?: string | null;
   created_at: string;
   updated_at: string;
 }

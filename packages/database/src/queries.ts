@@ -171,6 +171,7 @@ export type Queries = {
     }
   ) => Promise<void>;
   deleteUser: (db: D1Database, userId: string) => Promise<void>;
+  updateUserSignature: (db: D1Database, userId: string, signature: string | null) => Promise<void>;
 
   listDomains: (
     db: D1Database,
@@ -1312,6 +1313,13 @@ export const queries: Queries = {
     params.push(new Date().toISOString());
     params.push(userId);
     await db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).bind(...params).run();
+  },
+
+  async updateUserSignature(db: D1Database, userId: string, signature: string | null): Promise<void> {
+    await db
+      .prepare('UPDATE users SET signature = ?, updated_at = ? WHERE id = ?')
+      .bind(signature, new Date().toISOString(), userId)
+      .run();
   },
 
   async deleteUser(db: D1Database, userId: string): Promise<void> {
