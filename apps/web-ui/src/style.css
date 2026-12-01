@@ -697,3 +697,4 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   .message-actions { opacity: 1; }
 }
 .toast{position:fixed;right:24px;top:20px;z-index:50;background:#153d36;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;box-shadow:0 10px 24px rgba(10,30,20,.25);max-width:320px;overflow-wrap:anywhere}
+.move-select{font-size:11px;padding:3px 6px;border-radius:7px;max-width:110px}

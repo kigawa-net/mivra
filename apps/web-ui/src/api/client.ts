@@ -9,7 +9,7 @@ export interface MessageDetails {
   attachments: { id: string; filename: string; size_bytes: number; content_id: string | null; is_inline: number }[];
 }
 export interface SendAttachment { filename: string; contentType: string; data: string }
-export interface SendMail { mailboxId: string; from?: string; to: string[]; cc: string[]; subject: string; text: string; clientRequestId: string; draftMailboxMessageId?: string; attachments?: SendAttachment[] }
+export interface SendMail { mailboxId: string; from?: string; to: string[]; cc: string[]; bcc?: string[]; subject: string; text: string; clientRequestId: string; draftMailboxMessageId?: string; attachments?: SendAttachment[] }
 export interface DraftMail { from?: string; to: string[]; cc: string[]; subject: string; text: string }
 
 export class ApiError extends Error {
