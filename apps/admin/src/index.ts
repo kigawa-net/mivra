@@ -8,8 +8,12 @@ import { generateUuidV7, type ReceiveQueueMessage } from '@mivra/domain';
 import { StorageKeys, putR2Object } from '@mivra/storage';
 import type { DomainRow, MailboxRow, TenantRow, UserRow } from '@mivra/database';
 
+/** Default mailbox quota, matching the schema default (10 GiB). */
+const DEFAULT_MAILBOX_QUOTA_BYTES = 10 * 1024 * 1024 * 1024;
+
 export interface Env {
   DB: D1Database;
+  ASSETS?: Fetcher;
   MAIL_STORAGE: R2Bucket;
   RECEIVE_QUEUE: Queue<ReceiveQueueMessage>;
   /** Shared secret for the bulk import endpoint; the endpoint answers 503 when unset. */
@@ -23,6 +27,8 @@ export interface Env {
   ENVIRONMENT: string;
   COOKIE_NAME: string;
   SESSION_SECRET: string;
+  /** Days to keep admin_audit_log rows; the scheduled handler prunes older ones. */
+  AUDIT_RETENTION_DAYS?: string;
   KEYCLOAK_ISSUER_URL?: string;
   KEYCLOAK_CLIENT_ID?: string;
   KEYCLOAK_CLIENT_SECRET?: string;
@@ -57,6 +63,17 @@ function wantsHtml(request: Request): boolean {
   return request.method === 'GET' && (request.headers.get('Accept') ?? '').includes('text/html');
 }
 
+const API_PATH = /^\/(tenants|users|domains|mailboxes|aliases|audit)(\/|$)/;
+
+/** Serve the built admin UI. The SPA shell is returned for client-side routes; other files pass through. */
+async function serveUi(request: Request, assets: Fetcher, shell: boolean): Promise<Response> {
+  if (!shell) return assets.fetch(request);
+  const response = await assets.fetch(new Request(new URL('/index.html', request.url), request));
+  const headers = new Headers(response.headers);
+  headers.set('Cache-Control', 'no-store');
+  return new Response(response.body, { status: response.status, headers });
+}
+
 function redirectToLogin(url: URL): Response {
   return new Response(null, {
     status: 302,
@@ -85,7 +102,7 @@ async function handleLogin(request: Request, env: Env, pathname: string): Promis
       if (user) await queries.updateUserOidc(env.DB, user.id, issuer, subject);
     }
     if (!user || user.status !== 'active' || !canManagePlatform(user.role)) return null;
-    return { userId: user.id, email: user.email, role: user.role };
+    return { userId: user.id, email: user.email, role: user.role, tenantId: user.tenant_id ?? undefined };
   });
 }
 
@@ -108,6 +125,22 @@ function page<T extends { id: string; created_at: string }>(results: T[], limit:
 
 function validObject(body: unknown): body is Record<string, unknown> {
   return typeof body === 'object' && body !== null && !Array.isArray(body);
+}
+
+/**
+ * Minimal mailbox address check for the admin API. The domain must still match one of
+ * the tenant's registered domains (checked separately), so this only rejects obvious junk.
+ */
+function parseMailboxAddress(address: string): { localPart: string; domain: string } | null {
+  if (/\s/.test(address)) return null;
+  const at = address.lastIndexOf('@');
+  if (at <= 0 || at === address.length - 1) return null;
+  const localPart = address.slice(0, at);
+  const domain = address.slice(at + 1).toLowerCase();
+  if (localPart.length > 64 || domain.length > 255) return null;
+  if (!/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+$/.test(localPart)) return null;
+  if (!/^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$/.test(domain)) return null;
+  return { localPart, domain };
 }
 
 function log(event: string, fields: Record<string, unknown> = {}) {
@@ -227,7 +260,47 @@ async function handleImportMessage(request: Request, env: Env, url: URL): Promis
   return jsonResponse({ status: 'imported', messageId }, 201);
 }
 
+/**
+ * Durable record of a platform-admin mutation. Failures are swallowed (and logged) so an
+ * audit problem never turns a completed change into an error for the caller.
+ */
+async function audit(env: Env, session: SessionData, action: string, targetId?: string | null): Promise<void> {
+  try {
+    await queries.insertAuditLog(env.DB, {
+      id: generateUuidV7(),
+      actor_user_id: session.userId,
+      actor_email: session.email,
+      action,
+      target_id: targetId ?? null,
+      created_at: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error(JSON.stringify({
+      event: 'audit_log_failed',
+      action,
+      error: error instanceof Error ? error.message : String(error),
+    }));
+  }
+}
+
 export default {
+  /** Cron (see [triggers] in wrangler.toml): drop audit rows older than the retention window. */
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    const days = Number.parseInt(env.AUDIT_RETENTION_DAYS ?? '', 10);
+    const retention = Number.isFinite(days) && days > 0 ? days : 180;
+    const cutoff = new Date(Date.now() - retention * 86_400_000).toISOString();
+    ctx.waitUntil(
+      queries.deleteAuditLogBefore(env.DB, cutoff)
+        .then(() => log('admin_audit_pruned', { cutoff, retentionDays: retention }))
+        .catch((error: unknown) => {
+          console.error(JSON.stringify({
+            event: 'admin_audit_prune_failed',
+            error: error instanceof Error ? error.message : String(error),
+          }));
+        })
+    );
+  },
+
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const { pathname } = url;
@@ -243,7 +316,12 @@ export default {
       });
     }
 
-    // Bulk import: shared-secret token for the CLI; a platform_admin session is also accepted.
+    // Static UI files (JS/CSS/...) need no session; API-shaped paths never reach the asset binding.
+    if (env.ASSETS && (request.method === 'GET' || request.method === 'HEAD') && pathname !== '/' && !API_PATH.test(pathname)) {
+      return serveUi(request, env.ASSETS, false);
+    }
+
+    // Bulk import: shared-secret token / GitHub OIDC for relays and CI; a platform_admin session is also accepted.
     let importAuthorized = false;
     if (request.method === 'POST' && pathname === '/import/messages') {
       const presented = request.headers.get('X-Import-Token') ?? url.searchParams.get('token');
@@ -270,9 +348,24 @@ export default {
       // Browser navigations go to the login screen; API clients keep the JSON 401.
       return wantsHtml(request) ? redirectToLogin(url) : session;
     }
+    if (!session && !importAuthorized) return jsonResponse({ error: 'Unauthorized' }, 401);
+
+    // Authenticated browser navigation (Accept: text/html) gets the SPA; API clients fall through to JSON.
+    if (env.ASSETS && wantsHtml(request) && (pathname === '/' || API_PATH.test(pathname))) return serveUi(request, env.ASSETS, true);
+
+    const adminSession = session as SessionData;
 
     try {
       if (request.method === 'POST' && pathname === '/import/messages') return await handleImportMessage(request, env, url);
+      if (request.method === 'GET' && pathname === '/audit') {
+        const { limit, beforeCreatedAt } = getPagination(url);
+        const results = await queries.listAuditLog(env.DB, limit, beforeCreatedAt, {
+          action: url.searchParams.get('action') ?? undefined,
+          actor: url.searchParams.get('actor') ?? undefined,
+          targetId: url.searchParams.get('targetId') ?? undefined,
+        });
+        return jsonResponse(page(results, limit));
+      }
       if (request.method === 'GET' && pathname === '/tenants') {
         const { limit, beforeCreatedAt } = getPagination(url);
         const results = await queries.listTenants(env.DB, limit, beforeCreatedAt);
@@ -285,15 +378,27 @@ export default {
         const tenant: TenantRow = { id: generateUuidV7(), name: body.name.trim(), status: 'active', created_at: now, updated_at: now };
         await queries.insertTenant(env.DB, tenant);
         log('admin_tenant_created', { id: tenant.id });
+        await audit(env, adminSession, 'tenant.created', tenant.id);
         return jsonResponse({ success: true, data: { id: tenant.id } }, 201);
       }
 
       const tenantMatch = pathname.match(/^\/tenants\/([^/]+)$/);
       if (request.method === 'PATCH' && tenantMatch) {
         const body: unknown = await request.json();
-        if (!validObject(body) || !['active', 'suspended', 'deleted'].includes(String(body.status))) return jsonResponse({ error: 'Invalid status' }, 400);
-        await queries.updateTenantStatus(env.DB, tenantMatch[1], body.status as TenantRow['status']);
-        log('admin_tenant_status_updated', { id: tenantMatch[1], status: body.status });
+        if (!validObject(body)) return jsonResponse({ error: 'Invalid body' }, 400);
+        const updates: { name?: string; status?: TenantRow['status'] } = {};
+        if (body.status !== undefined) {
+          if (!['active', 'suspended', 'deleted'].includes(String(body.status))) return jsonResponse({ error: 'Invalid status' }, 400);
+          updates.status = body.status as TenantRow['status'];
+        }
+        if (body.name !== undefined) {
+          if (typeof body.name !== 'string' || !body.name.trim()) return jsonResponse({ error: 'Invalid name' }, 400);
+          updates.name = body.name.trim();
+        }
+        if (Object.keys(updates).length === 0) return jsonResponse({ error: 'No updatable fields' }, 400);
+        await queries.updateTenant(env.DB, tenantMatch[1], updates);
+        log('admin_tenant_updated', { id: tenantMatch[1], fields: Object.keys(updates) });
+        await audit(env, adminSession, 'tenant.updated', tenantMatch[1]);
         return jsonResponse({ success: true, data: { id: tenantMatch[1] } });
       }
 
@@ -305,26 +410,65 @@ export default {
       if (request.method === 'POST' && pathname === '/users') {
         const body: unknown = await request.json();
         if (!validObject(body) || typeof body.oidc_issuer !== 'string' || typeof body.oidc_subject !== 'string' || typeof body.email !== 'string' || !['platform_admin', 'tenant_admin', 'mailbox_owner', 'mailbox_member', 'viewer'].includes(String(body.role))) return jsonResponse({ error: 'Invalid user fields' }, 400);
+        const tenantId = typeof body.tenant_id === 'string' && body.tenant_id ? body.tenant_id : null;
+        if (!tenantId && body.role !== 'platform_admin') return jsonResponse({ error: 'tenant_id is required unless role is platform_admin' }, 400);
+        if (tenantId && !(await queries.findTenantById(env.DB, tenantId))) return jsonResponse({ error: 'Unknown tenant_id' }, 400);
         const user: Omit<UserRow, 'id' | 'created_at' | 'updated_at'> = {
+          tenant_id: tenantId,
           oidc_issuer: body.oidc_issuer, oidc_subject: body.oidc_subject, email: body.email,
           name: typeof body.name === 'string' ? body.name : null,
           role: body.role as UserRow['role'], status: body.status === 'suspended' ? 'suspended' : 'active',
         };
         const id = await queries.createUser(env.DB, user);
         log('admin_user_created', { id });
+        await audit(env, adminSession, 'user.created', id);
         return jsonResponse({ success: true, data: { id } }, 201);
       }
       const userMatch = pathname.match(/^\/users\/([^/]+)$/);
       if (request.method === 'PATCH' && userMatch) {
         const body: unknown = await request.json();
-        if (!validObject(body) || !['active', 'suspended', 'deleted'].includes(String(body.status))) return jsonResponse({ error: 'Invalid status' }, 400);
-        await queries.updateUserStatus(env.DB, userMatch[1], body.status as UserRow['status']);
-        log('admin_user_status_updated', { id: userMatch[1], status: body.status });
-        return jsonResponse({ success: true, data: { id: userMatch[1] } });
+        if (!validObject(body)) return jsonResponse({ error: 'Invalid body' }, 400);
+
+        const user = await queries.findUserById(env.DB, userMatch[1]);
+        if (!user) return jsonResponse({ error: 'User not found' }, 404);
+
+        const updates: { name?: string | null; role?: UserRow['role']; tenant_id?: string | null; status?: UserRow['status'] } = {};
+        if (body.status !== undefined) {
+          if (!['active', 'suspended', 'deleted'].includes(String(body.status))) return jsonResponse({ error: 'Invalid status' }, 400);
+          updates.status = body.status as UserRow['status'];
+        }
+        if (body.role !== undefined) {
+          if (!['platform_admin', 'tenant_admin', 'mailbox_owner', 'mailbox_member', 'viewer'].includes(String(body.role))) return jsonResponse({ error: 'Invalid role' }, 400);
+          updates.role = body.role as UserRow['role'];
+        }
+        if (body.name !== undefined) {
+          if (body.name !== null && typeof body.name !== 'string') return jsonResponse({ error: 'Invalid name' }, 400);
+          updates.name = typeof body.name === 'string' ? body.name : null;
+        }
+        if (body.tenant_id !== undefined) {
+          if (body.tenant_id !== null && typeof body.tenant_id !== 'string') return jsonResponse({ error: 'Invalid tenant_id' }, 400);
+          const tenantId = typeof body.tenant_id === 'string' && body.tenant_id ? body.tenant_id : null;
+          if (tenantId && !(await queries.findTenantById(env.DB, tenantId))) return jsonResponse({ error: 'Unknown tenant_id' }, 400);
+          updates.tenant_id = tenantId;
+        }
+        if (Object.keys(updates).length === 0) return jsonResponse({ error: 'No updatable fields' }, 400);
+
+        // Keep the invariant used at creation time: only platform_admin may be tenant-less.
+        const effectiveRole = updates.role ?? user.role;
+        const effectiveTenant = updates.tenant_id !== undefined ? updates.tenant_id : user.tenant_id;
+        if (effectiveRole !== 'platform_admin' && !effectiveTenant) {
+          return jsonResponse({ error: 'tenant_id is required unless role is platform_admin' }, 400);
+        }
+
+        await queries.updateUser(env.DB, user.id, updates);
+        log('admin_user_updated', { id: user.id, fields: Object.keys(updates) });
+        await audit(env, adminSession, 'user.updated', user.id);
+        return jsonResponse({ success: true, data: { id: user.id } });
       }
       if (request.method === 'DELETE' && userMatch) {
         await queries.deleteUser(env.DB, userMatch[1]);
         log('admin_user_deleted', { id: userMatch[1] });
+        await audit(env, adminSession, 'user.deleted', userMatch[1]);
         return jsonResponse({ success: true, data: { id: userMatch[1] } });
       }
 
@@ -341,20 +485,53 @@ export default {
         const domain: Omit<DomainRow, 'id' | 'created_at' | 'updated_at'> = {
           tenant_id: body.tenant_id, domain: body.domain,
           status: body.status === 'verified' || body.status === 'failed' || body.status === 'disabled' ? body.status : 'pending',
-          verification_token: typeof body.verification_token === 'string' ? body.verification_token : null,
+          // Generated so the operator has a TXT value to publish right away.
+          verification_token: typeof body.verification_token === 'string' && body.verification_token ? body.verification_token : `mivra-verify-${generateUuidV7()}`,
           dkim_verified: body.dkim_verified === 1 ? 1 : 0, dmarc_verified: body.dmarc_verified === 1 ? 1 : 0,
         };
         const id = await queries.createDomain(env.DB, domain);
         log('admin_domain_created', { id });
+        await audit(env, adminSession, 'domain.created', id);
         return jsonResponse({ success: true, data: { id } }, 201);
       }
       const domainMatch = pathname.match(/^\/domains\/([^/]+)$/);
       if (request.method === 'PATCH' && domainMatch) {
         const body: unknown = await request.json();
-        if (!validObject(body) || !['pending', 'verified', 'failed', 'disabled'].includes(String(body.status))) return jsonResponse({ error: 'Invalid status' }, 400);
-        await queries.updateDomainStatus(env.DB, domainMatch[1], body.status as DomainRow['status']);
-        log('admin_domain_status_updated', { id: domainMatch[1], status: body.status });
+        if (!validObject(body)) return jsonResponse({ error: 'Invalid body' }, 400);
+
+        const updates: { status?: DomainRow['status']; verification_token?: string | null; dkim_verified?: 0 | 1; dmarc_verified?: 0 | 1 } = {};
+        if (body.status !== undefined) {
+          if (!['pending', 'verified', 'failed', 'disabled'].includes(String(body.status))) return jsonResponse({ error: 'Invalid status' }, 400);
+          updates.status = body.status as DomainRow['status'];
+        }
+        if (body.verification_token !== undefined) {
+          if (body.verification_token !== null && typeof body.verification_token !== 'string') return jsonResponse({ error: 'Invalid verification_token' }, 400);
+          updates.verification_token = typeof body.verification_token === 'string' ? body.verification_token : null;
+        }
+        for (const flag of ['dkim_verified', 'dmarc_verified'] as const) {
+          const value = body[flag];
+          if (value === undefined) continue;
+          if (value === true || value === 1 || value === '1') updates[flag] = 1;
+          else if (value === false || value === 0 || value === '0') updates[flag] = 0;
+          else return jsonResponse({ error: `Invalid ${flag}` }, 400);
+        }
+        if (Object.keys(updates).length === 0) return jsonResponse({ error: 'No updatable fields' }, 400);
+
+        await queries.updateDomain(env.DB, domainMatch[1], updates);
+        log('admin_domain_updated', { id: domainMatch[1], fields: Object.keys(updates) });
+        await audit(env, adminSession, 'domain.updated', domainMatch[1]);
         return jsonResponse({ success: true, data: { id: domainMatch[1] } });
+      }
+      if (request.method === 'DELETE' && domainMatch) {
+        const domain = await queries.findDomainById(env.DB, domainMatch[1]);
+        if (!domain) return jsonResponse({ error: 'Domain not found' }, 404);
+        // Deleting a domain cascades its mailboxes (FK), so require them to be gone first.
+        const mailboxes = await queries.countMailboxesForDomain(env.DB, domain.id);
+        if (mailboxes > 0) return jsonResponse({ error: 'Domain still has mailboxes' }, 409);
+        await queries.deleteDomain(env.DB, domain.id);
+        log('admin_domain_deleted', { id: domain.id });
+        await audit(env, adminSession, 'domain.deleted', domain.id);
+        return jsonResponse({ success: true, data: { id: domain.id } });
       }
 
       if (request.method === 'GET' && pathname === '/mailboxes') {
@@ -364,13 +541,160 @@ export default {
         const results = await queries.listMailboxes(env.DB, tenantId, limit, beforeCreatedAt);
         return jsonResponse(page(results, limit));
       }
+      if (request.method === 'POST' && pathname === '/mailboxes') {
+        const body: unknown = await request.json();
+        if (!validObject(body) || typeof body.tenant_id !== 'string' || typeof body.address !== 'string' || !body.address.trim()) {
+          return jsonResponse({ error: 'tenant_id and address are required' }, 400);
+        }
+        const address = body.address.trim();
+        const parsed = parseMailboxAddress(address);
+        if (!parsed) return jsonResponse({ error: 'Invalid address' }, 400);
+
+        const tenant = await queries.findTenantById(env.DB, body.tenant_id);
+        if (!tenant) return jsonResponse({ error: 'Unknown tenant_id' }, 400);
+
+        // The address must use a domain that is registered to the same tenant.
+        const domain = await queries.findDomainByName(env.DB, parsed.domain);
+        if (!domain || domain.tenant_id !== tenant.id) {
+          return jsonResponse({ error: 'The address domain is not registered to this tenant' }, 400);
+        }
+
+        const existing = await queries.findMailboxByAddress(env.DB, address);
+        if (existing) return jsonResponse({ error: 'Mailbox already exists' }, 409);
+
+        const quotaBytes = typeof body.quota_bytes === 'number' && Number.isFinite(body.quota_bytes) && body.quota_bytes > 0
+          ? Math.floor(body.quota_bytes)
+          : DEFAULT_MAILBOX_QUOTA_BYTES;
+        const now = new Date().toISOString();
+        const mailbox: MailboxRow = {
+          id: generateUuidV7(), tenant_id: tenant.id, domain_id: domain.id, address,
+          quota_bytes: quotaBytes, used_bytes: 0,
+          status: body.status === 'disabled' ? 'disabled' : 'active',
+          created_at: now, updated_at: now,
+        };
+        await queries.insertMailbox(env.DB, mailbox);
+        log('admin_mailbox_created', { id: mailbox.id, tenantId: tenant.id });
+        await audit(env, adminSession, 'mailbox.created', mailbox.id);
+        return jsonResponse({ success: true, data: { id: mailbox.id } }, 201);
+      }
+
+      const mailboxMemberMatch = pathname.match(/^\/mailboxes\/([^/]+)\/members$/);
+      if (mailboxMemberMatch) {
+        const mailboxId = mailboxMemberMatch[1];
+        const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+        if (!mailbox) return jsonResponse({ error: 'Mailbox not found' }, 404);
+
+        if (request.method === 'GET') {
+          return jsonResponse({ items: await queries.listMailboxMembers(env.DB, mailboxId) });
+        }
+        if (request.method === 'POST') {
+          const body: unknown = await request.json();
+          if (!validObject(body) || typeof body.user_id !== 'string' || !['owner', 'member', 'viewer'].includes(String(body.role))) {
+            return jsonResponse({ error: 'user_id and role (owner|member|viewer) are required' }, 400);
+          }
+          const user = await queries.findUserById(env.DB, body.user_id);
+          if (!user) return jsonResponse({ error: 'Unknown user_id' }, 400);
+          const existing = await queries.findMailboxMember(env.DB, mailboxId, user.id);
+          if (existing) return jsonResponse({ error: 'User is already a member' }, 409);
+          const member = { id: generateUuidV7(), mailbox_id: mailboxId, user_id: user.id, role: body.role as 'owner' | 'member' | 'viewer', created_at: new Date().toISOString() };
+          await queries.insertMailboxMember(env.DB, member);
+          log('admin_mailbox_member_added', { mailboxId, userId: user.id, role: member.role });
+          await audit(env, adminSession, 'mailbox.member_added', mailboxId);
+          return jsonResponse({ success: true, data: { id: member.id } }, 201);
+        }
+        return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, POST' } });
+      }
+
+      const mailboxMemberDeleteMatch = pathname.match(/^\/mailboxes\/([^/]+)\/members\/([^/]+)$/);
+      if (request.method === 'DELETE' && mailboxMemberDeleteMatch) {
+        const [, mailboxId, userId] = mailboxMemberDeleteMatch;
+        await queries.deleteMailboxMember(env.DB, mailboxId, userId);
+        log('admin_mailbox_member_removed', { mailboxId, userId });
+        await audit(env, adminSession, 'mailbox.member_removed', mailboxId);
+        return jsonResponse({ success: true, data: { mailboxId, userId } });
+      }
+
+      if (request.method === 'GET' && pathname === '/aliases') {
+        const tenantId = url.searchParams.get('tenantId');
+        if (!tenantId) return jsonResponse({ error: 'tenantId is required' }, 400);
+        const { limit, beforeCreatedAt } = getPagination(url);
+        const results = await queries.listAliases(env.DB, tenantId, limit, beforeCreatedAt);
+        return jsonResponse(page(results, limit));
+      }
+      if (request.method === 'POST' && pathname === '/aliases') {
+        const body: unknown = await request.json();
+        if (!validObject(body) || typeof body.tenant_id !== 'string' || typeof body.source_address !== 'string' || typeof body.mailbox_id !== 'string') {
+          return jsonResponse({ error: 'tenant_id, source_address and mailbox_id are required' }, 400);
+        }
+        const sourceAddress = body.source_address.trim();
+        const parsed = parseMailboxAddress(sourceAddress);
+        if (!parsed) return jsonResponse({ error: 'Invalid source_address' }, 400);
+
+        const tenant = await queries.findTenantById(env.DB, body.tenant_id);
+        if (!tenant) return jsonResponse({ error: 'Unknown tenant_id' }, 400);
+
+        const domain = await queries.findDomainByName(env.DB, parsed.domain);
+        if (!domain || domain.tenant_id !== tenant.id) {
+          return jsonResponse({ error: 'The source domain is not registered to this tenant' }, 400);
+        }
+
+        const mailbox = await queries.findMailboxById(env.DB, body.mailbox_id);
+        if (!mailbox || mailbox.tenant_id !== tenant.id) {
+          return jsonResponse({ error: 'Unknown mailbox_id' }, 400);
+        }
+
+        // One address cannot be both a mailbox and an alias.
+        const clash = await queries.findMailboxByAddress(env.DB, sourceAddress);
+        if (clash) return jsonResponse({ error: 'Address is already in use' }, 409);
+
+        const alias = { id: generateUuidV7(), tenant_id: tenant.id, source_address: sourceAddress, mailbox_id: mailbox.id, created_at: new Date().toISOString() };
+        await queries.insertAlias(env.DB, alias);
+        log('admin_alias_created', { id: alias.id, tenantId: tenant.id, mailboxId: mailbox.id });
+        await audit(env, adminSession, 'alias.created', alias.id);
+        return jsonResponse({ success: true, data: { id: alias.id } }, 201);
+      }
+      const aliasMatch = pathname.match(/^\/aliases\/([^/]+)$/);
+      if (request.method === 'DELETE' && aliasMatch) {
+        await queries.deleteAlias(env.DB, aliasMatch[1]);
+        log('admin_alias_deleted', { id: aliasMatch[1] });
+        await audit(env, adminSession, 'alias.deleted', aliasMatch[1]);
+        return jsonResponse({ success: true, data: { id: aliasMatch[1] } });
+      }
+
       const mailboxMatch = pathname.match(/^\/mailboxes\/([^/]+)$/);
       if (request.method === 'PATCH' && mailboxMatch) {
         const body: unknown = await request.json();
-        if (!validObject(body) || !['active', 'disabled'].includes(String(body.status))) return jsonResponse({ error: 'Invalid status' }, 400);
-        await queries.updateMailboxStatus(env.DB, mailboxMatch[1], body.status as MailboxRow['status']);
-        log('admin_mailbox_status_updated', { id: mailboxMatch[1], status: body.status });
+        if (!validObject(body)) return jsonResponse({ error: 'Invalid body' }, 400);
+        const updates: { status?: MailboxRow['status']; quota_bytes?: number } = {};
+        if (body.status !== undefined) {
+          if (!['active', 'disabled'].includes(String(body.status))) return jsonResponse({ error: 'Invalid status' }, 400);
+          updates.status = body.status as MailboxRow['status'];
+        }
+        if (body.quota_bytes !== undefined) {
+          const quota = body.quota_bytes;
+          if (typeof quota !== 'number' || !Number.isFinite(quota) || quota <= 0) return jsonResponse({ error: 'Invalid quota_bytes' }, 400);
+          updates.quota_bytes = Math.floor(quota);
+        }
+        if (Object.keys(updates).length === 0) return jsonResponse({ error: 'No updatable fields' }, 400);
+        await queries.updateMailbox(env.DB, mailboxMatch[1], updates);
+        log('admin_mailbox_updated', { id: mailboxMatch[1], fields: Object.keys(updates) });
+        await audit(env, adminSession, 'mailbox.updated', mailboxMatch[1]);
         return jsonResponse({ success: true, data: { id: mailboxMatch[1] } });
+      }
+      if (request.method === 'DELETE' && mailboxMatch) {
+        const mailbox = await queries.findMailboxById(env.DB, mailboxMatch[1]);
+        if (!mailbox) return jsonResponse({ error: 'Mailbox not found' }, 404);
+        // Refuse while data still points at the mailbox (delivery would silently break).
+        const [messages, aliases] = await Promise.all([
+          queries.countMailboxMessagesByMailbox(env.DB, mailbox.id),
+          queries.countAliasesForMailbox(env.DB, mailbox.id),
+        ]);
+        if (messages > 0) return jsonResponse({ error: 'Mailbox still has messages' }, 409);
+        if (aliases > 0) return jsonResponse({ error: 'Mailbox still has aliases' }, 409);
+        await queries.deleteMailbox(env.DB, mailbox.id);
+        log('admin_mailbox_deleted', { id: mailbox.id });
+        await audit(env, adminSession, 'mailbox.deleted', mailbox.id);
+        return jsonResponse({ success: true, data: { id: mailbox.id } });
       }
       return jsonResponse({ error: 'Not found' }, 404);
     } catch (error) {

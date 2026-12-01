@@ -60,3 +60,39 @@ jobs:
           pnpm --filter mivra-parser exec wrangler deploy $ENV_FLAG
           pnpm --filter mivra-sender exec wrangler deploy $ENV_FLAG
           pnpm --filter mivra-ses-events exec wrangler deploy $ENV_FLAG
+
+      # デプロイ後に公開エンドポイントを叩いて、404/5xx を検知する(2026-11-30 の巻き戻し事故の再発防止)。
+      # Cloudflare の反映直後は数秒かかることがあるので、数回リトライする。
+      - name: Smoke test (${{ steps.env.outputs.target }})
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.env.outputs.target }}" = "production" ]; then
+            WEB="mivra.kigawa.net"
+            ADMIN="mivra-admin.kigawa.net"
+          else
+            WEB="mivra-staging.kigawa.net"
+            ADMIN="mivra-admin-staging.kigawa.net"
+          fi
+          check() {
+            local url="$1" expect="$2"
+            for i in $(seq 1 10); do
+              body=$(curl -sS -H 'Accept: application/json' --max-time 10 "$url" || true)
+              if printf '%s' "$body" | grep -q "$expect"; then
+                echo "OK $url -> $body"
+                return 0
+              fi
+              echo "retry $i: $url -> ${body:0:120}"
+              sleep 3
+            done
+            echo "FAIL $url did not return '$expect'" >&2
+            return 1
+          }
+          check "https://$WEB/api/v1/health" '"status":"healthy"'
+          check "https://$ADMIN/health" '"status":"healthy"'
+          # 未認証のブラウザ遷移はログインへ 302 する(SPA が配信されていることの確認)
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Accept: text/html' --max-time 10 "https://$ADMIN/users")
+          if [ "$code" != "302" ]; then
+            echo "FAIL https://$ADMIN/users expected 302, got $code" >&2
+            exit 1
+          fi
+          echo "OK https://$ADMIN/users -> $code"

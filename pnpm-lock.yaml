@@ -50,6 +50,35 @@ importers:
       '@mivra/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+    devDependencies:
+      admin-ui:
+        specifier: workspace:*
+        version: link:../admin-ui
+
+  apps/admin-ui:
+    dependencies:
+      react:
+        specifier: 19.2.7
+        version: 19.2.7
+      react-dom:
+        specifier: 19.2.7
+        version: 19.2.7(react@19.2.7)
+      react-router-dom:
+        specifier: 7.13.1
+        version: 7.13.1(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+    devDependencies:
+      '@types/react':
+        specifier: 19.2.17
+        version: 19.2.17
+      '@types/react-dom':
+        specifier: 19.2.3
+        version: 19.2.3(@types/react@19.2.17)
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+      vite:
+        specifier: ^5.4.21
+        version: 5.4.21(@types/node@22.20.5)
 
   apps/parser:
     dependencies:
@@ -195,6 +224,8 @@ importers:
       tsx:
         specifier: ^4.19.0
         version: 4.23.15
+
+  tools/external-ingest: {}
 
   tools/imap-import:
     dependencies:

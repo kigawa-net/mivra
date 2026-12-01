@@ -5,7 +5,7 @@ Mivra is a modern, high-reliability, multi-domain and multi-tenant webmail platf
 ## Overview & Architecture
 
 - **Web & API Worker (`apps/web`)**: Serves web static assets and REST API endpoints (`/api/v1/*`), with Keycloak OIDC authentication (authorization code + PKCE). Unauthenticated browser requests are redirected to the Keycloak login page; API requests receive JSON 401s.
-- **Admin Worker (`apps/admin`)**: Platform-admin operations API (user and mailbox management) with the same Keycloak OIDC flow. The web and admin Workers share `SESSION_SECRET` and the `mivra_session` cookie, so a login on either Worker authenticates requests on both.
+- **Admin Worker (`apps/admin`)**: Platform-admin operations API (user and mailbox management) with the same Keycloak OIDC flow. The web and admin Workers share `SESSION_SECRET` and the `mivra_session` cookie, so a login on either Worker authenticates requests on both. The Worker also serves the admin SPA (`apps/admin-ui`) at `/`: browser navigations (`Accept: text/html`) get the UI shell, while API clients (`Accept: application/json`) get JSON on the same paths.
 - **Receiver Worker (`apps/receiver`)**: Receives incoming emails from Cloudflare Email Routing, validates recipient and mailbox quotas, saves raw MIME `.eml` to Cloudflare R2, and enqueues parsing jobs.
 - **Parser Worker (`apps/parser`)**: Consumes incoming mail events from Cloudflare Queues, parses MIME headers and body parts, stores attachments in Cloudflare R2, and commits metadata to Cloudflare D1.
 - **Sender Worker (`apps/sender`)**: Consumes outbound mail jobs from Cloudflare Queues and reliably delivers raw MIME messages via Amazon SES API v2.
@@ -16,6 +16,7 @@ Mivra is a modern, high-reliability, multi-domain and multi-tenant webmail platf
 .
 ├── apps/
 │   ├── admin/        # Platform-admin Worker (user & mailbox management)
+│   ├── admin-ui/     # React / Vite admin SPA (served by the admin Worker)
 │   ├── web/          # API Worker & generated SPA assets
 │   ├── web-ui/       # React / Vite mailbox SPA
 │   ├── receiver/     # Email Routing receiver Worker
@@ -70,6 +71,12 @@ endpoints and sends the session cookie with every request. Unauthenticated
 requests (API 401) redirect the browser to the Keycloak login page; see the
 Authentication section below.
 
+Message actions in the list (mark read/unread, star, move to trash) call
+`PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` with `is_read`,
+`is_starred` or `folder`. `DELETE` on the same path permanently removes a message
+that is already in the trash: when no other mailbox references it, the R2 objects
+(raw, body text/HTML, attachments) are deleted too.
+
 ```bash
 # Generate apps/web/public/index.html and hashed assets
 pnpm -F web-ui build
@@ -97,6 +104,11 @@ and the `mivra_session` cookie, so a login on either Worker authenticates reques
   pre-registered; the web Worker accepts any `active` user.
 - `POST /auth/logout` clears the cookie and redirects to login with `prompt=login`
   to prevent silent SSO re-login.
+- The session carries the user's `tenant_id` (NULL for `platform_admin`). Every
+  non-platform role is confined to its tenant: messages, mailboxes and sends from
+  another tenant are rejected with 403, and a session without a tenant claim is
+  denied (re-login picks the claim up). A `tenant_admin` sees every mailbox of
+  their tenant in `GET /api/v1/mailboxes`; other roles see their memberships.
 - The admin Worker additionally requires the `platform_admin` realm role
   (`POST /users` is how users are created).
 
@@ -105,10 +117,27 @@ and the `mivra_session` cookie, so a login on either Worker authenticates reques
 The admin Worker (`apps/admin`) is a JSON API for platform operations. All routes
 require an authenticated `platform_admin` session:
 
-- Tenants: `GET/POST /tenants`, `PATCH /tenants/:id`
-- Users: `GET/POST /users`, `PATCH/DELETE /users/:id` (filter with `?tenantId=`)
-- Domains: `GET/POST /domains?tenantId=`, `PATCH /domains/:id`
-- Mailboxes: `GET /mailboxes?tenantId=`, `PATCH /mailboxes/:id`
+- Tenants: `GET/POST /tenants`, `PATCH /tenants/:id` (`name`, `status`)
+- Users: `GET/POST /users`, `PATCH/DELETE /users/:id` (filter with `?tenantId=`;
+  `tenant_id` is required on create unless the role is `platform_admin`;
+  `PATCH` accepts `status`, `role`, `tenant_id` and `name`)
+- Domains: `GET/POST /domains?tenantId=`, `PATCH /domains/:id`, `DELETE /domains/:id`
+  (`POST` generates a `verification_token` when omitted; `PATCH` accepts `status`,
+  `verification_token`, `dkim_verified`, `dmarc_verified`; `DELETE` returns 409 while
+  the domain still has mailboxes)
+- Mailboxes: `GET/POST /mailboxes?tenantId=`, `PATCH /mailboxes/:id` (`status`, `quota_bytes`),
+  `DELETE /mailboxes/:id` (409 while it has messages or aliases),
+  `GET/POST /mailboxes/:id/members`, `DELETE /mailboxes/:id/members/:userId`
+  (`POST /mailboxes` requires `tenant_id` + `address` and the address domain must
+  be registered to that tenant; `quota_bytes` defaults to 10 GiB)
+- Aliases: `GET/POST /aliases?tenantId=`, `DELETE /aliases/:id`
+  (`POST /aliases` requires `tenant_id`, `source_address` and `mailbox_id`; the
+  source domain must be registered to the tenant and the address must not already
+  be a mailbox)
+- Audit log: `GET /audit` — durable record of admin mutations (actor, action,
+  target, time). Filters: `?action=` (prefix), `?actor=` (substring of the email),
+  `?targetId=` (exact). Written automatically; an audit failure never fails the request.
+  A daily cron (`scheduled()`) prunes rows older than `AUDIT_RETENTION_DAYS` (default 180).
 
 List endpoints use cursor pagination (`?limit=&before_cursor=`) and return
 `{ items, nextCursor, hasMore }`. `GET /health` is unauthenticated.

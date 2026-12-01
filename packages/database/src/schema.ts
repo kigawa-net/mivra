@@ -13,6 +13,7 @@ export interface TenantRow {
 
 export interface UserRow {
   id: string; // UUIDv7
+  tenant_id: string | null; // NULL for platform-wide users (platform_admin)
   oidc_issuer: string;
   oidc_subject: string;
   email: string;
@@ -60,6 +61,16 @@ export interface AliasRow {
   tenant_id: string;
   source_address: string;
   mailbox_id: string;
+  created_at: string;
+}
+
+/** One platform-admin mutation. Written by the admin Worker after a successful change. */
+export interface AuditLogRow {
+  id: string; // UUIDv7
+  actor_user_id: string;
+  actor_email: string;
+  action: string;
+  target_id: string | null;
   created_at: string;
 }
 

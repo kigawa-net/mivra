@@ -5,6 +5,8 @@ import type {
   MailboxRow,
   ImportRecordRow,
   MailboxMemberRow,
+  AliasRow,
+  AuditLogRow,
   MessageRow,
   MailboxMessageRow,
   MessageAddressRow,
@@ -36,11 +38,44 @@ export type Queries = {
   updateUserOidc: (db: D1Database, userId: string, oidcIssuer: string, oidcSubject: string) => Promise<void>;
   insertUser: (db: D1Database, user: UserRow) => Promise<void>;
   findDomainByName: (db: D1Database, domain: string) => Promise<DomainRow | null>;
+  findDomainById: (db: D1Database, id: string) => Promise<DomainRow | null>;
+  countMailboxesForDomain: (db: D1Database, domainId: string) => Promise<number>;
+  deleteDomain: (db: D1Database, id: string) => Promise<void>;
   findMailboxByAddress: (db: D1Database, address: string) => Promise<MailboxRow | null>;
   findMailboxById: (db: D1Database, id: string) => Promise<MailboxRow | null>;
   getMailboxesForUser: (db: D1Database, userId: string) => Promise<(MailboxRow & { member_role: MailboxMemberRow['role'] })[]>;
+  getMailboxesForTenantUser: (
+    db: D1Database,
+    tenantId: string,
+    userId: string
+  ) => Promise<(MailboxRow & { member_role: MailboxMemberRow['role'] | null })[]>;
   verifyUserMailboxAccess: (db: D1Database, userId: string, mailboxId: string) => Promise<MailboxMemberRow['role'] | null>;
-  listMailboxMessages: (db: D1Database, mailboxId: string, folder: string, limit?: number, beforeCreatedAt?: string) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status'] })[]>;
+  insertMailbox: (db: D1Database, mailbox: MailboxRow) => Promise<void>;
+  deleteMailbox: (db: D1Database, id: string) => Promise<void>;
+  countMailboxMessagesByMailbox: (db: D1Database, mailboxId: string) => Promise<number>;
+  countAliasesForMailbox: (db: D1Database, mailboxId: string) => Promise<number>;
+  listMailboxMembers: (db: D1Database, mailboxId: string) => Promise<(MailboxMemberRow & { email: string; name: string | null })[]>;
+  findMailboxMember: (db: D1Database, mailboxId: string, userId: string) => Promise<MailboxMemberRow | null>;
+  insertMailboxMember: (db: D1Database, member: MailboxMemberRow) => Promise<void>;
+  deleteMailboxMember: (db: D1Database, mailboxId: string, userId: string) => Promise<void>;
+  listAliases: (
+    db: D1Database,
+    tenantId: string,
+    limit?: number,
+    beforeCreatedAt?: string
+  ) => Promise<(AliasRow & { mailbox_address: string })[]>;
+  insertAlias: (db: D1Database, alias: AliasRow) => Promise<void>;
+  deleteAlias: (db: D1Database, id: string) => Promise<void>;
+
+  insertAuditLog: (db: D1Database, entry: AuditLogRow) => Promise<void>;
+  deleteAuditLogBefore: (db: D1Database, cutoff: string) => Promise<void>;
+  listAuditLog: (
+    db: D1Database,
+    limit?: number,
+    beforeCreatedAt?: string,
+    filters?: { action?: string; actor?: string; targetId?: string }
+  ) => Promise<AuditLogRow[]>;
+  listMailboxMessages: (db: D1Database, mailboxId: string, folder: string, limit?: number, beforeCreatedAt?: string, search?: string) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status'] })[]>;
   getMessageDetails: (db: D1Database, messageId: string) => Promise<{ message: MessageRow; addresses: MessageAddressRow[]; attachments: AttachmentRow[] } | null>;
   insertMessage: (db: D1Database, message: MessageRow) => Promise<void>;
   insertMailboxMessage: (db: D1Database, mailboxMessage: MailboxMessageRow) => Promise<void>;
@@ -52,6 +87,10 @@ export type Queries = {
   insertDeliveryEvent: (db: D1Database, event: DeliveryEventRow) => Promise<void>;
   countMailboxMessages: (db: D1Database, mailboxId: string, folder: string) => Promise<number>;
   updateMailboxMessage: (db: D1Database, mailboxMessageId: string, updates: { is_read?: boolean; is_starred?: boolean; folder?: string; deleted_at?: string | null }) => Promise<void>;
+  findMailboxMessage: (db: D1Database, mailboxId: string, id: string) => Promise<MailboxMessageRow | null>;
+  deleteMailboxMessage: (db: D1Database, id: string) => Promise<void>;
+  countMailboxMessagesForMessage: (db: D1Database, messageId: string) => Promise<number>;
+  decrementMailboxUsedBytes: (db: D1Database, mailboxId: string, bytes: number) => Promise<void>;
   findMessageById: (db: D1Database, messageId: string, tenantId: string) => Promise<MessageRow | null>;
   findMessageAddresses: (db: D1Database, messageId: string) => Promise<MessageAddressRow[]>;
   findMessageAttachments: (db: D1Database, messageId: string) => Promise<AttachmentRow[]>;
@@ -64,12 +103,13 @@ export type Queries = {
     limit?: number,
     beforeCreatedAt?: string
   ) => Promise<TenantRow[]>;
-  updateTenantStatus: (
+  updateTenant: (
     db: D1Database,
     tenantId: string,
-    status: 'active' | 'suspended' | 'deleted'
+    updates: { name?: string; status?: 'active' | 'suspended' | 'deleted' }
   ) => Promise<void>;
 
+  // users.tenant_id は platform_admin では NULL。tenantId で絞り込める。
   listUsers: (
     db: D1Database,
     tenantId?: string,
@@ -80,10 +120,15 @@ export type Queries = {
     db: D1Database,
     user: Omit<UserRow, 'id' | 'created_at' | 'updated_at'>
   ) => Promise<string>;
-  updateUserStatus: (
+  updateUser: (
     db: D1Database,
     userId: string,
-    status: 'active' | 'suspended' | 'deleted'
+    updates: {
+      name?: string | null;
+      role?: UserRow['role'];
+      tenant_id?: string | null;
+      status?: UserRow['status'];
+    }
   ) => Promise<void>;
   deleteUser: (db: D1Database, userId: string) => Promise<void>;
 
@@ -97,10 +142,15 @@ export type Queries = {
     db: D1Database,
     domain: Omit<DomainRow, 'id' | 'created_at' | 'updated_at'>
   ) => Promise<string>;
-  updateDomainStatus: (
+  updateDomain: (
     db: D1Database,
     domainId: string,
-    status: DomainRow['status']
+    updates: {
+      status?: DomainRow['status'];
+      verification_token?: string | null;
+      dkim_verified?: 0 | 1;
+      dmarc_verified?: 0 | 1;
+    }
   ) => Promise<void>;
 
   listMailboxes: (
@@ -109,10 +159,10 @@ export type Queries = {
     limit?: number,
     beforeCreatedAt?: string
   ) => Promise<MailboxRow[]>;
-  updateMailboxStatus: (
+  updateMailbox: (
     db: D1Database,
     mailboxId: string,
-    status: 'active' | 'disabled'
+    updates: { status?: 'active' | 'disabled'; quota_bytes?: number }
   ) => Promise<void>;
 
   findImportRecord: (db: D1Database, tenantId: string, dedupKey: string) => Promise<ImportRecordRow | null>;
@@ -180,10 +230,11 @@ export const queries: Queries = {
   async insertUser(db: D1Database, user: UserRow): Promise<void> {
     await db
       .prepare(
-        'INSERT INTO users (id, oidc_issuer, oidc_subject, email, name, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO users (id, tenant_id, oidc_issuer, oidc_subject, email, name, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       )
       .bind(
         user.id,
+        user.tenant_id ?? null,
         user.oidc_issuer,
         user.oidc_subject,
         user.email,
@@ -199,6 +250,22 @@ export const queries: Queries = {
   // Domain queries
   async findDomainByName(db: D1Database, domain: string): Promise<DomainRow | null> {
     return await db.prepare('SELECT * FROM domains WHERE domain = ?').bind(domain).first<DomainRow>();
+  },
+
+  async findDomainById(db: D1Database, id: string): Promise<DomainRow | null> {
+    return await db.prepare('SELECT * FROM domains WHERE id = ?').bind(id).first<DomainRow>();
+  },
+
+  async countMailboxesForDomain(db: D1Database, domainId: string): Promise<number> {
+    const res = await db
+      .prepare('SELECT COUNT(*) as count FROM mailboxes WHERE domain_id = ?')
+      .bind(domainId)
+      .first<{ count: number }>();
+    return res?.count ?? 0;
+  },
+
+  async deleteDomain(db: D1Database, id: string): Promise<void> {
+    await db.prepare('DELETE FROM domains WHERE id = ?').bind(id).run();
   },
 
   // Mailbox queries
@@ -240,6 +307,26 @@ export const queries: Queries = {
     return res.results;
   },
 
+  // Tenant admins manage every mailbox of their tenant, whether or not they are a member.
+  async getMailboxesForTenantUser(
+    db: D1Database,
+    tenantId: string,
+    userId: string
+  ): Promise<(MailboxRow & { member_role: MailboxMemberRow['role'] | null })[]> {
+    const res = await db
+      .prepare(
+        `SELECT m.*, mm.role as member_role
+         FROM mailboxes m
+         LEFT JOIN mailbox_members mm ON mm.mailbox_id = m.id AND mm.user_id = ?
+         WHERE m.tenant_id = ? AND m.status = 'active'
+         ORDER BY m.address ASC`
+      )
+      .bind(userId, tenantId)
+      .all<MailboxRow & { member_role: MailboxMemberRow['role'] | null }>();
+
+    return res.results;
+  },
+
   async verifyUserMailboxAccess(
     db: D1Database,
     userId: string,
@@ -253,13 +340,176 @@ export const queries: Queries = {
     return res ? res.role : null;
   },
 
+  async insertMailbox(db: D1Database, mailbox: MailboxRow): Promise<void> {
+    await db
+      .prepare(
+        'INSERT INTO mailboxes (id, tenant_id, domain_id, address, quota_bytes, used_bytes, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      )
+      .bind(
+        mailbox.id,
+        mailbox.tenant_id,
+        mailbox.domain_id,
+        mailbox.address,
+        mailbox.quota_bytes,
+        mailbox.used_bytes,
+        mailbox.status,
+        mailbox.created_at,
+        mailbox.updated_at
+      )
+      .run();
+  },
+
+  async deleteMailbox(db: D1Database, id: string): Promise<void> {
+    await db.prepare('DELETE FROM mailboxes WHERE id = ?').bind(id).run();
+  },
+
+  async countMailboxMessagesByMailbox(db: D1Database, mailboxId: string): Promise<number> {
+    const res = await db
+      .prepare('SELECT COUNT(*) as count FROM mailbox_messages WHERE mailbox_id = ?')
+      .bind(mailboxId)
+      .first<{ count: number }>();
+    return res?.count ?? 0;
+  },
+
+  async countAliasesForMailbox(db: D1Database, mailboxId: string): Promise<number> {
+    const res = await db
+      .prepare('SELECT COUNT(*) as count FROM aliases WHERE mailbox_id = ?')
+      .bind(mailboxId)
+      .first<{ count: number }>();
+    return res?.count ?? 0;
+  },
+
+  async listMailboxMembers(
+    db: D1Database,
+    mailboxId: string
+  ): Promise<(MailboxMemberRow & { email: string; name: string | null })[]> {
+    const res = await db
+      .prepare(
+        `SELECT mm.*, u.email, u.name
+         FROM mailbox_members mm
+         INNER JOIN users u ON u.id = mm.user_id
+         WHERE mm.mailbox_id = ?
+         ORDER BY mm.created_at ASC`
+      )
+      .bind(mailboxId)
+      .all<MailboxMemberRow & { email: string; name: string | null }>();
+    return res.results;
+  },
+
+  async findMailboxMember(db: D1Database, mailboxId: string, userId: string): Promise<MailboxMemberRow | null> {
+    return await db
+      .prepare('SELECT * FROM mailbox_members WHERE mailbox_id = ? AND user_id = ?')
+      .bind(mailboxId, userId)
+      .first<MailboxMemberRow>();
+  },
+
+  async insertMailboxMember(db: D1Database, member: MailboxMemberRow): Promise<void> {
+    await db
+      .prepare(
+        'INSERT INTO mailbox_members (id, mailbox_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)'
+      )
+      .bind(member.id, member.mailbox_id, member.user_id, member.role, member.created_at)
+      .run();
+  },
+
+  async deleteMailboxMember(db: D1Database, mailboxId: string, userId: string): Promise<void> {
+    await db
+      .prepare('DELETE FROM mailbox_members WHERE mailbox_id = ? AND user_id = ?')
+      .bind(mailboxId, userId)
+      .run();
+  },
+
+  // Alias queries
+  async listAliases(
+    db: D1Database,
+    tenantId: string,
+    limit = 50,
+    beforeCreatedAt?: string
+  ): Promise<(AliasRow & { mailbox_address: string })[]> {
+    let sql = `
+      SELECT a.*, m.address AS mailbox_address
+      FROM aliases a
+      INNER JOIN mailboxes m ON m.id = a.mailbox_id
+      WHERE a.tenant_id = ?
+    `;
+    const params: (string | number)[] = [tenantId];
+    if (beforeCreatedAt) {
+      sql += ' AND a.created_at < ?';
+      params.push(beforeCreatedAt);
+    }
+    sql += ' ORDER BY a.created_at DESC LIMIT ?';
+    params.push(limit + 1);
+
+    const res = await db.prepare(sql).bind(...params).all<AliasRow & { mailbox_address: string }>();
+    return res.results;
+  },
+
+  async insertAlias(db: D1Database, alias: AliasRow): Promise<void> {
+    await db
+      .prepare('INSERT INTO aliases (id, tenant_id, source_address, mailbox_id, created_at) VALUES (?, ?, ?, ?, ?)')
+      .bind(alias.id, alias.tenant_id, alias.source_address, alias.mailbox_id, alias.created_at)
+      .run();
+  },
+
+  async deleteAlias(db: D1Database, id: string): Promise<void> {
+    await db.prepare('DELETE FROM aliases WHERE id = ?').bind(id).run();
+  },
+
+  // Admin audit log
+  async insertAuditLog(db: D1Database, entry: AuditLogRow): Promise<void> {
+    await db
+      .prepare(
+        'INSERT INTO admin_audit_log (id, actor_user_id, actor_email, action, target_id, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+      )
+      .bind(entry.id, entry.actor_user_id, entry.actor_email, entry.action, entry.target_id, entry.created_at)
+      .run();
+  },
+
+  async deleteAuditLogBefore(db: D1Database, cutoff: string): Promise<void> {
+    await db.prepare('DELETE FROM admin_audit_log WHERE created_at < ?').bind(cutoff).run();
+  },
+
+  async listAuditLog(
+    db: D1Database,
+    limit = 50,
+    beforeCreatedAt?: string,
+    filters: { action?: string; actor?: string; targetId?: string } = {}
+  ): Promise<AuditLogRow[]> {
+    let sql = 'SELECT * FROM admin_audit_log';
+    const conditions: string[] = [];
+    const params: (string | number)[] = [];
+    if (beforeCreatedAt) {
+      conditions.push('created_at < ?');
+      params.push(beforeCreatedAt);
+    }
+    if (filters.action) {
+      // Prefix match so "user." selects every user.* action.
+      conditions.push('action LIKE ?');
+      params.push(`${filters.action}%`);
+    }
+    if (filters.actor) {
+      conditions.push('actor_email LIKE ?');
+      params.push(`%${filters.actor}%`);
+    }
+    if (filters.targetId) {
+      conditions.push('target_id = ?');
+      params.push(filters.targetId);
+    }
+    if (conditions.length) sql += ` WHERE ${conditions.join(' AND ')}`;
+    sql += ' ORDER BY created_at DESC LIMIT ?';
+    params.push(limit + 1);
+    const res = await db.prepare(sql).bind(...params).all<AuditLogRow>();
+    return res.results;
+  },
+
   // Message & MailboxMessage queries
   async listMailboxMessages(
     db: D1Database,
     mailboxId: string,
     folder: string,
     limit = 50,
-    beforeCreatedAt?: string
+    beforeCreatedAt?: string,
+    search?: string
   ): Promise<
     (MailboxMessageRow & {
       subject: string | null;
@@ -267,13 +517,23 @@ export const queries: Queries = {
       parse_status: MessageRow['parse_status'];
     })[]
   > {
+    // A search spans every folder of the mailbox; otherwise the folder narrows the list.
+    const conditions = ['mm.mailbox_id = ?', 'mm.deleted_at IS NULL'];
+    const params: (string | number)[] = [mailboxId];
+    if (search) {
+      conditions.push('m.subject LIKE ?');
+      params.push(`%${search}%`);
+    } else {
+      conditions.push('mm.folder = ?');
+      params.push(folder);
+    }
+
     let sql = `
       SELECT mm.*, m.subject, m.size_bytes, m.parse_status
       FROM mailbox_messages mm
       INNER JOIN messages m ON m.id = mm.message_id
-      WHERE mm.mailbox_id = ? AND mm.folder = ? AND mm.deleted_at IS NULL
+      WHERE ${conditions.join(' AND ')}
     `;
-    const params: (string | number)[] = [mailboxId, folder];
 
     if (beforeCreatedAt) {
       sql += ' AND mm.created_at < ?';
@@ -448,6 +708,33 @@ export const queries: Queries = {
     return res?.count ?? 0;
   },
 
+  async findMailboxMessage(db: D1Database, mailboxId: string, id: string): Promise<MailboxMessageRow | null> {
+    return await db
+      .prepare('SELECT * FROM mailbox_messages WHERE id = ? AND mailbox_id = ?')
+      .bind(id, mailboxId)
+      .first<MailboxMessageRow>();
+  },
+
+  async deleteMailboxMessage(db: D1Database, id: string): Promise<void> {
+    await db.prepare('DELETE FROM mailbox_messages WHERE id = ?').bind(id).run();
+  },
+
+  async countMailboxMessagesForMessage(db: D1Database, messageId: string): Promise<number> {
+    const res = await db
+      .prepare('SELECT COUNT(*) as count FROM mailbox_messages WHERE message_id = ?')
+      .bind(messageId)
+      .first<{ count: number }>();
+    return res?.count ?? 0;
+  },
+
+  async decrementMailboxUsedBytes(db: D1Database, mailboxId: string, bytes: number): Promise<void> {
+    if (bytes <= 0) return;
+    await db
+      .prepare('UPDATE mailboxes SET used_bytes = MAX(used_bytes - ?, 0), updated_at = ? WHERE id = ?')
+      .bind(bytes, new Date().toISOString(), mailboxId)
+      .run();
+  },
+
   async updateMailboxMessage(
     db: D1Database,
     mailboxMessageId: string,
@@ -496,7 +783,8 @@ export const queries: Queries = {
   ): Promise<MessageRow | null> {
     return await db
       .prepare(
-        'SELECT * FROM messages WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL'
+        // messages has no deleted_at column (only mailbox_messages does).
+        'SELECT * FROM messages WHERE id = ? AND tenant_id = ?'
       )
       .bind(messageId, tenantId)
       .first<MessageRow>();
@@ -524,7 +812,7 @@ export const queries: Queries = {
     messageId: string
   ): Promise<void> {
     await db
-      .prepare('DELETE FROM messages WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL')
+      .prepare('DELETE FROM messages WHERE id = ? AND tenant_id = ?')
       .bind(messageId, tenantId)
       .run();
   },
@@ -586,16 +874,25 @@ export const queries: Queries = {
     return res.results;
   },
 
-  async updateTenantStatus(
+  async updateTenant(
     db: D1Database,
     tenantId: string,
-    status: 'active' | 'suspended' | 'deleted'
+    updates: { name?: string; status?: 'active' | 'suspended' | 'deleted' }
   ): Promise<void> {
-    const now = new Date().toISOString();
-    await db
-      .prepare('UPDATE tenants SET status = ?, updated_at = ? WHERE id = ?')
-      .bind(status, now, tenantId)
-      .run();
+    const sets: string[] = [];
+    const params: string[] = [];
+    if (updates.name !== undefined) {
+      sets.push('name = ?');
+      params.push(updates.name);
+    }
+    if (updates.status !== undefined) {
+      sets.push('status = ?');
+      params.push(updates.status);
+    }
+    sets.push('updated_at = ?');
+    params.push(new Date().toISOString());
+    params.push(tenantId);
+    await db.prepare(`UPDATE tenants SET ${sets.join(', ')} WHERE id = ?`).bind(...params).run();
   },
 
   // Admin: User list
@@ -608,19 +905,16 @@ export const queries: Queries = {
     let sql = 'SELECT * FROM users';
     const params: (string | number)[] = [];
 
+    const conditions: string[] = [];
     if (tenantId) {
-      sql += ' WHERE tenant_id = ?';
+      conditions.push('tenant_id = ?');
       params.push(tenantId);
     }
-
     if (beforeCreatedAt) {
-      if (tenantId) {
-        sql += ' AND created_at < ?';
-      } else {
-        sql += ' WHERE created_at < ?';
-      }
+      conditions.push('created_at < ?');
       params.push(beforeCreatedAt);
     }
+    if (conditions.length) sql += ` WHERE ${conditions.join(' AND ')}`;
 
     sql += ' ORDER BY created_at DESC LIMIT ?';
     params.push(limit + 1);
@@ -638,10 +932,11 @@ export const queries: Queries = {
     const id = generateUuidV7();
     await db
       .prepare(
-        'INSERT INTO users (id, oidc_issuer, oidc_subject, email, name, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO users (id, tenant_id, oidc_issuer, oidc_subject, email, name, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       )
       .bind(
         id,
+        user.tenant_id ?? null,
         user.oidc_issuer,
         user.oidc_subject,
         user.email,
@@ -655,16 +950,38 @@ export const queries: Queries = {
     return id;
   },
 
-  async updateUserStatus(
+  async updateUser(
     db: D1Database,
     userId: string,
-    status: 'active' | 'suspended' | 'deleted'
+    updates: {
+      name?: string | null;
+      role?: UserRow['role'];
+      tenant_id?: string | null;
+      status?: UserRow['status'];
+    }
   ): Promise<void> {
-    const now = new Date().toISOString();
-    await db
-      .prepare('UPDATE users SET status = ?, updated_at = ? WHERE id = ?')
-      .bind(status, now, userId)
-      .run();
+    const sets: string[] = [];
+    const params: (string | null)[] = [];
+    if (updates.name !== undefined) {
+      sets.push('name = ?');
+      params.push(updates.name);
+    }
+    if (updates.role !== undefined) {
+      sets.push('role = ?');
+      params.push(updates.role);
+    }
+    if (updates.tenant_id !== undefined) {
+      sets.push('tenant_id = ?');
+      params.push(updates.tenant_id);
+    }
+    if (updates.status !== undefined) {
+      sets.push('status = ?');
+      params.push(updates.status);
+    }
+    sets.push('updated_at = ?');
+    params.push(new Date().toISOString());
+    params.push(userId);
+    await db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).bind(...params).run();
   },
 
   async deleteUser(db: D1Database, userId: string): Promise<void> {
@@ -723,16 +1040,38 @@ export const queries: Queries = {
     return id;
   },
 
-  async updateDomainStatus(
+  async updateDomain(
     db: D1Database,
     domainId: string,
-    status: DomainRow['status']
+    updates: {
+      status?: DomainRow['status'];
+      verification_token?: string | null;
+      dkim_verified?: 0 | 1;
+      dmarc_verified?: 0 | 1;
+    }
   ): Promise<void> {
-    const now = new Date().toISOString();
-    await db
-      .prepare('UPDATE domains SET status = ?, updated_at = ? WHERE id = ?')
-      .bind(status, now, domainId)
-      .run();
+    const sets: string[] = [];
+    const params: (string | number | null)[] = [];
+    if (updates.status !== undefined) {
+      sets.push('status = ?');
+      params.push(updates.status);
+    }
+    if (updates.verification_token !== undefined) {
+      sets.push('verification_token = ?');
+      params.push(updates.verification_token);
+    }
+    if (updates.dkim_verified !== undefined) {
+      sets.push('dkim_verified = ?');
+      params.push(updates.dkim_verified);
+    }
+    if (updates.dmarc_verified !== undefined) {
+      sets.push('dmarc_verified = ?');
+      params.push(updates.dmarc_verified);
+    }
+    sets.push('updated_at = ?');
+    params.push(new Date().toISOString());
+    params.push(domainId);
+    await db.prepare(`UPDATE domains SET ${sets.join(', ')} WHERE id = ?`).bind(...params).run();
   },
 
   // Admin: Mailbox list
@@ -757,16 +1096,25 @@ export const queries: Queries = {
     return res.results;
   },
 
-  async updateMailboxStatus(
+  async updateMailbox(
     db: D1Database,
     mailboxId: string,
-    status: 'active' | 'disabled'
+    updates: { status?: 'active' | 'disabled'; quota_bytes?: number }
   ): Promise<void> {
-    const now = new Date().toISOString();
-    await db
-      .prepare('UPDATE mailboxes SET status = ?, updated_at = ? WHERE id = ?')
-      .bind(status, now, mailboxId)
-      .run();
+    const sets: string[] = [];
+    const params: (string | number)[] = [];
+    if (updates.status !== undefined) {
+      sets.push('status = ?');
+      params.push(updates.status);
+    }
+    if (updates.quota_bytes !== undefined) {
+      sets.push('quota_bytes = ?');
+      params.push(updates.quota_bytes);
+    }
+    sets.push('updated_at = ?');
+    params.push(new Date().toISOString());
+    params.push(mailboxId);
+    await db.prepare(`UPDATE mailboxes SET ${sets.join(', ')} WHERE id = ?`).bind(...params).run();
   },
 
   // Import queries

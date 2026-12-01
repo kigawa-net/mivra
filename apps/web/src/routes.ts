@@ -1,7 +1,7 @@
 import { jsonResponse, successResponse, paginateResults, formatErrorResponse } from '@mivra/api';
 import { queries } from '@mivra/database';
 import { generateUuidV7, NotFoundError, ForbiddenError, ValidationError } from '@mivra/domain';
-import { canReadMailbox, canSendMailbox, serializeSessionCookie } from '@mivra/auth';
+import { canReadMailbox, canSendMailbox, canAccessTenant, serializeSessionCookie } from '@mivra/auth';
 import { StorageKeys, getR2ObjectText, putR2Object } from '@mivra/storage';
 import { requireAuth } from './middleware/auth.js';
 import { buildOutboundMime } from './send-mime.js';
@@ -47,14 +47,19 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         email: user.email,
         name: user.name,
         role: user.role,
+        tenantId: user.tenant_id,
         status: user.status,
       });
     }
 
     // 2. User accessible mailboxes: GET /api/v1/mailboxes
+    //    A tenant_admin sees every mailbox of their tenant (same-tenant access is already
+    //    allowed by canReadMailbox), everyone else sees only their memberships.
     if (path === '/api/v1/mailboxes' && method === 'GET') {
       const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
-      const mailboxes = await queries.getMailboxesForUser(env.DB, session.userId);
+      const mailboxes = session.role === 'tenant_admin' && session.tenantId
+        ? await queries.getMailboxesForTenantUser(env.DB, session.tenantId, session.userId)
+        : await queries.getMailboxesForUser(env.DB, session.userId);
       return successResponse(mailboxes);
     }
 
@@ -64,6 +69,14 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
       const mailboxId = mailboxMessagesMatch[1];
 
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+
       const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
       if (!canReadMailbox(session.role, memberRole)) {
         throw new ForbiddenError('You do not have access to this mailbox.');
@@ -72,11 +85,122 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       const folder = url.searchParams.get('folder') ?? 'inbox';
       const limit = Math.min(parseInt(url.searchParams.get('limit') ?? '50', 10), 100);
       const before = url.searchParams.get('before') ?? undefined;
+      // Trim and cap so a pathological query cannot blow up the LIKE pattern.
+      const search = (url.searchParams.get('q') ?? '').trim().slice(0, 100) || undefined;
 
-      const items = await queries.listMailboxMessages(env.DB, mailboxId, folder, limit + 1, before);
+      const items = await queries.listMailboxMessages(env.DB, mailboxId, folder, limit + 1, before, search);
       const paginated = paginateResults(items, limit);
 
       return successResponse(paginated);
+    }
+
+    // 3b. Update a message inside a mailbox: PATCH /api/v1/mailboxes/:mailboxId/messages/:id
+    const mailboxMessageMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/messages\/([^/]+)$/);
+    if (mailboxMessageMatch && method === 'PATCH') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const [, mailboxId, messageRowId] = mailboxMessageMatch;
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canReadMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+
+      const row = await queries.findMailboxMessage(env.DB, mailboxId, messageRowId);
+      if (!row) {
+        throw new NotFoundError('Message', messageRowId);
+      }
+
+      const payload: unknown = await request.json().catch(() => null);
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw new ValidationError('body', 'Request body must be a JSON object');
+      }
+      const body = payload as Record<string, unknown>;
+      const updates: { is_read?: boolean; is_starred?: boolean; folder?: string } = {};
+      for (const flag of ['is_read', 'is_starred'] as const) {
+        if (body[flag] === undefined) continue;
+        if (body[flag] === true || body[flag] === 1) updates[flag] = true;
+        else if (body[flag] === false || body[flag] === 0) updates[flag] = false;
+        else throw new ValidationError(flag, 'must be a boolean');
+      }
+      if (body.folder !== undefined) {
+        const folders = ['inbox', 'sent', 'drafts', 'trash', 'junk', 'archive'];
+        if (typeof body.folder !== 'string' || !folders.includes(body.folder)) {
+          throw new ValidationError('folder', 'Unknown folder');
+        }
+        updates.folder = body.folder;
+      }
+      if (Object.keys(updates).length === 0) {
+        throw new ValidationError('body', 'No updatable fields');
+      }
+
+      await queries.updateMailboxMessage(env.DB, row.id, updates);
+      return successResponse({ id: row.id, ...updates });
+    }
+
+    // 3c. Permanently delete a trashed message: DELETE /api/v1/mailboxes/:mailboxId/messages/:id
+    if (mailboxMessageMatch && method === 'DELETE') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const [, mailboxId, messageRowId] = mailboxMessageMatch;
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canReadMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+
+      const row = await queries.findMailboxMessage(env.DB, mailboxId, messageRowId);
+      if (!row) {
+        throw new NotFoundError('Message', messageRowId);
+      }
+      // Only trashed messages can be purged; a stray click must not destroy mail.
+      if (row.folder !== 'trash') {
+        throw new ValidationError('folder', 'Move the message to trash first.');
+      }
+
+      const message = await queries.findMessageById(env.DB, row.message_id, mailbox.tenant_id);
+      const attachments = message ? await queries.findMessageAttachments(env.DB, message.id) : [];
+
+      await queries.deleteMailboxMessage(env.DB, row.id);
+      if (message) {
+        await queries.decrementMailboxUsedBytes(env.DB, mailbox.id, message.size_bytes);
+      }
+
+      const remaining = await queries.countMailboxMessagesForMessage(env.DB, row.message_id);
+      const purged = remaining === 0 && Boolean(message);
+      if (purged && message) {
+        await queries.deleteMessage(env.DB, mailbox.tenant_id, message.id);
+        const keys = [
+          StorageKeys.rawMessage(mailbox.tenant_id, message.id),
+          StorageKeys.messageBodyText(mailbox.tenant_id, message.id),
+          StorageKeys.messageBodyHtml(mailbox.tenant_id, message.id),
+          ...attachments.map((attachment) => StorageKeys.attachment(mailbox.tenant_id, message.id, attachment.id)),
+        ];
+        try {
+          await env.MAIL_STORAGE.delete(keys);
+        } catch (error) {
+          // The database rows are already gone; log so the orphaned objects can be swept later.
+          console.error(JSON.stringify({
+            event: 'message_purge_r2_failed',
+            messageId: message.id,
+            error: error instanceof Error ? error.message : String(error),
+          }));
+        }
+      }
+
+      return successResponse({ id: row.id, purged });
     }
 
     // 4. Message details: GET /api/v1/messages/:id
@@ -90,7 +214,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         throw new NotFoundError('Message', messageId);
       }
 
-      if (session.role !== 'platform_admin' && session.tenantId && session.tenantId !== details.message.tenant_id) {
+      if (!canAccessTenant(session.role, session.tenantId, details.message.tenant_id)) {
         throw new ForbiddenError('You do not have access to this message.');
       }
 
@@ -108,7 +232,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         throw new NotFoundError('Message', messageId);
       }
 
-      if (session.role !== 'platform_admin' && session.tenantId && session.tenantId !== details.message.tenant_id) {
+      if (!canAccessTenant(session.role, session.tenantId, details.message.tenant_id)) {
         throw new ForbiddenError('You do not have access to this message.');
       }
 
@@ -139,14 +263,17 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         throw new ValidationError('mailboxId', 'Missing required field: mailboxId');
       }
 
-      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
-      if (!canSendMailbox(session.role, memberRole)) {
-        throw new ForbiddenError('You do not have permission to send mail from this mailbox.');
-      }
-
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
       if (!mailbox) {
         throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have permission to send mail from this mailbox.');
+      }
+
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canSendMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have permission to send mail from this mailbox.');
       }
 
       const sendJobId = generateUuidV7();

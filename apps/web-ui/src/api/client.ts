@@ -1,6 +1,6 @@
 export interface User { id: string; email: string; name: string | null; role: string }
-export interface Mailbox { id: string; address: string; member_role: 'owner' | 'member' | 'viewer'; used_bytes: number; quota_bytes: number }
-export interface Mail { id: string; message_id: string; subject: string | null; is_read: number; created_at: string }
+export interface Mailbox { id: string; address: string; member_role: 'owner' | 'member' | 'viewer' | null; used_bytes: number; quota_bytes: number }
+export interface Mail { id: string; message_id: string; subject: string | null; is_read: number; is_starred: number; created_at: string }
 export interface Page<T> { items: T[]; hasMore: boolean; nextCursor: string | null }
 export interface MessageDetails {
   message: { id: string; subject: string | null; created_at: string };
@@ -24,14 +24,22 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   me: () => request<User>('/me'),
   mailboxes: (signal?: AbortSignal) => request<Mailbox[]>('/mailboxes', { signal }),
-  messages: (id: string, folder: string, before?: string, signal?: AbortSignal) => {
+  messages: (id: string, folder: string, before?: string, signal?: AbortSignal, q?: string) => {
     const params = new URLSearchParams({ folder, limit: '50' });
     // The current API's `before` parameter expects the last row's timestamp.
     if (before) params.set('before', before);
+    // A non-empty q searches every folder by subject.
+    if (q) params.set('q', q);
     return request<Page<Mail>>(`/mailboxes/${encodeURIComponent(id)}/messages?${params}`, { signal });
   },
   details: (id: string, signal?: AbortSignal) => request<MessageDetails>(`/messages/${encodeURIComponent(id)}`, { signal }),
   body: (id: string, signal?: AbortSignal) => request<{ content: string }>(`/messages/${encodeURIComponent(id)}/body?format=text`, { signal }),
+  deleteMessage: (mailboxId: string, id: string) =>
+    request<{ id: string }>(`/mailboxes/${encodeURIComponent(mailboxId)}/messages/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  updateMessage: (mailboxId: string, id: string, patch: { is_read?: number; is_starred?: number; folder?: string }) =>
+    request<{ id: string }>(`/mailboxes/${encodeURIComponent(mailboxId)}/messages/${encodeURIComponent(id)}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
+    }),
   send: (mail: SendMail) => request<{ sendJobId: string; status: string }>('/messages/send', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mail),
   }),

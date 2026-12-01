@@ -1,0 +1,113 @@
+import { useState, type FormEvent } from 'react';
+import { api, ROLES, type Status, type User } from '../api';
+import { LoadMore, Notice, StatusSelect, TenantSelect } from '../components';
+import { errorText, usePagedList, useTenants } from '../hooks';
+
+const STATUSES: readonly Status[] = ['active', 'suspended', 'deleted'];
+const blank = { oidc_issuer: '', oidc_subject: '', email: '', name: '', role: 'viewer' as string, tenant_id: '' };
+
+export default function Users() {
+  const tenants = useTenants();
+  const [tenantId, setTenantId] = useState('');
+  const list = usePagedList<User>('/users', { tenantId: tenantId || undefined, limit: '50' });
+  const [form, setForm] = useState(blank);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState({ name: '', role: 'viewer' as string, tenant_id: '' });
+  const [error, setError] = useState('');
+
+  const run = async (action: () => Promise<unknown>) => {
+    setError('');
+    try { await action(); await list.reload(); } catch (err) { setError(errorText(err)); }
+  };
+  const create = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      await api('POST', '/users', {
+        ...form,
+        name: form.name || undefined,
+        tenant_id: form.tenant_id || undefined,
+      });
+      setForm(blank);
+    });
+  };
+  const startEdit = (user: User) => {
+    setEditing(user.id);
+    setDraft({ name: user.name ?? '', role: user.role, tenant_id: user.tenant_id ?? '' });
+  };
+  const saveEdit = () => {
+    if (!editing) return;
+    void run(async () => {
+      await api('PATCH', `/users/${editing}`, {
+        name: draft.name || null,
+        role: draft.role,
+        tenant_id: draft.tenant_id || null,
+      });
+      setEditing(null);
+    });
+  };
+  const field = (key: 'oidc_issuer' | 'oidc_subject' | 'email' | 'name', label: string, required = true) => (
+    <label>{label}<input value={form[key]} required={required} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>
+  );
+
+  return (
+    <section>
+      <h2>ユーザー</h2>
+      <TenantSelect tenants={tenants.items} value={tenantId} onChange={setTenantId} />
+      <form className="inline-form" onSubmit={create}>
+        {field('oidc_issuer', 'OIDC Issuer')}{field('oidc_subject', 'OIDC Subject')}{field('email', 'メール')}{field('name', '名前', false)}
+        <label>テナント
+          <select value={form.tenant_id} onChange={(e) => setForm({ ...form, tenant_id: e.target.value })}>
+            <option value="">（なし・platform_admin 用）</option>
+            {tenants.items.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </label>
+        <label>ロール
+          <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+            {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+          </select>
+        </label>
+        <button className="primary" type="submit">作成</button>
+      </form>
+      <Notice error={error || list.error} />
+      <table>
+        <thead><tr><th>メール</th><th>名前</th><th>テナント</th><th>ロール</th><th>状態</th><th /></tr></thead>
+        <tbody>
+          {list.items.map((u) => (editing === u.id ? (
+            <tr key={u.id}>
+              <td>{u.email}</td>
+              <td><input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></td>
+              <td>
+                <select value={draft.tenant_id} onChange={(e) => setDraft({ ...draft, tenant_id: e.target.value })}>
+                  <option value="">（なし）</option>
+                  {tenants.items.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              </td>
+              <td>
+                <select value={draft.role} onChange={(e) => setDraft({ ...draft, role: e.target.value })}>
+                  {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                </select>
+              </td>
+              <td>{u.status}</td>
+              <td>
+                <button className="primary" onClick={saveEdit}>保存</button>{' '}
+                <button onClick={() => setEditing(null)}>キャンセル</button>
+              </td>
+            </tr>
+          ) : (
+            <tr key={u.id}>
+              <td>{u.email}</td><td>{u.name ?? ''}</td>
+              <td>{u.tenant_id ? u.tenant_id.slice(0, 8) : '—'}</td><td>{u.role}</td>
+              <td><StatusSelect value={u.status} options={STATUSES} onChange={(status) => void run(() => api('PATCH', `/users/${u.id}`, { status }))} /></td>
+              <td>
+                <button onClick={() => startEdit(u)}>編集</button>{' '}
+                <button onClick={() => { if (window.confirm(`${u.email} を削除しますか?`)) void run(() => api('DELETE', `/users/${u.id}`)); }}>削除</button>
+              </td>
+            </tr>
+          )))}
+        </tbody>
+      </table>
+      {!list.loading && list.items.length === 0 && <p className="empty">ユーザーがありません。</p>}
+      <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
+    </section>
+  );
+}

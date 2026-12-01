@@ -4,14 +4,14 @@ import { handleApiRequest, type Env } from './routes.js';
 import { requireAuth } from './middleware/auth.js';
 
 vi.mock('./middleware/auth.js', () => ({
-  requireAuth: vi.fn().mockResolvedValue({ userId: 'user', role: 'mailbox_owner' }),
+  requireAuth: vi.fn().mockResolvedValue({ userId: 'user', role: 'mailbox_owner', tenantId: 'tenant' }),
 }));
 
 afterEach(() => vi.restoreAllMocks());
 
 function setup() {
   vi.mocked(requireAuth).mockResolvedValue({
-    userId: 'user', email: 'user@example.com', role: 'mailbox_owner', issuedAt: 0, expiresAt: 9999999999,
+    userId: 'user', email: 'user@example.com', role: 'mailbox_owner', tenantId: 'tenant', issuedAt: 0, expiresAt: 9999999999,
   });
   vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('owner');
   vi.spyOn(queries, 'findMailboxById').mockResolvedValue({

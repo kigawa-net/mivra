@@ -18,16 +18,35 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const [hasMore, setHasMore] = useState<boolean | null>(null);
   const [paging, setPaging] = useState(false);
   const [pagingError, setPagingError] = useState('');
-  const load = useCallback((signal: AbortSignal) => api.messages(mailbox.id, folder, undefined, signal), [mailbox.id, folder, revision]);
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
+  const load = useCallback((signal: AbortSignal) => api.messages(mailbox.id, folder, undefined, signal, search || undefined), [mailbox.id, folder, revision, search]);
   const { data, loading, error } = useResource(load);
   const items = [...(data?.items ?? []), ...older];
   const canSend = user.role === 'platform_admin' || mailbox.member_role === 'owner' || mailbox.member_role === 'member';
+  async function purge(mail: Mail) {
+    if (!window.confirm('このメールを完全に削除しますか？元に戻せません。')) return;
+    try {
+      await api.deleteMessage(mailbox.id, mail.id);
+      setOlder([]);
+      setHasMore(null);
+      setRevision(value => value + 1);
+    } catch (err) { setPagingError(err instanceof Error ? err.message : '削除に失敗しました。'); }
+  }
+  async function act(mail: Mail, patch: { is_read?: number; is_starred?: number; folder?: string }) {
+    try {
+      await api.updateMessage(mailbox.id, mail.id, patch);
+      setOlder([]);
+      setHasMore(null);
+      setRevision(value => value + 1);
+    } catch (err) { setPagingError(err instanceof Error ? err.message : '更新に失敗しました。'); }
+  }
   async function more() {
     if (paging) return;
     setPaging(true);
     setPagingError('');
     try {
-      const page = await api.messages(mailbox.id, folder, items[items.length - 1]?.created_at);
+      const page = await api.messages(mailbox.id, folder, items[items.length - 1]?.created_at, undefined, search || undefined);
       setOlder(previous => [...previous, ...page.items]);
       setHasMore(page.hasMore);
     } catch (err) { setPagingError(err instanceof Error ? err.message : '読み込みに失敗しました。'); }
@@ -39,18 +58,32 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       <nav aria-label="メールボックス">{mailboxes.map(item => <Link key={item.id} className={`mailbox-link ${item.id === mailbox.id ? 'selected' : ''}`} to={`/mailboxes/${encodeURIComponent(item.id)}`}><span>＠</span>{item.address}</Link>)}</nav>
       <button className="primary compose-button" disabled={!canSend} onClick={() => setComposing(true)}>＋ 新しいメール</button>
       {!canSend && <small className="muted">このメールボックスは閲覧専用です。</small>}
-      <nav className="folders" aria-label="フォルダー">{folders.map(([key, label]) => <button key={key} aria-current={key === folder ? 'page' : undefined} className={key === folder ? 'active' : ''} onClick={() => { setComposing(false); setOlder([]); setHasMore(null); setParams({ folder: key }); }}>{label}</button>)}</nav>
+      <nav className="folders" aria-label="フォルダー">{folders.map(([key, label]) => <button key={key} aria-current={key === folder && !search ? 'page' : undefined} className={key === folder && !search ? 'active' : ''} onClick={() => { setComposing(false); setOlder([]); setHasMore(null); setSearch(''); setSearchInput(''); setParams({ folder: key }); }}>{label}</button>)}</nav>
       <div className="quota"><small>ストレージ使用量</small><progress value={mailbox.used_bytes} max={mailbox.quota_bytes || 1} /><small>{(mailbox.used_bytes / 1024 ** 2).toFixed(1)} / {(mailbox.quota_bytes / 1024 ** 2).toFixed(0)} MB</small></div>
     </aside>
     <main className="mail-content">
-      <div className="section-heading"><div><p className="eyebrow">YOUR MAIL</p><h1>{folders.find(([key]) => key === folder)?.[1]}</h1><p className="muted">{mailbox.address}</p></div>
+      <div className="section-heading"><div><p className="eyebrow">YOUR MAIL</p><h1>{search ? `検索: ${search}` : folders.find(([key]) => key === folder)?.[1]}</h1><p className="muted">{mailbox.address}</p></div>
+        <form className="search-form" onSubmit={(e) => { e.preventDefault(); setOlder([]); setHasMore(null); setSearch(searchInput.trim()); }}>
+          <input value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="件名を検索（全フォルダ）" aria-label="件名を検索" />
+          <button type="submit" disabled={loading || paging}>検索</button>
+          {search && <button type="button" onClick={() => { setSearchInput(''); setSearch(''); }}>解除</button>}
+        </form>
         <button disabled={loading || paging} onClick={() => { setOlder([]); setHasMore(null); setRevision(value => value + 1); }}>更新</button></div>
       {composing ? <Compose mailbox={mailbox} onClose={() => setComposing(false)} /> : <div className="mail-panels">
         <section className="message-list" aria-label="メール一覧" aria-busy={loading}>
           {loading && <p className="empty" role="status">読み込み中…</p>}
           {error && <p className="error" role="alert">{error}</p>}
           {!loading && !error && items.length === 0 && <div className="empty"><span className="empty-icon">✉</span><h3>メールはありません</h3><p>このフォルダーに届いたメールがここに表示されます。</p></div>}
-          {items.map(mail => <Link key={mail.id} className={`message-row ${mail.message_id === messageId ? 'selected' : ''} ${mail.is_read ? '' : 'unread'}`} to={`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${folder}`}><div><strong>{mail.subject || '（件名なし）'}</strong><time>{new Date(mail.created_at).toLocaleDateString('ja-JP')}</time></div><small>{mail.is_read ? '既読' : '未読'}</small></Link>)}
+          {items.map(mail => <div key={mail.id} className={`message-row ${mail.message_id === messageId ? 'selected' : ''} ${mail.is_read ? '' : 'unread'}`}>
+            <Link className="message-link" to={`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${folder}`} onClick={() => { if (!mail.is_read) void act(mail, { is_read: 1 }); }}><div><strong>{mail.subject || '（件名なし）'}</strong><time>{new Date(mail.created_at).toLocaleDateString('ja-JP')}</time></div></Link>
+            <div className="message-actions">
+              <button title={mail.is_starred ? 'スターを外す' : 'スターを付ける'} onClick={() => void act(mail, { is_starred: mail.is_starred ? 0 : 1 })}>{mail.is_starred ? '★' : '☆'}</button>
+              <button title={mail.is_read ? '未読にする' : '既読にする'} onClick={() => void act(mail, { is_read: mail.is_read ? 0 : 1 })}>{mail.is_read ? '未読' : '既読'}</button>
+              {folder === 'trash'
+                ? <button title="完全に削除" onClick={() => void purge(mail)}>完全に削除</button>
+                : <button title="ゴミ箱へ移動" onClick={() => void act(mail, { folder: 'trash' })}>ゴミ箱</button>}
+            </div>
+          </div>)}
           {data && (hasMore ?? data.hasMore) && <button className="load-more" disabled={paging} onClick={() => void more()}>{paging ? '読み込み中…' : '以前のメールを読み込む'}</button>}
           {pagingError && <p className="error" role="alert">{pagingError}</p>}
         </section>

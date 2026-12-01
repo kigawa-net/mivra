@@ -34,6 +34,6 @@ export async function handleAuthRequest(request: Request, env: Env): Promise<Res
       if (user) await queries.updateUserOidc(env.DB, user.id, issuer, subject);
     }
     if (!user || user.status !== 'active') return null;
-    return { userId: user.id, email: user.email, role: user.role };
+    return { userId: user.id, email: user.email, role: user.role, tenantId: user.tenant_id ?? undefined };
   });
 }
