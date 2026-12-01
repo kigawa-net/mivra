@@ -79,11 +79,12 @@ has 返信 / 全員に返信 / 転送 buttons that open the composer prefilled (
 
 Message actions in the list (mark read/unread, star, move to trash) call
 `PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` with `is_read`,
-`is_starred` or `folder`. `DELETE` on the same path permanently removes a message
-that is already in the trash: when no other mailbox references it, the R2 objects
-(raw, body text/HTML, attachments) are deleted too. `POST
-/api/v1/mailboxes/:id/trash/empty` purges up to 100 trashed messages per call and
-returns `{ deleted, remaining }`.
+`is_starred` or `folder`. A successful send also stores a copy in the mailbox's
+Sent folder (best effort; a copy failure never fails the send). `DELETE` on the
+same path permanently removes a message that is already in the trash: when no
+other mailbox references it, the R2 objects (raw, body text/HTML, attachments)
+are deleted too. `POST /api/v1/mailboxes/:id/trash/empty` purges up to 100
+trashed messages per call and returns `{ deleted, remaining }`.
 
 ```bash
 # Generate apps/web/public/index.html and hashed assets

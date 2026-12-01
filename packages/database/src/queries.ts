@@ -91,6 +91,7 @@ export type Queries = {
   deleteMailboxMessage: (db: D1Database, id: string) => Promise<void>;
   countMailboxMessagesForMessage: (db: D1Database, messageId: string) => Promise<number>;
   decrementMailboxUsedBytes: (db: D1Database, mailboxId: string, bytes: number) => Promise<void>;
+  incrementMailboxUsedBytes: (db: D1Database, mailboxId: string, bytes: number) => Promise<void>;
   listTrashMessages: (db: D1Database, mailboxId: string, limit?: number) => Promise<(MailboxMessageRow & { size_bytes: number })[]>;
   countTrashMessages: (db: D1Database, mailboxId: string) => Promise<number>;
   findMessageById: (db: D1Database, messageId: string, tenantId: string) => Promise<MessageRow | null>;
@@ -767,6 +768,14 @@ export const queries: Queries = {
       .bind(mailboxId)
       .first<{ count: number }>();
     return res?.count ?? 0;
+  },
+
+  async incrementMailboxUsedBytes(db: D1Database, mailboxId: string, bytes: number): Promise<void> {
+    if (bytes <= 0) return;
+    await db
+      .prepare('UPDATE mailboxes SET used_bytes = used_bytes + ?, updated_at = ? WHERE id = ?')
+      .bind(bytes, new Date().toISOString(), mailboxId)
+      .run();
   },
 
   async decrementMailboxUsedBytes(db: D1Database, mailboxId: string, bytes: number): Promise<void> {
