@@ -195,6 +195,14 @@ describe('mivra-admin Worker', () => {
     expect(prepare.mock.calls[1][0]).not.toContain('tenant_id');
   });
 
+  it('filters users by search text', async () => {
+    const { env, prepare } = setup();
+    const response = await request('/users?q=aoi', env);
+    expect(response.status).toBe(200);
+    expect(prepare.mock.calls[0][0]).toContain('email LIKE ?');
+    expect(prepare.mock.calls[0][0]).toContain('name LIKE ?');
+  });
+
   it('creates a user', async () => {
     const { env, run, bind } = setup();
     const response = await request('/users', env, { method: 'POST', body: { tenant_id: 'tenant-1', oidc_issuer: 'https://issuer', oidc_subject: 'subject', email: 'u@example.com', role: 'viewer' } });

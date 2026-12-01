@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { api, type Domain } from '../api';
-import { EmptyState, LoadMore, Notice, PageHeader, StatusSelect, TableWrap, TenantSelect } from '../components';
+import { EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusSelect, TableWrap, TenantSelect } from '../components';
 import { formatDateTime } from '../format';
 import { errorText, usePagedList, useTenantContext } from '../hooks';
 
@@ -8,7 +8,9 @@ const STATUSES = ['pending', 'verified', 'failed', 'disabled'] as const;
 
 export default function Domains() {
   const { tenants, tenantId, setTenantId } = useTenantContext();
-  const list = usePagedList<Domain>('/domains', { tenantId, limit: '50' }, tenantId !== '');
+  const [query, setQuery] = useState('');
+  const [search, setSearch] = useState('');
+  const list = usePagedList<Domain>('/domains', { tenantId, q: search || undefined, limit: '50' }, tenantId !== '');
   const [domain, setDomain] = useState('');
   const [error, setError] = useState('');
 
@@ -29,7 +31,10 @@ export default function Domains() {
   return (
     <section>
       <PageHeader title="ドメイン" description="テナントが利用する独自ドメインと、検証状態を管理します。" />
-      <TenantSelect tenants={tenants.items} value={tenantId} onChange={setTenantId} />
+      <div className="list-filters">
+        <TenantSelect tenants={tenants.items} value={tenantId} onChange={setTenantId} />
+        <SearchBox value={query} onChange={setQuery} onSearch={setSearch} placeholder="ドメインで検索" busy={list.loading} />
+      </div>
       {tenantId && (
         <form className="inline-form" onSubmit={create}>
           <label>ドメイン<input value={domain} onChange={(e) => setDomain(e.target.value)} required placeholder="example.com" /></label>
@@ -57,7 +62,7 @@ export default function Domains() {
           </table>
         </TableWrap>
       ) : <EmptyState icon="tenants" title="テナントを選択してください。" />}
-      {tenantId && !list.loading && list.items.length === 0 && <EmptyState icon="domains" title="ドメインがありません。" />}
+      {tenantId && !list.loading && list.items.length === 0 && <EmptyState icon="domains" title={search ? '該当するドメインがありません。' : 'ドメインがありません。'} />}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
     </section>
   );

@@ -1,14 +1,16 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, type Status, type Tenant } from '../api';
-import { EmptyState, LoadMore, Notice, PageHeader, StatusSelect, TableWrap } from '../components';
+import { EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusSelect, TableWrap } from '../components';
 import { formatDateTime } from '../format';
 import { errorText, usePagedList, useStoredTenant } from '../hooks';
 
 const STATUSES: readonly Status[] = ['active', 'suspended', 'deleted'];
 
 export default function Tenants() {
-  const list = usePagedList<Tenant>('/tenants', {});
+  const [query, setQuery] = useState('');
+  const [search, setSearch] = useState('');
+  const list = usePagedList<Tenant>('/tenants', { q: search || undefined });
   const navigate = useNavigate();
   const [, setStoredTenant] = useStoredTenant();
   const [name, setName] = useState('');
@@ -43,6 +45,9 @@ export default function Tenants() {
         <button className="primary" type="submit">作成</button>
       </form>
       <Notice error={error || list.error} />
+      <div className="list-filters">
+        <SearchBox value={query} onChange={setQuery} onSearch={setSearch} placeholder="テナント名・IDで検索" busy={list.loading} />
+      </div>
       <TableWrap>
         <table>
           <thead><tr><th>ID</th><th>名前</th><th>状態</th><th>作成日時</th><th /></tr></thead>
@@ -81,7 +86,7 @@ export default function Tenants() {
           </tbody>
         </table>
       </TableWrap>
-      {!list.loading && list.items.length === 0 && <EmptyState icon="tenants" title="テナントがありません。" />}
+      {!list.loading && list.items.length === 0 && <EmptyState icon="tenants" title={search ? '該当するテナントがありません。' : 'テナントがありません。'} />}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
     </section>
   );
