@@ -14,6 +14,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const mailbox = mailboxes.find(item => item.id === mailboxId) ?? mailboxes[0];
   const [composing, setComposing] = useState(false);
   const [reply, setReply] = useState<ComposeDraft | null>(null);
+  const [draft, setDraft] = useState<(ComposeDraft & { mailboxMessageId: string }) | null>(null);
   const [revision, setRevision] = useState(0);
   const [older, setOlder] = useState<Mail[]>([]);
   const [hasMore, setHasMore] = useState<boolean | null>(null);
@@ -45,6 +46,21 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       setRevision(value => value + 1);
     } catch (err) { setPagingError(err instanceof Error ? err.message : '削除に失敗しました。'); }
   }
+  async function openDraft(mail: Mail) {
+    try {
+      const [details, body] = await Promise.all([api.details(mail.message_id), api.body(mail.message_id, 'text')]);
+      const addressesOf = (type: string) => details.addresses.filter(a => a.type === type).map(a => a.address).join(', ');
+      setComposing(false);
+      setReply(null);
+      setDraft({
+        mailboxMessageId: mail.id,
+        to: addressesOf('to'),
+        cc: addressesOf('cc'),
+        subject: details.message.subject ?? '',
+        text: body.content,
+      });
+    } catch (err) { setPagingError(err instanceof Error ? err.message : '下書きを開けませんでした。'); }
+  }
   async function act(mail: Mail, patch: { is_read?: number; is_starred?: number; folder?: string }) {
     try {
       await api.updateMessage(mailbox.id, mail.id, patch);
@@ -68,9 +84,9 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     <aside className="sidebar">
       <p className="eyebrow">WORKSPACE</p><h2>メールボックス</h2>
       <nav aria-label="メールボックス">{mailboxes.map(item => <Link key={item.id} className={`mailbox-link ${item.id === mailbox.id ? 'selected' : ''}`} to={`/mailboxes/${encodeURIComponent(item.id)}`}><span>＠</span>{item.address}</Link>)}</nav>
-      <button className="primary compose-button" disabled={!canSend} onClick={() => { setReply(null); setComposing(true); }}>＋ 新しいメール</button>
+      <button className="primary compose-button" disabled={!canSend} onClick={() => { setReply(null); setDraft(null); setComposing(true); }}>＋ 新しいメール</button>
       {!canSend && <small className="muted">このメールボックスは閲覧専用です。</small>}
-      <nav className="folders" aria-label="フォルダー">{folders.map(([key, label]) => <button key={key} aria-current={key === folder && !search ? 'page' : undefined} className={key === folder && !search ? 'active' : ''} onClick={() => { setComposing(false); setReply(null); setOlder([]); setHasMore(null); setSearch(''); setSearchInput(''); setParams({ folder: key }); }}>{label}{counts?.[key] ? <span className="badge">{counts[key]}</span> : null}</button>)}</nav>
+      <nav className="folders" aria-label="フォルダー">{folders.map(([key, label]) => <button key={key} aria-current={key === folder && !search ? 'page' : undefined} className={key === folder && !search ? 'active' : ''} onClick={() => { setComposing(false); setReply(null); setDraft(null); setOlder([]); setHasMore(null); setSearch(''); setSearchInput(''); setParams({ folder: key }); }}>{label}{counts?.[key] ? <span className="badge">{counts[key]}</span> : null}</button>)}</nav>
       <div className="quota"><small>ストレージ使用量</small><progress value={mailbox.used_bytes} max={mailbox.quota_bytes || 1} /><small>{(mailbox.used_bytes / 1024 ** 2).toFixed(1)} / {(mailbox.quota_bytes / 1024 ** 2).toFixed(0)} MB</small></div>
     </aside>
     <main className="mail-content">
@@ -82,13 +98,19 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         </form>
         {folder === 'trash' && <button onClick={() => void emptyTrash()} disabled={loading || paging}>ゴミ箱を空にする</button>}
         <button disabled={loading || paging} onClick={() => { setOlder([]); setHasMore(null); setRevision(value => value + 1); }}>更新</button></div>
-      {(composing || reply) ? <Compose mailbox={mailbox} initial={reply ?? undefined} title={reply ? '返信' : undefined} onClose={() => { setComposing(false); setReply(null); }} /> : <div className="mail-panels">
+      {(composing || reply || draft) ? <Compose
+        mailbox={mailbox}
+        initial={draft ?? reply ?? undefined}
+        title={draft ? '下書き' : reply ? '返信' : undefined}
+        draftMailboxMessageId={draft?.mailboxMessageId}
+        onClose={() => { setComposing(false); setReply(null); setDraft(null); setRevision(value => value + 1); }}
+      /> : <div className="mail-panels">
         <section className="message-list" aria-label="メール一覧" aria-busy={loading}>
           {loading && <p className="empty" role="status">読み込み中…</p>}
           {error && <p className="error" role="alert">{error}</p>}
           {!loading && !error && items.length === 0 && <div className="empty"><span className="empty-icon">✉</span><h3>メールはありません</h3><p>このフォルダーに届いたメールがここに表示されます。</p></div>}
           {items.map(mail => <div key={mail.id} className={`message-row ${mail.message_id === messageId ? 'selected' : ''} ${mail.is_read ? '' : 'unread'}`}>
-            <Link className="message-link" to={`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${folder}`} onClick={() => { if (!mail.is_read) void act(mail, { is_read: 1 }); }}><div><strong>{mail.subject || '（件名なし）'}</strong><time>{new Date(mail.created_at).toLocaleDateString('ja-JP')}</time></div>{mail.from_address && <small className="from">{mail.from_address}</small>}</Link>
+            <Link className="message-link" to={`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${folder}`} onClick={(event) => { if (folder === 'drafts') { event.preventDefault(); void openDraft(mail); } else if (!mail.is_read) void act(mail, { is_read: 1 }); }}><div><strong>{mail.subject || '（件名なし）'}</strong><time>{new Date(mail.created_at).toLocaleDateString('ja-JP')}</time></div>{mail.from_address && <small className="from">{mail.from_address}</small>}</Link>
             <div className="message-actions">
               <button title={mail.is_starred ? 'スターを外す' : 'スターを付ける'} onClick={() => void act(mail, { is_starred: mail.is_starred ? 0 : 1 })}>{mail.is_starred ? '★' : '☆'}</button>
               <button title={mail.is_read ? '未読にする' : '既読にする'} onClick={() => void act(mail, { is_read: mail.is_read ? 0 : 1 })}>{mail.is_read ? '未読' : '既読'}</button>
