@@ -24,7 +24,7 @@ describe('mivra-receiver Worker', () => {
       from: 'sender@external.com',
       to: 'unknown@example.com',
       headers: new Headers(),
-      raw: new ReadableStream(),
+      raw: new Response('From: a@example.com\r\n\r\nbody').body as ReadableStream,
       rawSize: 1024,
       setReject,
     } as unknown as ForwardableEmailMessage;
@@ -74,7 +74,7 @@ describe('mivra-receiver Worker', () => {
       from: 'sender@external.com',
       to: 'User <user@example.com>',
       headers,
-      raw: new ReadableStream(),
+      raw: new Response('From: a@example.com\r\n\r\nbody').body as ReadableStream,
       rawSize: 2048,
       setReject: vi.fn(),
     } as unknown as ForwardableEmailMessage;
