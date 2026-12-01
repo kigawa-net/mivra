@@ -98,7 +98,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
           {data && (hasMore ?? data.hasMore) && <button className="load-more" disabled={paging} onClick={() => void more()}>{paging ? '読み込み中…' : '以前のメールを読み込む'}</button>}
           {pagingError && <p className="error" role="alert">{pagingError}</p>}
         </section>
-        <section className="message-detail" aria-label="メール本文">{messageId ? <MessageView id={messageId} selfAddress={mailbox.address} onReply={(draft) => { setComposing(false); setReply(draft); }} /> : <div className="empty reader-placeholder"><span className="empty-icon">↗</span><h2>メールを選択</h2><p>一覧からメールを選んで、内容を確認できます。</p></div>}</section>
+        <section className="message-detail" aria-label="メール本文">{messageId ? <MessageView key={messageId} id={messageId} selfAddress={mailbox.address} onReply={(draft) => { setComposing(false); setReply(draft); }} /> : <div className="empty reader-placeholder"><span className="empty-icon">↗</span><h2>メールを選択</h2><p>一覧からメールを選んで、内容を確認できます。</p></div>}</section>
       </div>}
     </main>
   </>;

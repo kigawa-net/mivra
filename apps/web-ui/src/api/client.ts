@@ -33,7 +33,8 @@ export const api = {
     return request<Page<Mail>>(`/mailboxes/${encodeURIComponent(id)}/messages?${params}`, { signal });
   },
   details: (id: string, signal?: AbortSignal) => request<MessageDetails>(`/messages/${encodeURIComponent(id)}`, { signal }),
-  body: (id: string, signal?: AbortSignal) => request<{ content: string }>(`/messages/${encodeURIComponent(id)}/body?format=text`, { signal }),
+  body: (id: string, format: 'text' | 'html' = 'text', signal?: AbortSignal) =>
+    request<{ content: string }>(`/messages/${encodeURIComponent(id)}/body?format=${format}`, { signal }),
   emptyTrash: (mailboxId: string) =>
     request<{ deleted: number; remaining: number }>(`/mailboxes/${encodeURIComponent(mailboxId)}/trash/empty`, { method: 'POST' }),
   deleteMessage: (mailboxId: string, id: string) =>
