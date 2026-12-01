@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, type Mail, type Mailbox as MailboxInfo, type User } from '../api/client';
 import { useResource } from '../hooks/useResource';
@@ -22,6 +22,17 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const [pagingError, setPagingError] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
+
+  // Refresh the list every minute while the tab is visible and no editor is open, so new
+  // mail shows up without the reader losing unsaved work.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && !composing && !reply && !draft) {
+        setRevision(value => value + 1);
+      }
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [composing, reply, draft]);
   const load = useCallback((signal: AbortSignal) => api.messages(mailbox.id, folder, undefined, signal, search || undefined), [mailbox.id, folder, revision, search]);
   const { data, loading, error } = useResource(load);
   const loadCounts = useCallback((signal: AbortSignal) => api.counts(mailbox.id, signal), [mailbox.id, revision]);
