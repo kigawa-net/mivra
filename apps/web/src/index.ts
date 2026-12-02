@@ -30,9 +30,9 @@ export default {
       }
     }
 
-    // Report-only for now: violations surface in the console without blocking the app.
+    // Enforced for the SPA shell; the mail iframe inherits this policy.
     if ((headers.get('Content-Type') ?? '').includes('text/html')) {
-      headers.set('Content-Security-Policy-Report-Only', contentSecurityPolicy);
+      headers.set('Content-Security-Policy', contentSecurityPolicy);
     }
 
     return new Response(response.body, {
