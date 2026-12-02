@@ -10,6 +10,7 @@ export default function Aliases() {
   const mailboxes = usePagedList<Mailbox>('/mailboxes', { tenantId, limit: '100' }, tenantId !== '');
   const [source, setSource] = useState('');
   const [mailboxId, setMailboxId] = useState('');
+  const [showCreate, setShowCreate] = useState(false);
   const [error, setError] = useState('');
 
   const run = async (action: () => Promise<unknown>) => {
@@ -22,6 +23,7 @@ export default function Aliases() {
     void run(async () => {
       await api('POST', '/aliases', { tenant_id: tenantId, source_address: source, mailbox_id: mailboxId });
       setSource('');
+      setShowCreate(false);
       await list.reload();
     });
   };
@@ -32,9 +34,13 @@ export default function Aliases() {
 
   return (
     <section>
-      <PageHeader title="エイリアス" description="別アドレス宛のメールを、既存のメールボックスに届けます。" />
-      <TenantSelect tenants={tenants.items} value={tenantId} onChange={setTenantId} />
-      {tenantId && (
+      <PageHeader
+        title="エイリアス"
+        description="別アドレス宛のメールを、既存のメールボックスに届けます。"
+        actions={<button className="primary" onClick={() => setShowCreate((value) => !value)}>{showCreate ? '閉じる' : '＋ 新規作成'}</button>}
+      />
+      <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setShowCreate(false); }} />
+      {tenantId && showCreate && (
         <form className="inline-form" onSubmit={create}>
           <label>受け取るアドレス<input value={source} onChange={(e) => setSource(e.target.value)} required placeholder="info@example.com" /></label>
           <label>届け先のメールボックス
