@@ -761,7 +761,8 @@ export default {
         const tenantId = url.searchParams.get('tenantId');
         if (!tenantId) return jsonResponse({ error: 'tenantId is required' }, 400);
         const { limit, beforeCreatedAt } = getPagination(url);
-        const results = await queries.listAliases(env.DB, tenantId, limit, beforeCreatedAt);
+        const search = url.searchParams.get('q')?.trim() || undefined;
+        const results = await queries.listAliases(env.DB, tenantId, limit, beforeCreatedAt, search);
         return jsonResponse(page(results, limit));
       }
       if (request.method === 'POST' && pathname === '/aliases') {

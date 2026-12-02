@@ -519,8 +519,14 @@ describe('mivra-admin Worker', () => {
       expect(removed.status).toBe(200);
       expect(remove).toHaveBeenCalledWith(expect.anything(), 'alias-1');
     });
+    it('passes a search term to the alias list', async () => {
+      const { env } = setup();
+      const list = vi.spyOn(queries, 'listAliases').mockResolvedValue([]);
+      const response = await request('/aliases?tenantId=tenant-1&q=info', env);
+      expect(response.status).toBe(200);
+      expect(list).toHaveBeenCalledWith(expect.anything(), 'tenant-1', 50, undefined, 'info');
+    });
   });
-
 
   describe('audit log', () => {
     const entry = {

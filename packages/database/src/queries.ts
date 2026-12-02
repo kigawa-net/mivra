@@ -72,7 +72,8 @@ export type Queries = {
     db: D1Database,
     tenantId: string,
     limit?: number,
-    beforeCreatedAt?: string
+    beforeCreatedAt?: string,
+    search?: string
   ) => Promise<(AliasRow & { mailbox_address: string })[]>;
   listAliasesForMailbox: (db: D1Database, mailboxId: string) => Promise<AliasRow[]>;
   insertAlias: (db: D1Database, alias: AliasRow) => Promise<void>;
@@ -519,7 +520,8 @@ export const queries: Queries = {
     db: D1Database,
     tenantId: string,
     limit = 50,
-    beforeCreatedAt?: string
+    beforeCreatedAt?: string,
+    search?: string
   ): Promise<(AliasRow & { mailbox_address: string })[]> {
     let sql = `
       SELECT a.*, m.address AS mailbox_address
@@ -528,6 +530,10 @@ export const queries: Queries = {
       WHERE a.tenant_id = ?
     `;
     const params: (string | number)[] = [tenantId];
+    if (search) {
+      sql += " AND a.source_address LIKE ? ESCAPE '\\'";
+      params.push(likePattern(search));
+    }
     if (beforeCreatedAt) {
       sql += ' AND a.created_at < ?';
       params.push(beforeCreatedAt);
