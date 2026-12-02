@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, type Status, type Tenant } from '../api';
 import { BulkBar, EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap } from '../components';
+import { csvStamp, downloadCsv } from '../csv';
 import { formatDateTime } from '../format';
 import { errorText, runBatched, usePagedList, useStoredTenant } from '../hooks';
 
@@ -44,6 +45,11 @@ export default function Tenants() {
     setStoredTenant(tenantId);
     navigate(path);
   };
+  const exportCsv = () => downloadCsv(
+    `tenants-${csvStamp()}.csv`,
+    ['ID', '名前', '状態', '作成日時'],
+    list.items.map((t) => [t.id, t.name, t.status, formatDateTime(t.created_at)]),
+  );
   function toggleCheck(id: string) {
     setChecked((previous) => {
       const next = new Set(previous);
@@ -95,6 +101,7 @@ export default function Tenants() {
         description="組織（テナント）の作成と状態を管理します。"
         actions={<>
           <button onClick={() => void list.reload()} disabled={list.loading}>{list.loading ? '更新中…' : '更新'}</button>
+          <button onClick={exportCsv} disabled={list.items.length === 0} title={`表示中の${list.items.length}件をCSVで保存`}>CSV</button>
           <button className="primary" onClick={() => setShowCreate((value) => !value)}>{showCreate ? '閉じる' : '＋ 新規作成'}</button>
         </>}
       />

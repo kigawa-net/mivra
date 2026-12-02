@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, ROLES, type Status, type User, type UserMailbox } from '../api';
 import { BulkBar, EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
+import { csvStamp, downloadCsv } from '../csv';
+import { formatDateTime } from '../format';
 import { errorText, runBatched, usePagedList, useTenantContext } from '../hooks';
 
 const STATUSES: readonly Status[] = ['active', 'suspended', 'deleted'];
@@ -125,6 +127,11 @@ export default function Users() {
     <label>{label}<input value={form[key]} required={required} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>
   );
   const tenantName = (id: string | null) => (id ? tenants.items.find((tenant) => tenant.id === id)?.name : undefined);
+  const exportCsv = () => downloadCsv(
+    `users-${csvStamp()}.csv`,
+    ['メール', '名前', 'テナント', 'ロール', '状態', '作成日時'],
+    list.items.map((u) => [u.email, u.name ?? '', tenantName(u.tenant_id) ?? u.tenant_id ?? '', u.role, u.status, formatDateTime(u.created_at)]),
+  );
 
   return (
     <section>
@@ -133,6 +140,7 @@ export default function Users() {
         description="ユーザーのロール・所属テナント・状態を管理します。"
         actions={<>
           <button onClick={() => void list.reload()} disabled={list.loading}>{list.loading ? '更新中…' : '更新'}</button>
+          <button onClick={exportCsv} disabled={list.items.length === 0} title={`表示中の${list.items.length}件をCSVで保存`}>CSV</button>
           <button className="primary" onClick={() => setShowCreate((value) => !value)}>{showCreate ? '閉じる' : '＋ 新規作成'}</button>
         </>}
       />

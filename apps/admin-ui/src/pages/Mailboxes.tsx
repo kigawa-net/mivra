@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, type Mailbox, type MailboxMember, type User } from '../api';
 import { BulkBar, EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
+import { csvStamp, downloadCsv } from '../csv';
+import { formatDateTime } from '../format';
 import { errorText, runBatched, usePagedList, useTenantContext } from '../hooks';
 
 const STATUSES = ['active', 'disabled'] as const;
@@ -47,6 +49,11 @@ export default function Mailboxes() {
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
 
+  const exportCsv = () => downloadCsv(
+    `mailboxes-${csvStamp()}.csv`,
+    ['アドレス', '状態', '使用量 (GiB)', '容量 (GiB)', '作成日時'],
+    list.items.map((m) => [m.address, m.status, Math.round(m.used_bytes / GIB), Math.round(m.quota_bytes / GIB), formatDateTime(m.created_at)]),
+  );
   const run = async (action: () => Promise<unknown>) => {
     setError('');
     try { await action(); setChecked(new Set()); } catch (err) { setError(errorText(err)); }
@@ -152,6 +159,7 @@ export default function Mailboxes() {
         description="メールボックスの容量・状態・メンバーを管理します。"
         actions={<>
           <button onClick={() => void list.reload()} disabled={list.loading}>{list.loading ? '更新中…' : '更新'}</button>
+          <button onClick={exportCsv} disabled={list.items.length === 0} title={`表示中の${list.items.length}件をCSVで保存`}>CSV</button>
           <button className="primary" onClick={() => setShowCreate((value) => !value)}>{showCreate ? '閉じる' : '＋ 新規作成'}</button>
         </>}
       />
