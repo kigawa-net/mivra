@@ -42,7 +42,7 @@ export default function Maintenance() {
               メッセージや送信ジョブの行が無い R2 オブジェクトを削除します。24 時間以内に
               アップロードされたものは対象外。1 回 500 件まで走査します。
             </p>
-            <button type="button" onClick={runSweep} disabled={sweep.running}>
+            <button type="button" className="danger" onClick={runSweep} disabled={sweep.running}>
               {sweep.running ? '実行中…' : 'R2 を掃除する'}
             </button>
             {sweep.error && <p className="error" role="alert">{sweep.error}</p>}
@@ -64,7 +64,7 @@ export default function Maintenance() {
               ゴミ箱に入ってから保存期間（既定 30 日）を過ぎたメールを削除します。他の
               メールボックスが参照しているメッセージは残します。1 回 200 件まで。
             </p>
-            <button type="button" onClick={runPurge} disabled={purge.running}>
+            <button type="button" className="danger" onClick={runPurge} disabled={purge.running}>
               {purge.running ? '実行中…' : '期限切れのゴミ箱を削除する'}
             </button>
             {purge.error && <p className="error" role="alert">{purge.error}</p>}
