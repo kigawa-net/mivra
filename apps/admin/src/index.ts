@@ -478,6 +478,11 @@ export default {
         const results = await queries.listUsers(env.DB, url.searchParams.get('tenantId') ?? undefined, limit, beforeCreatedAt, search, status);
         return jsonResponse(page(results, limit));
       }
+      const userMailboxesMatch = pathname.match(/^\/users\/([^/]+)\/mailboxes$/);
+      if (request.method === 'GET' && userMailboxesMatch) {
+        const items = await queries.listUserMailboxes(env.DB, userMailboxesMatch[1]);
+        return jsonResponse({ items });
+      }
       if (request.method === 'POST' && pathname === '/users') {
         const body: unknown = await request.json();
         if (!validObject(body) || typeof body.oidc_issuer !== 'string' || typeof body.oidc_subject !== 'string' || typeof body.email !== 'string' || !['platform_admin', 'tenant_admin', 'mailbox_owner', 'mailbox_member', 'viewer'].includes(String(body.role))) return jsonResponse({ error: 'Invalid user fields' }, 400);

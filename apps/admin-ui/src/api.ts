@@ -5,6 +5,7 @@ export interface User { id: string; tenant_id: string | null; email: string; nam
 export interface Domain { id: string; tenant_id: string; domain: string; status: 'pending' | 'verified' | 'failed' | 'disabled'; verification_token: string | null; dkim_verified: number; dmarc_verified: number; created_at: string }
 export interface Mailbox { id: string; tenant_id: string; address: string; quota_bytes: number; used_bytes: number; status: 'active' | 'disabled'; created_at: string }
 export interface MailboxMember { id: string; mailbox_id: string; user_id: string; role: 'owner' | 'member' | 'viewer'; created_at: string; email: string; name: string | null }
+export interface UserMailbox { id: string; mailbox_id: string; user_id: string; role: 'owner' | 'member' | 'viewer'; created_at: string; address: string; mailbox_status: 'active' | 'disabled'; tenant_id: string }
 export interface Alias { id: string; tenant_id: string; source_address: string; mailbox_id: string; created_at: string; mailbox_address: string }
 export interface AuditLogEntry { id: string; actor_user_id: string; actor_email: string; action: string; target_id: string | null; created_at: string }
 export interface Stats { tenants: number; users: number; suspendedUsers: number; domains: number; mailboxes: number; messages: number }

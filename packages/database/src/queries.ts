@@ -5,6 +5,7 @@ import type {
   MailboxRow,
   ImportRecordRow,
   MailboxMemberRow,
+  UserMailboxRow,
   AliasRow,
   AuditLogRow,
   ContactRow,
@@ -63,6 +64,7 @@ export type Queries = {
   countMailboxMessagesByMailbox: (db: D1Database, mailboxId: string) => Promise<number>;
   countAliasesForMailbox: (db: D1Database, mailboxId: string) => Promise<number>;
   listMailboxMembers: (db: D1Database, mailboxId: string) => Promise<(MailboxMemberRow & { email: string; name: string | null })[]>;
+  listUserMailboxes: (db: D1Database, userId: string) => Promise<UserMailboxRow[]>;
   findMailboxMember: (db: D1Database, mailboxId: string, userId: string) => Promise<MailboxMemberRow | null>;
   insertMailboxMember: (db: D1Database, member: MailboxMemberRow) => Promise<void>;
   deleteMailboxMember: (db: D1Database, mailboxId: string, userId: string) => Promise<void>;
@@ -475,6 +477,20 @@ export const queries: Queries = {
       .prepare('SELECT * FROM mailbox_members WHERE mailbox_id = ? AND user_id = ?')
       .bind(mailboxId, userId)
       .first<MailboxMemberRow>();
+  },
+
+  async listUserMailboxes(db: D1Database, userId: string): Promise<UserMailboxRow[]> {
+    const res = await db
+      .prepare(
+        `SELECT mm.*, m.address, m.status AS mailbox_status, m.tenant_id
+         FROM mailbox_members mm
+         INNER JOIN mailboxes m ON m.id = mm.mailbox_id
+         WHERE mm.user_id = ?
+         ORDER BY m.address ASC`
+      )
+      .bind(userId)
+      .all<UserMailboxRow>();
+    return res.results;
   },
 
   async insertMailboxMember(db: D1Database, member: MailboxMemberRow): Promise<void> {

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { api, ROLES, type Status, type User } from '../api';
+import { api, ROLES, type Status, type User, type UserMailbox } from '../api';
 import { BulkBar, EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
 import { errorText, runBatched, usePagedList, useTenantContext } from '../hooks';
 
@@ -18,10 +18,31 @@ export default function Users() {
   const [error, setError] = useState('');
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [membershipUser, setMembershipUser] = useState<User | null>(null);
+  const [memberships, setMemberships] = useState<UserMailbox[]>([]);
+  const [membershipBusy, setMembershipBusy] = useState(false);
+
+  const openMemberships = async (user: User) => {
+    if (membershipUser?.id === user.id) {
+      setMembershipUser(null);
+      return;
+    }
+    setMembershipBusy(true);
+    setError('');
+    try {
+      const result = await api<{ items: UserMailbox[] }>('GET', `/users/${user.id}/mailboxes`);
+      setMembershipUser(user);
+      setMemberships(result.items);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setMembershipBusy(false);
+    }
+  };
 
   const run = async (action: () => Promise<unknown>) => {
     setError('');
-    try { await action(); setChecked(new Set()); await list.reload(); } catch (err) { setError(errorText(err)); }
+    try { await action(); setChecked(new Set()); setMembershipUser(null); await list.reload(); } catch (err) { setError(errorText(err)); }
   };
   function toggleCheck(id: string) {
     setChecked((previous) => {
@@ -152,6 +173,7 @@ export default function Users() {
                 <td>
                   <div className="row-actions">
                     <button onClick={() => startEdit(u)}>編集</button>
+                    <button onClick={() => void openMemberships(u)} disabled={membershipBusy}>{membershipUser?.id === u.id ? '閉じる' : '所属'}</button>
                     <button className="danger" onClick={() => { if (window.confirm(`${u.email} を削除しますか?`)) void run(() => api('DELETE', `/users/${u.id}`)); }}>削除</button>
                   </div>
                 </td>
@@ -162,6 +184,31 @@ export default function Users() {
       </TableWrap>
       {!list.loading && list.items.length === 0 && <EmptyState icon="users" title={search || statusFilter ? '該当するユーザーがいません。' : 'ユーザーがありません。'} />}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
+
+      {membershipUser && (
+        <section className="panel">
+          <div className="panel-heading">
+            <h3>所属メールボックス: {membershipUser.email}</h3>
+            <button type="button" onClick={() => setMembershipUser(null)}>閉じる</button>
+          </div>
+          {memberships.length > 0 ? (
+            <TableWrap>
+              <table>
+                <thead><tr><th>アドレス</th><th>ロール</th><th>状態</th></tr></thead>
+                <tbody>
+                  {memberships.map((item) => (
+                    <tr key={item.id}>
+                      <td>{item.address}</td>
+                      <td>{item.role}</td>
+                      <td><span className={`status ${item.mailbox_status}`}>{item.mailbox_status}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableWrap>
+          ) : <EmptyState icon="mailboxes" title="所属しているメールボックスはありません。" />}
+        </section>
+      )}
     </section>
   );
 }
