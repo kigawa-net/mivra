@@ -102,7 +102,9 @@ Message actions in the list (mark read/unread, star, move to trash) call
 `PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` with `is_read`,
 `is_starred` or `folder` (the reader offers a folder picker per message). Ticking the checkboxes selects messages for bulk
 `PATCH /api/v1/mailboxes/:id/messages` (`{ ids, is_read }`), and the 未読のみ
-toggle adds `?unread=1` to the list. Unread counts per folder come from
+toggle adds `?unread=1` to the list. A スターのみ toggle adds `?starred=1`, and
+rows with non-inline attachments show a paperclip and their count
+(`attachment_count`). Unread counts per folder come from
 `GET /api/v1/mailboxes/:id/counts` and are shown as badges in the sidebar;
 `POST /api/v1/mailboxes/:id/read-all` marks a whole folder read. The composer
 suggests recipients from the tenant's mail history

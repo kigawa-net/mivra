@@ -286,8 +286,9 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       // Trim and cap so a pathological query cannot blow up the LIKE pattern.
       const search = (url.searchParams.get('q') ?? '').trim().slice(0, 100) || undefined;
       const unreadOnly = url.searchParams.get('unread') === '1';
+      const starredOnly = url.searchParams.get('starred') === '1';
 
-      const items = await queries.listMailboxMessages(env.DB, mailboxId, folder, limit + 1, before, search, unreadOnly);
+      const items = await queries.listMailboxMessages(env.DB, mailboxId, folder, limit + 1, before, search, unreadOnly, starredOnly);
       const paginated = paginateResults(items, limit);
 
       return successResponse(paginated);

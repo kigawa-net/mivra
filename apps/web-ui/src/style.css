@@ -331,6 +331,17 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
 
 .message-main { display: grid; gap: 3px; }
 .message-top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.subject-line { display: flex; gap: 6px; align-items: center; min-width: 0; flex: 1 1 auto; }
+.subject-line > .subject { min-width: 0; }
+.attachment-flag {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+  flex: none;
+  font-size: 10.5px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
 .message-top time { font-size: 10.5px; white-space: nowrap; color: var(--faint); font-variant-numeric: tabular-nums; }
 .message-top .subject {
   font-size: 13px;

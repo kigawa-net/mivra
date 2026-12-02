@@ -1,6 +1,6 @@
 export interface User { id: string; email: string; name: string | null; role: string; signature?: string | null }
 export interface Mailbox { id: string; address: string; member_role: 'owner' | 'member' | 'viewer' | null; used_bytes: number; quota_bytes: number }
-export interface Mail { id: string; message_id: string; subject: string | null; is_read: number; is_starred: number; from_address: string | null; created_at: string }
+export interface Mail { id: string; message_id: string; subject: string | null; is_read: number; is_starred: number; from_address: string | null; created_at: string; attachment_count?: number }
 export interface MailboxAlias { id: string; source_address: string; created_at: string }
 export interface Page<T> { items: T[]; hasMore: boolean; nextCursor: string | null }
 export interface MessageDetails {
@@ -57,13 +57,14 @@ export const api = {
   readAll: (id: string, folder: string) => request<{ folder: string }>(`/mailboxes/${encodeURIComponent(id)}/read-all`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder }),
   }),
-  messages: (id: string, folder: string, before?: string, signal?: AbortSignal, q?: string, unreadOnly?: boolean) => {
+  messages: (id: string, folder: string, before?: string, signal?: AbortSignal, q?: string, unreadOnly?: boolean, starredOnly?: boolean) => {
     const params = new URLSearchParams({ folder, limit: '50' });
     // The current API's `before` parameter expects the last row's timestamp.
     if (before) params.set('before', before);
     // A non-empty q searches every folder by subject.
     if (q) params.set('q', q);
     if (unreadOnly) params.set('unread', '1');
+    if (starredOnly) params.set('starred', '1');
     return request<Page<Mail>>(`/mailboxes/${encodeURIComponent(id)}/messages?${params}`, { signal });
   },
   thread: (id: string, signal?: AbortSignal) =>
