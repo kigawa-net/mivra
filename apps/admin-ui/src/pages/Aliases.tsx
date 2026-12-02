@@ -1,12 +1,16 @@
 import { useState, type FormEvent } from 'react';
 import { api, type Alias, type Mailbox } from '../api';
-import { EmptyState, LoadMore, Notice, PageHeader, TableWrap, TenantSelect } from '../components';
+import { BulkBar, EmptyState, LoadMore, Notice, PageHeader, SearchBox, TableWrap, TenantSelect } from '../components';
 import { formatDateTime } from '../format';
-import { errorText, usePagedList, useTenantContext } from '../hooks';
+import { errorText, runBatched, usePagedList, useTenantContext } from '../hooks';
 
 export default function Aliases() {
   const { tenants, tenantId, setTenantId } = useTenantContext();
-  const list = usePagedList<Alias>('/aliases', { tenantId, limit: '50' }, tenantId !== '');
+  const [query, setQuery] = useState('');
+  const [search, setSearch] = useState('');
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const list = usePagedList<Alias>('/aliases', { tenantId, q: search || undefined, limit: '50' }, tenantId !== '');
   const mailboxes = usePagedList<Mailbox>('/mailboxes', { tenantId, limit: '100' }, tenantId !== '');
   const [source, setSource] = useState('');
   const [mailboxId, setMailboxId] = useState('');
@@ -15,8 +19,37 @@ export default function Aliases() {
 
   const run = async (action: () => Promise<unknown>) => {
     setError('');
-    try { await action(); } catch (err) { setError(errorText(err)); }
+    try { await action(); setChecked(new Set()); } catch (err) { setError(errorText(err)); }
   };
+  function toggleCheck(id: string) {
+    setChecked((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  function toggleCheckAll() {
+    setChecked((previous) => list.items.length > 0 && list.items.every((alias) => previous.has(alias.id))
+      ? new Set()
+      : new Set(list.items.map((alias) => alias.id)));
+  }
+  async function bulkDelete() {
+    if (checked.size === 0) return;
+    if (!window.confirm(`${checked.size} 件のエイリアスを削除しますか？`)) return;
+    setBulkBusy(true);
+    setError('');
+    try {
+      await runBatched([...checked], (id) => api('DELETE', `/aliases/${id}`));
+      setChecked(new Set());
+      await list.reload();
+    } catch (err) {
+      setError(errorText(err));
+      await list.reload();
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   const create = (e: FormEvent) => {
     e.preventDefault();
@@ -39,7 +72,10 @@ export default function Aliases() {
         description="別アドレス宛のメールを、既存のメールボックスに届けます。"
         actions={<button className="primary" onClick={() => setShowCreate((value) => !value)}>{showCreate ? '閉じる' : '＋ 新規作成'}</button>}
       />
-      <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setShowCreate(false); }} />
+      <div className="list-filters">
+        <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setShowCreate(false); setChecked(new Set()); setQuery(''); setSearch(''); }} />
+        <SearchBox value={query} onChange={setQuery} onSearch={(value) => { setSearch(value); setChecked(new Set()); }} placeholder="受け取るアドレスで検索" busy={list.loading} />
+      </div>
       {tenantId && showCreate && (
         <form className="inline-form" onSubmit={create}>
           <label>受け取るアドレス<input value={source} onChange={(e) => setSource(e.target.value)} required placeholder="info@example.com" /></label>
@@ -53,13 +89,20 @@ export default function Aliases() {
         </form>
       )}
       <Notice error={error || list.error} />
+      {checked.size > 0 && <BulkBar count={checked.size}>
+        <button type="button" className="danger" onClick={() => void bulkDelete()} disabled={bulkBusy}>削除</button>
+        <button type="button" onClick={() => setChecked(new Set())} disabled={bulkBusy}>解除</button>
+      </BulkBar>}
       {tenantId ? (
         <TableWrap>
           <table>
-            <thead><tr><th>受け取るアドレス</th><th>届け先</th><th>作成日時</th><th /></tr></thead>
+            <thead><tr>
+              <th className="check-col"><input type="checkbox" checked={list.items.length > 0 && list.items.every((a) => checked.has(a.id))} onChange={toggleCheckAll} disabled={list.loading || list.items.length === 0} aria-label="表示中のエイリアスをすべて選択" /></th>
+              <th>受け取るアドレス</th><th>届け先</th><th>作成日時</th><th /></tr></thead>
             <tbody>
               {list.items.map((a) => (
                 <tr key={a.id}>
+                  <td className="check-col"><input type="checkbox" checked={checked.has(a.id)} onChange={() => toggleCheck(a.id)} aria-label={`${a.source_address}を選択`} /></td>
                   <td>{a.source_address}</td>
                   <td>{a.mailbox_address}</td>
                   <td>{formatDateTime(a.created_at)}</td>
@@ -70,7 +113,7 @@ export default function Aliases() {
           </table>
         </TableWrap>
       ) : <EmptyState icon="tenants" title="テナントを選択してください。" />}
-      {tenantId && !list.loading && list.items.length === 0 && <EmptyState icon="aliases" title="エイリアスがありません。" />}
+      {tenantId && !list.loading && list.items.length === 0 && <EmptyState icon="aliases" title={search ? '該当するエイリアスがありません。' : 'エイリアスがありません。'} />}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
     </section>
   );
