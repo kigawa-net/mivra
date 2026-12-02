@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, type Status, type Tenant } from '../api';
-import { EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap } from '../components';
+import { BulkBar, EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap } from '../components';
 import { formatDateTime } from '../format';
-import { errorText, usePagedList, useStoredTenant } from '../hooks';
+import { errorText, runBatched, usePagedList, useStoredTenant } from '../hooks';
 
 const STATUSES: readonly Status[] = ['active', 'suspended', 'deleted'];
 
@@ -19,15 +19,46 @@ export default function Tenants() {
   const [editing, setEditing] = useState<string | null>(null);
   const [draftName, setDraftName] = useState('');
   const [error, setError] = useState('');
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const openRelated = (tenantId: string, path: string) => {
     setStoredTenant(tenantId);
     navigate(path);
   };
+  function toggleCheck(id: string) {
+    setChecked((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  function toggleCheckAll() {
+    setChecked((previous) => list.items.length > 0 && list.items.every((tenant) => previous.has(tenant.id))
+      ? new Set()
+      : new Set(list.items.map((tenant) => tenant.id)));
+  }
+  async function bulkStatus(next: 'active' | 'suspended') {
+    if (checked.size === 0) return;
+    if (next === 'suspended' && !window.confirm(`${checked.size} 件のテナントを停止しますか？`)) return;
+    setBulkBusy(true);
+    setError('');
+    try {
+      await runBatched([...checked], (id) => api('PATCH', `/tenants/${id}`, { status: next }));
+      setChecked(new Set());
+      await list.reload();
+    } catch (err) {
+      setError(errorText(err));
+      await list.reload();
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   const run = async (action: () => Promise<unknown>) => {
     setError('');
-    try { await action(); await list.reload(); } catch (err) { setError(errorText(err)); }
+    try { await action(); setChecked(new Set()); await list.reload(); } catch (err) { setError(errorText(err)); }
   };
   const create = (e: FormEvent) => {
     e.preventDefault();
@@ -51,16 +82,24 @@ export default function Tenants() {
         <button className="primary" type="submit">作成</button>
       </form>}
       <Notice error={error || list.error} />
+      {checked.size > 0 && <BulkBar count={checked.size}>
+        <button type="button" onClick={() => void bulkStatus('active')} disabled={bulkBusy}>有効化</button>
+        <button type="button" className="danger" onClick={() => void bulkStatus('suspended')} disabled={bulkBusy}>停止</button>
+        <button type="button" onClick={() => setChecked(new Set())} disabled={bulkBusy}>解除</button>
+      </BulkBar>}
       <div className="list-filters">
-        <SearchBox value={query} onChange={setQuery} onSearch={setSearch} placeholder="テナント名・IDで検索" busy={list.loading} />
-        <StatusFilter value={statusFilter} options={STATUSES} onChange={setStatusFilter} />
+        <SearchBox value={query} onChange={setQuery} onSearch={(value) => { setSearch(value); setChecked(new Set()); }} placeholder="テナント名・IDで検索" busy={list.loading} />
+        <StatusFilter value={statusFilter} options={STATUSES} onChange={(value) => { setStatusFilter(value); setChecked(new Set()); }} />
       </div>
       <TableWrap>
         <table>
-          <thead><tr><th>ID</th><th>名前</th><th>状態</th><th>作成日時</th><th /></tr></thead>
+          <thead><tr>
+            <th className="check-col"><input type="checkbox" checked={list.items.length > 0 && list.items.every((t) => checked.has(t.id))} onChange={toggleCheckAll} disabled={list.loading || list.items.length === 0} aria-label="表示中のテナントをすべて選択" /></th>
+            <th>ID</th><th>名前</th><th>状態</th><th>作成日時</th><th /></tr></thead>
           <tbody>
             {list.items.map((t) => (
               <tr key={t.id}>
+                <td className="check-col"><input type="checkbox" checked={checked.has(t.id)} onChange={() => toggleCheck(t.id)} aria-label={`${t.name}を選択`} /></td>
                 <td><code>{t.id}</code></td>
                 <td>
                   {editing === t.id
