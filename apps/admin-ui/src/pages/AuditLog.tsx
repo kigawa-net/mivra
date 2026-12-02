@@ -13,6 +13,21 @@ function isoValue(value: string): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
+/** Local `YYYY-MM-DDTHH:mm` for a datetime-local input. */
+function localInput(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** From the start of the first day to now for a preset spanning `days` days. */
+function presetRange(days: number): { from: string; to: string } {
+  const to = new Date();
+  const from = new Date();
+  from.setHours(0, 0, 0, 0);
+  from.setDate(from.getDate() - (days - 1));
+  return { from: localInput(from), to: localInput(to) };
+}
+
 export default function AuditLog() {
   const [filters, setFilters] = useState(BLANK);
   const [applied, setApplied] = useState(BLANK);
@@ -33,6 +48,16 @@ export default function AuditLog() {
     setFilters(BLANK);
     setApplied(BLANK);
   };
+  const applyRange = (days: number) => {
+    const next = { ...filters, ...presetRange(days) };
+    setFilters(next);
+    setApplied(next);
+  };
+  const clearRange = () => {
+    const next = { ...filters, from: '', to: '' };
+    setFilters(next);
+    setApplied(next);
+  };
 
   return (
     <section>
@@ -41,6 +66,12 @@ export default function AuditLog() {
         <label>操作（前方一致）<input value={filters.action} onChange={(e) => setFilters({ ...filters, action: e.target.value })} placeholder="例: user." /></label>
         <label>実行者（部分一致）<input value={filters.actor} onChange={(e) => setFilters({ ...filters, actor: e.target.value })} placeholder="例: kigawa" /></label>
         <label>対象 ID（完全一致）<input value={filters.targetId} onChange={(e) => setFilters({ ...filters, targetId: e.target.value })} /></label>
+        <div className="range-presets" role="group" aria-label="期間プリセット">
+          <button type="button" onClick={() => applyRange(1)}>今日</button>
+          <button type="button" onClick={() => applyRange(7)}>直近7日</button>
+          <button type="button" onClick={() => applyRange(30)}>直近30日</button>
+          <button type="button" onClick={clearRange}>期間なし</button>
+        </div>
         <label>開始日時<input type="datetime-local" value={filters.from} onChange={(e) => setFilters({ ...filters, from: e.target.value })} /></label>
         <label>終了日時<input type="datetime-local" value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} /></label>
         <button className="primary" type="submit">適用</button>
