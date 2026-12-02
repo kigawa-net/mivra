@@ -451,6 +451,21 @@ describe('mivra-admin Worker', () => {
       vi.spyOn(queries, 'findMailboxById').mockResolvedValue(null);
       expect((await request('/mailboxes/missing/members', env)).status).toBe(404);
     });
+
+    it('lists aliases that deliver to a mailbox', async () => {
+      const { env } = setup();
+      vi.spyOn(queries, 'findMailboxById').mockImplementation(async (_db, id) => (id === 'mailbox-1' ? mailbox as never : null));
+      const list = vi.spyOn(queries, 'listAliasesForMailbox').mockResolvedValue([
+        { id: 'alias-1', tenant_id: 'tenant-1', source_address: 'info@example.com', mailbox_id: 'mailbox-1', created_at: stamp },
+      ]);
+
+      const response = await request('/mailboxes/mailbox-1/aliases', env);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ items: [{ source_address: 'info@example.com' }] });
+      expect(list).toHaveBeenCalledWith(expect.anything(), 'mailbox-1');
+
+      expect((await request('/mailboxes/missing/aliases', env)).status).toBe(404);
+    });
   });
 
 

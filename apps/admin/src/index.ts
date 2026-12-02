@@ -721,6 +721,14 @@ export default {
         return jsonResponse({ success: true, data: { id: mailbox.id } }, 201);
       }
 
+      const mailboxAliasMatch = pathname.match(/^\/mailboxes\/([^/]+)\/aliases$/);
+      if (request.method === 'GET' && mailboxAliasMatch) {
+        const mailboxId = mailboxAliasMatch[1];
+        const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+        if (!mailbox) return jsonResponse({ error: 'Mailbox not found' }, 404);
+        return jsonResponse({ items: await queries.listAliasesForMailbox(env.DB, mailboxId) });
+      }
+
       const mailboxMemberMatch = pathname.match(/^\/mailboxes\/([^/]+)\/members$/);
       if (mailboxMemberMatch) {
         const mailboxId = mailboxMemberMatch[1];
