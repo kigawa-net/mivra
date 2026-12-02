@@ -16,11 +16,45 @@ export default function Users() {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState({ name: '', role: 'viewer' as string, tenant_id: '' });
   const [error, setError] = useState('');
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const run = async (action: () => Promise<unknown>) => {
     setError('');
-    try { await action(); await list.reload(); } catch (err) { setError(errorText(err)); }
+    try { await action(); setChecked(new Set()); await list.reload(); } catch (err) { setError(errorText(err)); }
   };
+  function toggleCheck(id: string) {
+    setChecked((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  function toggleCheckAll() {
+    setChecked((previous) => list.items.length > 0 && list.items.every((user) => previous.has(user.id))
+      ? new Set()
+      : new Set(list.items.map((user) => user.id)));
+  }
+  async function bulkStatus(next: 'active' | 'suspended') {
+    if (checked.size === 0) return;
+    if (next === 'suspended' && !window.confirm(`${checked.size} 件のユーザーを停止しますか？`)) return;
+    setBulkBusy(true);
+    setError('');
+    try {
+      const ids = [...checked];
+      for (let index = 0; index < ids.length; index += 10) {
+        await Promise.all(ids.slice(index, index + 10).map((id) => api('PATCH', `/users/${id}`, { status: next })));
+      }
+      setChecked(new Set());
+      await list.reload();
+    } catch (err) {
+      setError(errorText(err));
+      await list.reload();
+    } finally {
+      setBulkBusy(false);
+    }
+  }
   const create = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
@@ -56,9 +90,9 @@ export default function Users() {
     <section>
       <PageHeader title="ユーザー" description="ユーザーのロール・所属テナント・状態を管理します。" />
       <div className="list-filters">
-        <TenantSelect tenants={tenants.items} value={tenantId} onChange={setTenantId} />
-        <SearchBox value={query} onChange={setQuery} onSearch={setSearch} placeholder="メール・名前で検索" busy={list.loading} />
-        <StatusFilter value={statusFilter} options={STATUSES} onChange={setStatusFilter} />
+        <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setChecked(new Set()); }} />
+        <SearchBox value={query} onChange={setQuery} onSearch={(value) => { setSearch(value); setChecked(new Set()); }} placeholder="メール・名前で検索" busy={list.loading} />
+        <StatusFilter value={statusFilter} options={STATUSES} onChange={(value) => { setStatusFilter(value); setChecked(new Set()); }} />
       </div>
       <form className="inline-form" onSubmit={create}>
         {field('oidc_issuer', 'OIDC Issuer')}{field('oidc_subject', 'OIDC Subject')}{field('email', 'メール')}{field('name', '名前', false)}
@@ -76,12 +110,21 @@ export default function Users() {
         <button className="primary" type="submit">作成</button>
       </form>
       <Notice error={error || list.error} />
+      {checked.size > 0 && <div className="bulk-bar" role="status">
+        <strong>{checked.size}件選択中</strong>
+        <button type="button" onClick={() => void bulkStatus('active')} disabled={bulkBusy}>有効化</button>
+        <button type="button" className="danger" onClick={() => void bulkStatus('suspended')} disabled={bulkBusy}>停止</button>
+        <button type="button" onClick={() => setChecked(new Set())} disabled={bulkBusy}>解除</button>
+      </div>}
       <TableWrap>
         <table>
-          <thead><tr><th>メール</th><th>名前</th><th>テナント</th><th>ロール</th><th>状態</th><th /></tr></thead>
+          <thead><tr>
+            <th className="check-col"><input type="checkbox" checked={list.items.length > 0 && list.items.every((u) => checked.has(u.id))} onChange={toggleCheckAll} disabled={list.loading || list.items.length === 0} aria-label="表示中のユーザーをすべて選択" /></th>
+            <th>メール</th><th>名前</th><th>テナント</th><th>ロール</th><th>状態</th><th /></tr></thead>
           <tbody>
             {list.items.map((u) => (editing === u.id ? (
               <tr key={u.id}>
+                <td className="check-col"><input type="checkbox" checked={checked.has(u.id)} onChange={() => toggleCheck(u.id)} aria-label={`${u.email}を選択`} /></td>
                 <td>{u.email}</td>
                 <td><input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></td>
                 <td>
@@ -105,6 +148,7 @@ export default function Users() {
               </tr>
             ) : (
               <tr key={u.id}>
+                <td className="check-col"><input type="checkbox" checked={checked.has(u.id)} onChange={() => toggleCheck(u.id)} aria-label={`${u.email}を選択`} /></td>
                 <td>{u.email}</td><td>{u.name ?? ''}</td>
                 <td title={u.tenant_id ?? undefined}>{u.tenant_id ? (tenantName(u.tenant_id) ?? u.tenant_id.slice(0, 8)) : '—'}</td><td>{u.role}</td>
                 <td><StatusSelect value={u.status} options={STATUSES} onChange={(status) => void run(() => api('PATCH', `/users/${u.id}`, { status }))} /></td>
