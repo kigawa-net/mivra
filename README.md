@@ -104,7 +104,9 @@ short toast announces new mail.
 Message actions in the list (mark read/unread, star, move to trash) call
 `PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` with `is_read`,
 `is_starred` or `folder` (the reader offers a folder picker per message). Ticking the checkboxes selects messages for bulk
-`PATCH /api/v1/mailboxes/:id/messages` (`{ ids, is_read }`), and the 未読のみ
+`PATCH /api/v1/mailboxes/:id/messages` (`{ ids, is_read }`); the selection can
+also be starred/unstarred, moved to the trash, or permanently deleted from the
+trash in one action. The 未読のみ
 toggle adds `?unread=1` to the list. A スターのみ toggle adds `?starred=1`, and
 rows with non-inline attachments show a paperclip and their count
 (`attachment_count`). Unread counts per folder come from
