@@ -22,7 +22,7 @@ max_batch_timeout = 5
 
 [vars]
 ENVIRONMENT = "development"
-AWS_REGION = "us-east-1"
+AWS_REGION = "ap-northeast-1"
 SES_CONFIGURATION_SET = "mivra-default"
 
 # Staging Environment
@@ -30,7 +30,7 @@ SES_CONFIGURATION_SET = "mivra-default"
 name = "mivra-sender-staging"
 [env.staging.vars]
 ENVIRONMENT = "staging"
-AWS_REGION = "us-east-1"
+AWS_REGION = "ap-northeast-1"
 SES_CONFIGURATION_SET = "mivra-staging"
 
 [[env.staging.d1_databases]]
@@ -52,7 +52,7 @@ max_batch_timeout = 5
 name = "mivra-sender-production"
 [env.production.vars]
 ENVIRONMENT = "production"
-AWS_REGION = "us-east-1"
+AWS_REGION = "ap-northeast-1"
 SES_CONFIGURATION_SET = "mivra-production"
 
 [[env.production.d1_databases]]
