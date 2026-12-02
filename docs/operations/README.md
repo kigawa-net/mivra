@@ -199,3 +199,26 @@ the free tier), and $0 for inbound.
   pnpm --filter mivra-parser exec wrangler tail
   pnpm --filter mivra-sender exec wrangler tail
   ```
+
+## Orphaned R2 object sweep
+
+Deleting a message removes its D1 rows first and then its R2 objects; a failed R2
+call is logged (`message_purge_r2_failed`, `trash_empty_r2_failed`,
+`draft_attachment_r2_cleanup_failed`) and left for a later sweep. The admin Worker
+runs one daily after the audit prune (03:00 UTC) and can be triggered manually:
+
+```bash
+curl -X POST https://mivra-admin.kigawa.net/maintenance/r2-sweep \
+  --cookie "mivra_session=<platform_admin session>"
+# => {"scanned":500,"deleted":3,"kept":497,"ignored":0,"failed":0}
+```
+
+Behavior:
+
+- Scans `tenants/` objects in pages, at most `R2_SWEEP_MAX_OBJECTS` (default 500) per run.
+- Skips anything uploaded within `R2_SWEEP_MIN_AGE_HOURS` (default 24), so a key
+  written just before its D1 insert is never treated as an orphan.
+- Deletes objects only when the parsed message ID has no `messages` row, or the
+  outbound job ID has no `send_jobs` row. Unknown key shapes are counted as
+  `ignored` and left alone.
+- A failed delete batch is counted in `failed` and logged per key; the next run retries.

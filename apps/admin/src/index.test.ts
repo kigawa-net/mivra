@@ -674,6 +674,42 @@ describe('mivra-admin Worker', () => {
   });
 
 
+  describe('R2 orphan sweep', () => {
+    it('sweeps from the admin endpoint', async () => {
+      const { env, del } = setup();
+      const list = vi.fn().mockResolvedValue({
+        objects: [{ key: 'tenants/t1/messages/m1/raw.eml', uploaded: new Date(Date.now() - 48 * 3_600_000) }],
+        truncated: false,
+      });
+      (env.MAIL_STORAGE as unknown as { list: typeof list }).list = list;
+      vi.spyOn(queries, 'messageExists').mockResolvedValue(false);
+
+      const response = await request('/maintenance/r2-sweep', env, { method: 'POST' });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ scanned: 1, deleted: 1, kept: 0, failed: 0 });
+      expect(del).toHaveBeenCalledWith(['tenants/t1/messages/m1/raw.eml']);
+    });
+
+    it('runs the sweep from the daily cron', async () => {
+      const { env, del } = setup();
+      const list = vi.fn().mockResolvedValue({
+        objects: [{ key: 'tenants/t1/messages/m1/raw.eml', uploaded: new Date(Date.now() - 48 * 3_600_000) }],
+        truncated: false,
+      });
+      (env.MAIL_STORAGE as unknown as { list: typeof list }).list = list;
+      vi.spyOn(queries, 'deleteAuditLogBefore').mockResolvedValue(undefined);
+      vi.spyOn(queries, 'messageExists').mockResolvedValue(false);
+      const waiting: Promise<unknown>[] = [];
+      await worker.scheduled({} as ScheduledController, env, {
+        waitUntil: (promise: Promise<unknown>) => { waiting.push(promise); },
+        passThroughOnException: () => undefined,
+      } as unknown as ExecutionContext);
+      await Promise.all(waiting);
+      expect(list).toHaveBeenCalledOnce();
+      expect(del).toHaveBeenCalledWith(['tenants/t1/messages/m1/raw.eml']);
+    });
+  });
+
   describe('dashboard stats', () => {
     it('returns platform-wide counts', async () => {
       const { env } = setup();

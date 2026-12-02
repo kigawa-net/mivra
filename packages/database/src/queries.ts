@@ -109,6 +109,7 @@ export type Queries = {
   insertMailboxMessage: (db: D1Database, mailboxMessage: MailboxMessageRow) => Promise<void>;
   updateMessageParseStatus: (db: D1Database, messageId: string, status: MessageRow['parse_status'], subject?: string, sizeBytes?: number) => Promise<void>;
   findSendJobById: (db: D1Database, jobId: string) => Promise<SendJobRow | null>;
+  sendJobExists: (db: D1Database, jobId: string) => Promise<boolean>;
   findSendJobByClientRequestId: (db: D1Database, mailboxId: string, clientRequestId: string) => Promise<SendJobRow | null>;
   insertSendJob: (db: D1Database, job: SendJobRow) => Promise<void>;
   countSendJobsSince: (db: D1Database, mailboxId: string, since: string) => Promise<number>;
@@ -127,6 +128,7 @@ export type Queries = {
   markFolderRead: (db: D1Database, mailboxId: string, folder: string) => Promise<void>;
   markMessagesRead: (db: D1Database, mailboxId: string, mailboxMessageIds: string[], isRead: boolean) => Promise<number>;
   findMessageById: (db: D1Database, messageId: string, tenantId: string) => Promise<MessageRow | null>;
+  messageExists: (db: D1Database, messageId: string) => Promise<boolean>;
   findMessageAddresses: (db: D1Database, messageId: string) => Promise<MessageAddressRow[]>;
   findMessageAttachments: (db: D1Database, messageId: string) => Promise<AttachmentRow[]>;
   deleteMessage: (db: D1Database, tenantId: string, messageId: string) => Promise<void>;
@@ -861,6 +863,11 @@ export const queries: Queries = {
     return await db.prepare('SELECT * FROM send_jobs WHERE id = ?').bind(jobId).first<SendJobRow>();
   },
 
+  async sendJobExists(db: D1Database, jobId: string): Promise<boolean> {
+    const row = await db.prepare('SELECT 1 AS present FROM send_jobs WHERE id = ? LIMIT 1').bind(jobId).first<{ present: number }>();
+    return Boolean(row);
+  },
+
   async findSendJobByClientRequestId(
     db: D1Database,
     mailboxId: string,
@@ -1083,6 +1090,11 @@ export const queries: Queries = {
       )
       .bind(messageId, tenantId)
       .first<MessageRow>();
+  },
+
+  async messageExists(db: D1Database, messageId: string): Promise<boolean> {
+    const row = await db.prepare('SELECT 1 AS present FROM messages WHERE id = ? LIMIT 1').bind(messageId).first<{ present: number }>();
+    return Boolean(row);
   },
 
   async findMessageAddresses(
