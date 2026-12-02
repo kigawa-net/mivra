@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, type Domain } from '../api';
-import { CopyCode, EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
+import { BulkBar, CopyCode, EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
 import { csvStamp, downloadCsv } from '../csv';
 import { formatDateTime } from '../format';
-import { errorText, usePagedList, useTenantContext } from '../hooks';
+import { errorText, runBatched, usePagedList, useTenantContext } from '../hooks';
 
 const STATUSES = ['pending', 'verified', 'failed', 'disabled'] as const;
 
@@ -21,6 +21,7 @@ export default function Domains() {
       if (value) next.set('q', value); else next.delete('q');
       return next;
     });
+    setChecked(new Set());
   };
   const applyStatus = (value: string) => {
     setParams((current) => {
@@ -28,11 +29,14 @@ export default function Domains() {
       if (value) next.set('status', value); else next.delete('status');
       return next;
     });
+    setChecked(new Set());
   };
   const list = usePagedList<Domain>('/domains', { tenantId: tenantId || undefined, q: search || undefined, status: statusFilter || undefined, limit: '50' });
   const [domain, setDomain] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [error, setError] = useState('');
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const tenantName = (id: string) => tenants.items.find((tenant) => tenant.id === id)?.name;
   const exportCsv = () => downloadCsv(
@@ -42,8 +46,37 @@ export default function Domains() {
   );
   const run = async (action: () => Promise<unknown>) => {
     setError('');
-    try { await action(); await list.reload(); } catch (err) { setError(errorText(err)); }
+    try { await action(); setChecked(new Set()); await list.reload(); } catch (err) { setError(errorText(err)); }
   };
+  function toggleCheck(id: string) {
+    setChecked((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  function toggleCheckAll() {
+    setChecked((previous) => list.items.length > 0 && list.items.every((domain) => previous.has(domain.id))
+      ? new Set()
+      : new Set(list.items.map((domain) => domain.id)));
+  }
+  async function bulkStatus(next: 'verified' | 'disabled') {
+    if (checked.size === 0) return;
+    if (next === 'disabled' && !window.confirm(`${checked.size} 件のドメインを無効化しますか？`)) return;
+    setBulkBusy(true);
+    setError('');
+    try {
+      await runBatched([...checked], (id) => api('PATCH', `/domains/${id}`, { status: next }));
+      setChecked(new Set());
+      await list.reload();
+    } catch (err) {
+      setError(errorText(err));
+      await list.reload();
+    } finally {
+      setBulkBusy(false);
+    }
+  }
   const create = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => { await api('POST', '/domains', { tenant_id: tenantId, domain }); setDomain(''); setShowCreate(false); });
@@ -77,12 +110,20 @@ export default function Domains() {
         </form>
       )}
       <Notice error={error || list.error} />
+      {checked.size > 0 && <BulkBar count={checked.size}>
+        <button type="button" onClick={() => void bulkStatus('verified')} disabled={bulkBusy}>検証済み</button>
+        <button type="button" className="danger" onClick={() => void bulkStatus('disabled')} disabled={bulkBusy}>無効化</button>
+        <button type="button" onClick={() => setChecked(new Set())} disabled={bulkBusy}>解除</button>
+      </BulkBar>}
       <TableWrap>
         <table>
-          <thead><tr><th>ドメイン</th><th>テナント</th><th>状態</th><th>確認トークン (TXT)</th><th>DKIM</th><th>DMARC</th><th>作成日時</th><th /></tr></thead>
+          <thead><tr>
+            <th className="check-col"><input type="checkbox" checked={list.items.length > 0 && list.items.every((d) => checked.has(d.id))} onChange={toggleCheckAll} disabled={list.loading || list.items.length === 0} aria-label="表示中のドメインをすべて選択" /></th>
+            <th>ドメイン</th><th>テナント</th><th>状態</th><th>確認トークン (TXT)</th><th>DKIM</th><th>DMARC</th><th>作成日時</th><th /></tr></thead>
           <tbody>
             {list.items.map((d) => (
               <tr key={d.id}>
+                <td className="check-col"><input type="checkbox" checked={checked.has(d.id)} onChange={() => toggleCheck(d.id)} aria-label={`${d.domain}を選択`} /></td>
                 <td>{d.domain}</td>
                 <td>{tenantName(d.tenant_id) ?? d.tenant_id.slice(0, 8)}</td>
                 <td><StatusSelect value={d.status} options={STATUSES} onChange={(status) => void patch(d, { status })} /></td>
