@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api, type Alias, type Mailbox } from '../api';
 import { BulkBar, EmptyState, LoadMore, Notice, PageHeader, SearchBox, TableWrap, TenantSelect } from '../components';
 import { formatDateTime } from '../format';
@@ -6,8 +7,18 @@ import { errorText, runBatched, usePagedList, useTenantContext } from '../hooks'
 
 export default function Aliases() {
   const { tenants, tenantId, setTenantId } = useTenantContext();
-  const [query, setQuery] = useState('');
-  const [search, setSearch] = useState('');
+  const [params, setParams] = useSearchParams();
+  const search = params.get('q') ?? '';
+  const [query, setQuery] = useState(search);
+  useEffect(() => { setQuery(search); }, [search]);
+  const applySearch = (value: string) => {
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (value) next.set('q', value); else next.delete('q');
+      return next;
+    });
+    setChecked(new Set());
+  };
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const list = usePagedList<Alias>('/aliases', { tenantId, q: search || undefined, limit: '50' }, tenantId !== '');
@@ -76,8 +87,8 @@ export default function Aliases() {
         </>}
       />
       <div className="list-filters">
-        <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setShowCreate(false); setChecked(new Set()); setQuery(''); setSearch(''); }} />
-        <SearchBox value={query} onChange={setQuery} onSearch={(value) => { setSearch(value); setChecked(new Set()); }} placeholder="受け取るアドレスで検索" busy={list.loading} />
+        <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setShowCreate(false); setChecked(new Set()); }} />
+        <SearchBox value={query} onChange={setQuery} onSearch={applySearch} placeholder="受け取るアドレスで検索" busy={list.loading} />
       </div>
       {tenantId && showCreate && (
         <form className="inline-form" onSubmit={create}>
