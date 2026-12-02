@@ -118,6 +118,16 @@ function draftFields(body: Record<string, unknown>): { to: string[]; cc: string[
   return { to: list(body.to, 'to'), cc: list(body.cc, 'cc'), bcc: list(body.bcc, 'bcc'), subject, text };
 }
 
+/** Draft threading: keep the Message-ID a reply targets, when the composer sends one. */
+function draftInReplyTo(body: Record<string, unknown>): string | null {
+  const value = body.inReplyTo;
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string' || !/^<[^<>\s]+>$/.test(value)) {
+    throw new ValidationError('inReplyTo', 'inReplyTo must be a single Message-ID like <id@example.com>');
+  }
+  return value;
+}
+
 async function insertDraftAddresses(env: Env, messageId: string, from: string, to: string[], cc: string[], bcc: string[]): Promise<void> {
   const rows = [
     { type: 'from' as const, address: from },
@@ -685,6 +695,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       }
       const fields = draftFields(payload as Record<string, unknown>);
       const fromAddress = await resolveFromAddress(env.DB, mailbox, (payload as Record<string, unknown>).from);
+      const inReplyTo = draftInReplyTo(payload as Record<string, unknown>);
       const draftAttachments = decodeAttachments((payload as Record<string, unknown>).attachments);
       const attachmentBytes = draftAttachments.reduce((total, attachment) => total + attachment.bytes.length, 0);
       const id = generateUuidV7();
@@ -703,6 +714,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         tenant_id: mailbox.tenant_id,
         r2_raw_key: StorageKeys.rawMessage(mailbox.tenant_id, id),
         message_id_header: null,
+        in_reply_to: inReplyTo,
         subject: fields.subject || null,
         size_bytes: size,
         parse_status: 'ready',
@@ -756,6 +768,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       }
       const fields = draftFields(payload as Record<string, unknown>);
       const fromAddress = await resolveFromAddress(env.DB, mailbox, (payload as Record<string, unknown>).from);
+      const inReplyTo = draftInReplyTo(payload as Record<string, unknown>);
       const draftAttachments = decodeAttachments((payload as Record<string, unknown>).attachments);
       const attachmentBytes = draftAttachments.reduce((total, attachment) => total + attachment.bytes.length, 0);
       const size = new TextEncoder().encode(fields.text).length + attachmentBytes;
@@ -766,7 +779,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         fields.text,
         { contentType: 'text/plain; charset=utf-8' }
       );
-      await queries.updateMessageSubjectAndSize(env.DB, message.id, fields.subject || null, size);
+      await queries.updateMessageSubjectAndSize(env.DB, message.id, fields.subject || null, size, inReplyTo);
       await clearDraftAttachments(env, mailbox.tenant_id, message.id);
       await storeDraftAttachments(env, mailbox.tenant_id, message.id, draftAttachments, new Date().toISOString());
       await queries.deleteMessageAddresses(env.DB, message.id);

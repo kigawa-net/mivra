@@ -70,9 +70,11 @@ tenants, every other role is confined to the tenant in its session.
 ## Drafts
 
 - `POST /api/v1/mailboxes/:id/drafts` — Create:
-  `{ from?, to[]?, cc[]?, bcc[]?, subject?, text?, attachments? }`.
+  `{ from?, to[]?, cc[]?, bcc[]?, subject?, text?, attachments?, inReplyTo? }`.
 - `PATCH /api/v1/mailboxes/:id/drafts/:mailboxMessageId` — Replace the draft's fields
   (including attachments; omitting `attachments` / sending `[]` removes them).
+- `inReplyTo` (`<id@example.com>`) is stored on the draft message and restored when
+  it is reopened, so sending a reopened reply keeps the threading headers.
 - `attachments` uses the same `[{ filename, contentType, data(base64) }]` shape and
   limits as send (max 20, 10 MB total). They are stored in R2, counted toward the
   mailbox quota, returned by `GET /api/v1/messages/:id`, and reloaded into the

@@ -142,7 +142,7 @@ export type Queries = {
   insertMessageAddress: (db: D1Database, address: MessageAddressRow) => Promise<void>;
   searchContacts: (db: D1Database, tenantId: string, query: string, limit?: number) => Promise<{ address: string; display_name: string | null }[]>;
   deleteMessageAddresses: (db: D1Database, messageId: string) => Promise<void>;
-  updateMessageSubjectAndSize: (db: D1Database, messageId: string, subject: string | null, sizeBytes: number) => Promise<void>;
+  updateMessageSubjectAndSize: (db: D1Database, messageId: string, subject: string | null, sizeBytes: number, inReplyTo?: string | null) => Promise<void>;
   insertAttachment: (db: D1Database, attachment: AttachmentRow) => Promise<void>;
   deleteAttachmentsForMessage: (db: D1Database, messageId: string) => Promise<void>;
 
@@ -1210,11 +1210,19 @@ export const queries: Queries = {
     db: D1Database,
     messageId: string,
     subject: string | null,
-    sizeBytes: number
+    sizeBytes: number,
+    inReplyTo?: string | null
   ): Promise<void> {
+    if (inReplyTo === undefined) {
+      await db
+        .prepare('UPDATE messages SET subject = ?, size_bytes = ? WHERE id = ?')
+        .bind(subject, sizeBytes, messageId)
+        .run();
+      return;
+    }
     await db
-      .prepare('UPDATE messages SET subject = ?, size_bytes = ? WHERE id = ?')
-      .bind(subject, sizeBytes, messageId)
+      .prepare('UPDATE messages SET subject = ?, size_bytes = ?, in_reply_to = ? WHERE id = ?')
+      .bind(subject, sizeBytes, inReplyTo, messageId)
       .run();
   },
 
