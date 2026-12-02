@@ -145,7 +145,7 @@ export default function Users() {
         </>}
       />
       <div className="list-filters">
-        <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setChecked(new Set()); setShowCreate(false); }} />
+        <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setChecked(new Set()); setShowCreate(false); }} placeholder="すべてのテナント" />
         <SearchBox value={query} onChange={setQuery} onSearch={applySearch} placeholder="メール・名前で検索" busy={list.loading} />
         <StatusFilter value={statusFilter} options={STATUSES} onChange={applyStatus} />
       </div>

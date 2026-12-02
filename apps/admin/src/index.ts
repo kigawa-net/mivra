@@ -614,8 +614,7 @@ export default {
       }
 
       if (request.method === 'GET' && pathname === '/domains') {
-        const tenantId = url.searchParams.get('tenantId');
-        if (!tenantId) return jsonResponse({ error: 'tenantId is required' }, 400);
+        const tenantId = url.searchParams.get('tenantId') ?? undefined;
         const { limit, beforeCreatedAt } = getPagination(url);
         const search = url.searchParams.get('q')?.trim() || undefined;
         const status = url.searchParams.get('status')?.trim() || undefined;
@@ -678,8 +677,7 @@ export default {
       }
 
       if (request.method === 'GET' && pathname === '/mailboxes') {
-        const tenantId = url.searchParams.get('tenantId');
-        if (!tenantId) return jsonResponse({ error: 'tenantId is required' }, 400);
+        const tenantId = url.searchParams.get('tenantId') ?? undefined;
         const { limit, beforeCreatedAt } = getPagination(url);
         const search = url.searchParams.get('q')?.trim() || undefined;
         const status = url.searchParams.get('status')?.trim() || undefined;

@@ -318,6 +318,12 @@ describe('mivra-admin Worker', () => {
     expect(prepare).toHaveBeenCalledWith(expect.stringContaining('WHERE tenant_id = ?'));
   });
 
+  it('lists domains across tenants when tenantId is omitted', async () => {
+    const { env, prepare } = setup();
+    expect((await request('/domains', env)).status).toBe(200);
+    expect(prepare).not.toHaveBeenCalledWith(expect.stringContaining('tenant_id = ?'));
+  });
+
   it('creates a domain with a generated verification token', async () => {
     const { env, run, bind } = setup();
     const response = await request('/domains', env, { method: 'POST', body: { tenant_id: 'tenant-1', domain: 'example.com' } });
@@ -358,6 +364,12 @@ describe('mivra-admin Worker', () => {
     const { env, prepare } = setup();
     expect((await request('/mailboxes?tenantId=tenant-1', env)).status).toBe(200);
     expect(prepare).toHaveBeenCalledWith(expect.stringContaining('WHERE tenant_id = ?'));
+  });
+
+  it('lists mailboxes across tenants when tenantId is omitted', async () => {
+    const { env, prepare } = setup();
+    expect((await request('/mailboxes', env)).status).toBe(200);
+    expect(prepare).not.toHaveBeenCalledWith(expect.stringContaining('tenant_id = ?'));
   });
 
 
