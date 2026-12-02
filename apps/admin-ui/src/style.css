@@ -309,6 +309,13 @@ code {
 }
 .bulk-bar strong { font-weight: 700; }
 .bulk-bar button { padding: 4px 10px; font-size: 11.5px; background: var(--surface); }
+.usage { display: inline-flex; flex-direction: column; gap: 3px; width: 118px; vertical-align: middle; }
+.usage-text { font-size: 12px; white-space: nowrap; }
+.usage-bar { display: block; height: 4px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.usage-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.usage-bar.high > span { background: #b8791f; }
+.usage-bar.over > span { background: var(--danger); }
+
 .check-col { width: 36px; padding-right: 0; text-align: center; }
 .check-col input { width: auto; accent-color: var(--accent); }
 
