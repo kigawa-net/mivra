@@ -36,6 +36,9 @@ export function MessageView({ id, mailboxId, selfAddress, aliasAddresses, isRead
   const [preview, setPreview] = useState<{ id: string; filename: string; kind: 'image' | 'text'; text?: string } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState('');
+  const [contactAdded, setContactAdded] = useState(false);
+  const [contactBusy, setContactBusy] = useState(false);
+  const [contactError, setContactError] = useState('');
   const load = useCallback(async (signal: AbortSignal) => {
     const [details, body, thread] = await Promise.all([
       api.details(id, signal),
@@ -45,6 +48,8 @@ export function MessageView({ id, mailboxId, selfAddress, aliasAddresses, isRead
     return { details, body, thread };
   }, [id]);
   const { data, loading, error } = useResource(load, id);
+  const loadContacts = useCallback((signal: AbortSignal) => api.contacts(signal).catch(() => []), []);
+  const { data: contacts } = useResource(loadContacts, 'contacts');
   async function toggleHtml() {
     if (showHtml) {
       setShowHtml(false);
@@ -88,6 +93,20 @@ export function MessageView({ id, mailboxId, selfAddress, aliasAddresses, isRead
       setPreviewLoading(false);
     }
   }
+  async function addSenderToContacts() {
+    if (!from || contactBusy) return;
+    setContactBusy(true);
+    setContactError('');
+    try {
+      await api.addContact(from.address, from.display_name ?? null);
+      setContactAdded(true);
+    } catch (err) {
+      setContactError(err instanceof Error ? err.message : '連絡先に追加できませんでした。');
+    } finally {
+      setContactBusy(false);
+    }
+  }
+
   const previewable = (type?: string) => Boolean(type && (
     type.startsWith('image/') || type.startsWith('text/') || type === 'application/json' || type === 'application/xml'
   ));
@@ -98,6 +117,7 @@ export function MessageView({ id, mailboxId, selfAddress, aliasAddresses, isRead
   const { details, body, thread } = data;
   const from = details.addresses.find(address => address.type === 'from');
   const fromLabel = from ? (from.display_name || senderLabel(from.address)) : '（差出人不明）';
+  const fromIsContact = contactAdded || Boolean(from && contacts?.some(contact => contact.email.toLowerCase() === from.address.toLowerCase()));
   const recipients = (type: string) => details.addresses
     .filter(address => address.type === type)
     .map(address => address.display_name ? `${address.display_name} <${address.address}>` : address.address)
@@ -117,6 +137,9 @@ export function MessageView({ id, mailboxId, selfAddress, aliasAddresses, isRead
       <div className="reader-meta-main">
         <strong>{fromLabel}</strong>
         {from && from.display_name && <span>{from.address}</span>}
+        {from && !fromIsContact && <button type="button" onClick={() => void addSenderToContacts()} disabled={contactBusy} title="この送信者をアドレス帳に追加">{contactBusy ? '追加中…' : '連絡先に追加'}</button>}
+        {from && fromIsContact && contactAdded && <span className="contact-added" role="status">連絡先に追加しました</span>}
+        {contactError && <span className="error" role="alert">{contactError}</span>}
       </div>
       <time dateTime={details.message.created_at}>{new Date(details.message.created_at).toLocaleString('ja-JP')}</time>
       <span className="reader-actions">
