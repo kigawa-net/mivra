@@ -13,8 +13,8 @@
   --border-strong: #c8d4c9;
 
   --text: #20362f;
-  --muted: #687d73;
-  --faint: #91a096;
+  --muted: #5b6f65;
+  --faint: #66796f;
 
   --accent: #153d36;
   --accent-hover: #235448;
@@ -197,7 +197,7 @@ input, select, textarea {
   font-weight: 400;
   transition: border-color .15s ease, box-shadow .15s ease;
 }
-input::placeholder { color: #a9b6ae; }
+input::placeholder { color: #677a70; }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
 input[type="checkbox"] { width: auto; accent-color: var(--accent); }
 
@@ -332,7 +332,7 @@ code {
 .status.active, .status.verified { background-color: #e2f0e4; color: #25633a; }
 .status.pending { background-color: #fbf0d8; color: #8a5b13; }
 .status.suspended, .status.failed { background-color: #fbe6e0; color: #9c3a28; }
-.status.deleted, .status.disabled { background-color: #ecefec; color: #65736a; }
+.status.deleted, .status.disabled { background-color: #ecefec; color: #55655b; }
 .status:focus { box-shadow: var(--ring); outline: none; }
 span.status { min-width: 0; padding-right: 11px; background-image: none; cursor: default; }
 
