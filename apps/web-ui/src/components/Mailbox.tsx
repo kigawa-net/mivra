@@ -112,6 +112,8 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const fromOptions = useMemo(() => [mailbox.address, ...aliasAddresses], [mailbox.address, aliasAddresses]);
   const items = [...(data?.items ?? []), ...older];
   const selected = messageId ? items.find(item => item.message_id === messageId) : undefined;
+  const selectedMails = items.filter(item => checked.has(item.id));
+  const allSelectedStarred = selectedMails.length > 0 && selectedMails.every(item => item.is_starred);
   const canSend = user.role === 'platform_admin' || mailbox.member_role === 'owner' || mailbox.member_role === 'member';
   const unreadTotal = counts ? Object.values(counts).reduce((total, count) => total + (count || 0), 0) : 0;
 
@@ -153,6 +155,43 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       setRevision(value => value + 1);
     } catch (err) {
       setPagingError(err instanceof Error ? err.message : '移動に失敗しました。');
+      setRevision(value => value + 1);
+    } finally { setPaging(false); }
+  }
+  async function bulkStar(star: boolean) {
+    const ids = [...checked];
+    if (ids.length === 0) return;
+    setPaging(true);
+    setPagingError('');
+    try {
+      for (let index = 0; index < ids.length; index += 10) {
+        await Promise.all(ids.slice(index, index + 10).map(id => api.updateMessage(mailbox.id, id, { is_starred: star ? 1 : 0 })));
+      }
+      clearSelection();
+      setOlder([]);
+      setHasMore(null);
+      setRevision(value => value + 1);
+    } catch (err) {
+      setPagingError(err instanceof Error ? err.message : '一括更新に失敗しました。');
+      setRevision(value => value + 1);
+    } finally { setPaging(false); }
+  }
+  async function bulkPurge() {
+    const ids = [...checked];
+    if (ids.length === 0) return;
+    if (!window.confirm(`${ids.length} 件のメールを完全に削除しますか？元に戻せません。`)) return;
+    setPaging(true);
+    setPagingError('');
+    try {
+      for (let index = 0; index < ids.length; index += 10) {
+        await Promise.all(ids.slice(index, index + 10).map(id => api.deleteMessage(mailbox.id, id)));
+      }
+      clearSelection();
+      setOlder([]);
+      setHasMore(null);
+      setRevision(value => value + 1);
+    } catch (err) {
+      setPagingError(err instanceof Error ? err.message : '削除に失敗しました。');
       setRevision(value => value + 1);
     } finally { setPaging(false); }
   }
@@ -343,6 +382,10 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
             {checked.size > 0 && <span className="bulk-actions">
               <button type="button" title="選択したメールを既読にする" onClick={() => void bulkRead(true)}>既読</button>
               <button type="button" title="選択したメールを未読にする" onClick={() => void bulkRead(false)}>未読</button>
+              <button type="button" title={allSelectedStarred ? '選択したメールのスターを外す' : '選択したメールにスターを付ける'} onClick={() => void bulkStar(!allSelectedStarred)}>{allSelectedStarred ? 'スター解除' : 'スター'}</button>
+              {folder === 'trash'
+                ? <button type="button" title="選択したメールを完全に削除" onClick={() => void bulkPurge()}>完全に削除</button>
+                : <button type="button" title="選択したメールをゴミ箱へ移動" onClick={() => void bulkMove('trash')}>ゴミ箱へ</button>}
               <select
                 className="bulk-move"
                 aria-label="選択したメールを移動"
