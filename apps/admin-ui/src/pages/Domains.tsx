@@ -96,7 +96,9 @@ export default function Domains() {
           </table>
         </TableWrap>
       ) : <EmptyState icon="tenants" title="テナントを選択してください。" />}
-      {tenantId && !list.loading && list.items.length === 0 && <EmptyState icon="domains" title={search || statusFilter ? '該当するドメインがありません。' : 'ドメインがありません。'} />}
+      {tenantId && !list.loading && list.items.length === 0 && (search || statusFilter
+        ? <EmptyState icon="domains" title="該当するドメインがありません。" />
+        : <EmptyState icon="domains" title="ドメインがありません。"><button type="button" className="primary" onClick={() => setShowCreate(true)}>＋ 新規作成</button></EmptyState>)}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
     </section>
   );

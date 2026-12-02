@@ -134,7 +134,9 @@ export default function Aliases() {
           </table>
         </TableWrap>
       ) : <EmptyState icon="tenants" title="テナントを選択してください。" />}
-      {tenantId && !list.loading && list.items.length === 0 && <EmptyState icon="aliases" title={search ? '該当するエイリアスがありません。' : 'エイリアスがありません。'} />}
+      {tenantId && !list.loading && list.items.length === 0 && (search
+        ? <EmptyState icon="aliases" title="該当するエイリアスがありません。" />
+        : <EmptyState icon="aliases" title="エイリアスがありません。"><button type="button" className="primary" onClick={() => setShowCreate(true)}>＋ 新規作成</button></EmptyState>)}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
     </section>
   );

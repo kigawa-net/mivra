@@ -218,7 +218,9 @@ export default function Users() {
           </tbody>
         </table>
       </TableWrap>
-      {!list.loading && list.items.length === 0 && <EmptyState icon="users" title={search || statusFilter ? '該当するユーザーがいません。' : 'ユーザーがありません。'} />}
+      {!list.loading && list.items.length === 0 && (search || statusFilter
+        ? <EmptyState icon="users" title="該当するユーザーがいません。" />
+        : <EmptyState icon="users" title="ユーザーがありません。"><button type="button" className="primary" onClick={() => setShowCreate(true)}>＋ 新規作成</button></EmptyState>)}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
 
       {membershipUser && (

@@ -160,7 +160,9 @@ export default function Tenants() {
           </tbody>
         </table>
       </TableWrap>
-      {!list.loading && list.items.length === 0 && <EmptyState icon="tenants" title={search || statusFilter ? '該当するテナントがありません。' : 'テナントがありません。'} />}
+      {!list.loading && list.items.length === 0 && (search || statusFilter
+        ? <EmptyState icon="tenants" title="該当するテナントがありません。" />
+        : <EmptyState icon="tenants" title="テナントがありません。"><button type="button" className="primary" onClick={() => setShowCreate(true)}>＋ 新規作成</button></EmptyState>)}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
     </section>
   );
