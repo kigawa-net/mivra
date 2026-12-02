@@ -102,7 +102,8 @@ sent copy keeps them downloadable. While the tab is visible and no editor is ope
 the list refreshes every minute; the tab title shows the inbox unread count and a
 short toast announces new mail.
 
-Message actions in the list (mark read/unread, star, move to trash) call
+Message actions in the list (mark read/unread, star, move to trash) — also
+available as star and read/unread buttons in the reader header — call
 `PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` with `is_read`,
 `is_starred` or `folder` (the reader offers a folder picker per message). Ticking the checkboxes selects messages for bulk
 `PATCH /api/v1/mailboxes/:id/messages` (`{ ids, is_read }`); the selection can
