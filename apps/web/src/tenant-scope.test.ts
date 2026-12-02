@@ -178,7 +178,7 @@ describe('message search', () => {
     session('mailbox_member', 'tenant-b');
     const response = await get('/api/v1/mailboxes/box-1/messages?q=%20hello%20');
     expect(response.status).toBe(200);
-    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', 'inbox', 51, undefined, 'hello', false, false);
+    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', expect.objectContaining({ folder: 'inbox', limit: 51, search: 'hello' }));
   });
 
   it('omits a blank search', async () => {
@@ -187,7 +187,24 @@ describe('message search', () => {
     const list = vi.spyOn(queries, 'listMailboxMessages').mockResolvedValue([] as never);
     session('mailbox_member', 'tenant-b');
     await get('/api/v1/mailboxes/box-1/messages?q=%20%20');
-    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', 'inbox', 51, undefined, undefined, false, false);
+    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', expect.objectContaining({ folder: 'inbox', limit: 51, search: undefined }));
+  });
+
+  it('passes attachment and date filters, and rejects an invalid date', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    const list = vi.spyOn(queries, 'listMailboxMessages').mockResolvedValue([] as never);
+    session('mailbox_member', 'tenant-b');
+
+    const response = await get('/api/v1/mailboxes/box-1/messages?has_attachment=1&after=2026-11-01T00:00:00.000Z&until=2026-12-01T00:00:00.000Z');
+    expect(response.status).toBe(200);
+    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', expect.objectContaining({
+      hasAttachmentOnly: true,
+      after: '2026-11-01T00:00:00.000Z',
+      until: '2026-12-01T00:00:00.000Z',
+    }));
+
+    expect((await get('/api/v1/mailboxes/box-1/messages?after=not-a-date')).status).toBe(400);
   });
 });
 
@@ -670,7 +687,7 @@ describe('unread-only list', () => {
     session('mailbox_member', 'tenant-b');
     const response = await get('/api/v1/mailboxes/box-1/messages?unread=1');
     expect(response.status).toBe(200);
-    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', 'inbox', 51, undefined, undefined, true, false);
+    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', expect.objectContaining({ folder: 'inbox', limit: 51, unreadOnly: true }));
   });
 
   it('passes the starred flag to the query', async () => {
@@ -680,7 +697,7 @@ describe('unread-only list', () => {
     session('mailbox_member', 'tenant-b');
     const response = await get('/api/v1/mailboxes/box-1/messages?starred=1');
     expect(response.status).toBe(200);
-    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', 'inbox', 51, undefined, undefined, false, true);
+    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', expect.objectContaining({ folder: 'inbox', limit: 51, starredOnly: true }));
   });
 });
 

@@ -29,6 +29,9 @@ tenants, every other role is confined to the tenant in its session.
 - `GET /api/v1/mailboxes/:id/messages?folder=inbox&limit=50&before=...` — Message list.
   - `q=` searches every folder (subject or From address/display name).
   - `unread=1` returns only unread messages; `starred=1` only starred ones.
+  - `has_attachment=1` returns only messages with non-inline attachments.
+  - `after=` / `until=` bound the placement time (ISO date-time; `after`
+    inclusive, `until` exclusive). The SPA sends JST day boundaries.
   - Each item carries `attachment_count` (non-inline attachments).
 - `PATCH /api/v1/mailboxes/:id/messages` — Bulk read state:
   `{ ids: string[1..100], is_read: boolean }` → `{ updated }`.
