@@ -4,7 +4,7 @@ import { api, type Domain } from '../api';
 import { BulkBar, CopyCode, EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
 import { csvStamp, downloadCsv } from '../csv';
 import { formatDateTime } from '../format';
-import { errorText, runBatched, usePagedList, useTenantContext } from '../hooks';
+import { errorText, runBatched, useFlash, usePagedList, useTenantContext } from '../hooks';
 
 const STATUSES = ['pending', 'verified', 'failed', 'disabled'] as const;
 
@@ -37,6 +37,7 @@ export default function Domains() {
   const [error, setError] = useState('');
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [status, flash] = useFlash();
 
   const tenantName = (id: string) => tenants.items.find((tenant) => tenant.id === id)?.name;
   const exportCsv = () => downloadCsv(
@@ -44,9 +45,10 @@ export default function Domains() {
     ['ドメイン', 'テナント', '状態', '確認トークン', 'DKIM', 'DMARC', '作成日時'],
     list.items.map((d) => [d.domain, tenantName(d.tenant_id) ?? d.tenant_id, d.status, d.verification_token ?? '', d.dkim_verified, d.dmarc_verified, formatDateTime(d.created_at)]),
   );
-  const run = async (action: () => Promise<unknown>) => {
+  const run = async (action: () => Promise<unknown>, message?: string) => {
     setError('');
-    try { await action(); setChecked(new Set()); await list.reload(); } catch (err) { setError(errorText(err)); }
+    flash('');
+    try { await action(); setChecked(new Set()); await list.reload(); if (message) flash(message); } catch (err) { setError(errorText(err)); }
   };
   function toggleCheck(id: string) {
     setChecked((previous) => {
@@ -66,10 +68,13 @@ export default function Domains() {
     if (next === 'disabled' && !window.confirm(`${checked.size} 件のドメインを無効化しますか？`)) return;
     setBulkBusy(true);
     setError('');
+    flash('');
     try {
-      await runBatched([...checked], (id) => api('PATCH', `/domains/${id}`, { status: next }));
+      const ids = [...checked];
+      await runBatched(ids, (id) => api('PATCH', `/domains/${id}`, { status: next }));
       setChecked(new Set());
       await list.reload();
+      flash(next === 'verified' ? `${ids.length}件のドメインを検証済みにしました` : `${ids.length}件のドメインを無効化しました`);
     } catch (err) {
       setError(errorText(err));
       await list.reload();
@@ -79,12 +84,12 @@ export default function Domains() {
   }
   const create = (e: FormEvent) => {
     e.preventDefault();
-    void run(async () => { await api('POST', '/domains', { tenant_id: tenantId, domain }); setDomain(''); setShowCreate(false); });
+    void run(async () => { await api('POST', '/domains', { tenant_id: tenantId, domain }); setDomain(''); setShowCreate(false); }, 'ドメインを作成しました');
   };
-  const patch = (d: Domain, fields: Record<string, unknown>) => run(() => api('PATCH', `/domains/${d.id}`, fields));
+  const patch = (d: Domain, fields: Record<string, unknown>) => run(() => api('PATCH', `/domains/${d.id}`, fields), 'ドメインを更新しました');
   const remove = (d: Domain) => {
     if (!window.confirm(`${d.domain} を削除しますか?`)) return;
-    void run(() => api('DELETE', `/domains/${d.id}`));
+    void run(() => api('DELETE', `/domains/${d.id}`), 'ドメインを削除しました');
   };
 
   return (
@@ -109,7 +114,7 @@ export default function Domains() {
           <button className="primary" type="submit">作成</button>
         </form>
       )}
-      <Notice error={error || list.error} />
+      <Notice error={error || list.error} status={status} />
       {checked.size > 0 && <BulkBar count={checked.size}>
         <button type="button" onClick={() => void bulkStatus('verified')} disabled={bulkBusy}>検証済み</button>
         <button type="button" className="danger" onClick={() => void bulkStatus('disabled')} disabled={bulkBusy}>無効化</button>
@@ -126,7 +131,7 @@ export default function Domains() {
                 <td className="check-col"><input type="checkbox" checked={checked.has(d.id)} onChange={() => toggleCheck(d.id)} aria-label={`${d.domain}を選択`} /></td>
                 <td>{d.domain}</td>
                 <td>{tenantName(d.tenant_id) ?? d.tenant_id.slice(0, 8)}</td>
-                <td><StatusSelect value={d.status} options={STATUSES} onChange={(status) => void patch(d, { status })} /></td>
+                <td><StatusSelect value={d.status} options={STATUSES} onChange={(next) => void patch(d, { status: next })} /></td>
                 <td>{d.verification_token ? <CopyCode value={d.verification_token} /> : '—'}</td>
                 <td><input type="checkbox" checked={d.dkim_verified === 1} onChange={(e) => void patch(d, { dkim_verified: e.target.checked ? 1 : 0 })} /></td>
                 <td><input type="checkbox" checked={d.dmarc_verified === 1} onChange={(e) => void patch(d, { dmarc_verified: e.target.checked ? 1 : 0 })} /></td>

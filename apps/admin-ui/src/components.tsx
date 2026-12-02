@@ -34,8 +34,10 @@ export function StatusSelect<S extends string>({ value, options, onChange }: { v
   );
 }
 
-export function Notice({ error }: { error: string }) {
-  return error ? <p className="error" role="alert"><Icon name="alert" size={15} />{error}</p> : null;
+export function Notice({ error, status }: { error?: string; status?: string }) {
+  if (error) return <p className="error" role="alert"><Icon name="alert" size={15} />{error}</p>;
+  if (status) return <p className="success" role="status"><Icon name="check" size={15} />{status}</p>;
+  return null;
 }
 
 export function EmptyState({ icon = 'inbox', title, children }: { icon?: IconName; title: string; children?: ReactNode }) {

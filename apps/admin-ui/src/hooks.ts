@@ -13,6 +13,17 @@ export async function runBatched(ids: string[], action: (id: string) => Promise<
   }
 }
 
+/** Transient success message that clears itself after `duration` ms. */
+export function useFlash(duration = 4000) {
+  const [message, setMessage] = useState('');
+  useEffect(() => {
+    if (!message) return;
+    const timer = window.setTimeout(() => setMessage(''), duration);
+    return () => window.clearTimeout(timer);
+  }, [message, duration]);
+  return [message, setMessage] as const;
+}
+
 /** Cursor-paginated list. `path === null` disables loading (e.g. no tenant selected yet). */
 export function usePagedList<T>(base: string, params: Record<string, string | undefined>, enabled = true) {
   const [items, setItems] = useState<T[]>([]);

@@ -4,7 +4,7 @@ import { api, type Status, type Tenant } from '../api';
 import { BulkBar, CopyCode, EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap } from '../components';
 import { csvStamp, downloadCsv } from '../csv';
 import { formatDateTime } from '../format';
-import { errorText, runBatched, usePagedList, useStoredTenant } from '../hooks';
+import { errorText, runBatched, useFlash, usePagedList, useStoredTenant } from '../hooks';
 
 const STATUSES: readonly Status[] = ['active', 'suspended', 'deleted'];
 
@@ -40,6 +40,7 @@ export default function Tenants() {
   const [error, setError] = useState('');
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [status, flash] = useFlash();
 
   const openRelated = (tenantId: string, path: string) => {
     setStoredTenant(tenantId);
@@ -68,10 +69,13 @@ export default function Tenants() {
     if (next === 'suspended' && !window.confirm(`${checked.size} 件のテナントを停止しますか？`)) return;
     setBulkBusy(true);
     setError('');
+    flash('');
     try {
-      await runBatched([...checked], (id) => api('PATCH', `/tenants/${id}`, { status: next }));
+      const ids = [...checked];
+      await runBatched(ids, (id) => api('PATCH', `/tenants/${id}`, { status: next }));
       setChecked(new Set());
       await list.reload();
+      flash(next === 'active' ? `${ids.length}件のテナントを有効化しました` : `${ids.length}件のテナントを停止しました`);
     } catch (err) {
       setError(errorText(err));
       await list.reload();
@@ -80,18 +84,19 @@ export default function Tenants() {
     }
   }
 
-  const run = async (action: () => Promise<unknown>) => {
+  const run = async (action: () => Promise<unknown>, message?: string) => {
     setError('');
-    try { await action(); setChecked(new Set()); await list.reload(); } catch (err) { setError(errorText(err)); }
+    flash('');
+    try { await action(); setChecked(new Set()); await list.reload(); if (message) flash(message); } catch (err) { setError(errorText(err)); }
   };
   const create = (e: FormEvent) => {
     e.preventDefault();
-    void run(async () => { await api('POST', '/tenants', { name }); setName(''); setShowCreate(false); });
+    void run(async () => { await api('POST', '/tenants', { name }); setName(''); setShowCreate(false); }, 'テナントを作成しました');
   };
-  const setStatus = (id: string, status: Status) => run(() => api('PATCH', `/tenants/${id}`, { status }));
+  const setStatus = (id: string, next: Status) => run(() => api('PATCH', `/tenants/${id}`, { status: next }), 'テナントの状態を変更しました');
   const saveName = () => {
     if (!editing) return;
-    void run(async () => { await api('PATCH', `/tenants/${editing}`, { name: draftName }); setEditing(null); });
+    void run(async () => { await api('PATCH', `/tenants/${editing}`, { name: draftName }); setEditing(null); }, 'テナント名を変更しました');
   };
 
   return (
@@ -109,7 +114,7 @@ export default function Tenants() {
         <label>テナント名<input value={name} onChange={(e) => setName(e.target.value)} required /></label>
         <button className="primary" type="submit">作成</button>
       </form>}
-      <Notice error={error || list.error} />
+      <Notice error={error || list.error} status={status} />
       {checked.size > 0 && <BulkBar count={checked.size}>
         <button type="button" onClick={() => void bulkStatus('active')} disabled={bulkBusy}>有効化</button>
         <button type="button" className="danger" onClick={() => void bulkStatus('suspended')} disabled={bulkBusy}>停止</button>

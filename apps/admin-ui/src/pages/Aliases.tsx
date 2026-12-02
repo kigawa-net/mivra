@@ -4,7 +4,7 @@ import { api, type Alias, type Mailbox } from '../api';
 import { BulkBar, EmptyState, LoadMore, Notice, PageHeader, SearchBox, TableWrap, TenantSelect } from '../components';
 import { csvStamp, downloadCsv } from '../csv';
 import { formatDateTime } from '../format';
-import { errorText, runBatched, usePagedList, useTenantContext } from '../hooks';
+import { errorText, runBatched, useFlash, usePagedList, useTenantContext } from '../hooks';
 
 export default function Aliases() {
   const { tenants, tenantId, setTenantId } = useTenantContext();
@@ -28,15 +28,17 @@ export default function Aliases() {
   const [mailboxId, setMailboxId] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [error, setError] = useState('');
+  const [status, flash] = useFlash();
 
   const exportCsv = () => downloadCsv(
     `aliases-${csvStamp()}.csv`,
     ['受け取るアドレス', '届け先', '作成日時'],
     list.items.map((a) => [a.source_address, a.mailbox_address, formatDateTime(a.created_at)]),
   );
-  const run = async (action: () => Promise<unknown>) => {
+  const run = async (action: () => Promise<unknown>, message?: string) => {
     setError('');
-    try { await action(); setChecked(new Set()); } catch (err) { setError(errorText(err)); }
+    flash('');
+    try { await action(); setChecked(new Set()); if (message) flash(message); } catch (err) { setError(errorText(err)); }
   };
   function toggleCheck(id: string) {
     setChecked((previous) => {
@@ -56,10 +58,13 @@ export default function Aliases() {
     if (!window.confirm(`${checked.size} 件のエイリアスを削除しますか？`)) return;
     setBulkBusy(true);
     setError('');
+    flash('');
     try {
-      await runBatched([...checked], (id) => api('DELETE', `/aliases/${id}`));
+      const ids = [...checked];
+      await runBatched(ids, (id) => api('DELETE', `/aliases/${id}`));
       setChecked(new Set());
       await list.reload();
+      flash(`${ids.length}件のエイリアスを削除しました`);
     } catch (err) {
       setError(errorText(err));
       await list.reload();
@@ -75,11 +80,11 @@ export default function Aliases() {
       setSource('');
       setShowCreate(false);
       await list.reload();
-    });
+    }, 'エイリアスを作成しました');
   };
 
   const remove = (id: string) => {
-    void run(async () => { await api('DELETE', `/aliases/${id}`); await list.reload(); });
+    void run(async () => { await api('DELETE', `/aliases/${id}`); await list.reload(); }, 'エイリアスを削除しました');
   };
 
   return (
@@ -109,7 +114,7 @@ export default function Aliases() {
           <button className="primary" type="submit">作成</button>
         </form>
       )}
-      <Notice error={error || list.error} />
+      <Notice error={error || list.error} status={status} />
       {checked.size > 0 && <BulkBar count={checked.size}>
         <button type="button" className="danger" onClick={() => void bulkDelete()} disabled={bulkBusy}>削除</button>
         <button type="button" onClick={() => setChecked(new Set())} disabled={bulkBusy}>解除</button>
