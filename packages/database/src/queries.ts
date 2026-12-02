@@ -112,6 +112,8 @@ export type Queries = {
   insertMailboxMessage: (db: D1Database, mailboxMessage: MailboxMessageRow) => Promise<void>;
   updateMessageParseStatus: (db: D1Database, messageId: string, status: MessageRow['parse_status'], subject?: string, sizeBytes?: number) => Promise<void>;
   findSendJobById: (db: D1Database, jobId: string) => Promise<SendJobRow | null>;
+  setSendJobSentMessage: (db: D1Database, jobId: string, messageId: string) => Promise<void>;
+  deleteSendJob: (db: D1Database, jobId: string) => Promise<void>;
   sendJobExists: (db: D1Database, jobId: string) => Promise<boolean>;
   findSendJobByClientRequestId: (db: D1Database, mailboxId: string, clientRequestId: string) => Promise<SendJobRow | null>;
   insertSendJob: (db: D1Database, job: SendJobRow) => Promise<void>;
@@ -121,6 +123,7 @@ export type Queries = {
   countMailboxMessages: (db: D1Database, mailboxId: string, folder: string) => Promise<number>;
   updateMailboxMessage: (db: D1Database, mailboxMessageId: string, updates: { is_read?: boolean; is_starred?: boolean; folder?: string; deleted_at?: string | null }) => Promise<void>;
   findMailboxMessage: (db: D1Database, mailboxId: string, id: string) => Promise<MailboxMessageRow | null>;
+  findMailboxMessageByMessage: (db: D1Database, mailboxId: string, messageId: string) => Promise<MailboxMessageRow | null>;
   deleteMailboxMessage: (db: D1Database, id: string) => Promise<void>;
   countMailboxMessagesForMessage: (db: D1Database, messageId: string) => Promise<number>;
   decrementMailboxUsedBytes: (db: D1Database, mailboxId: string, bytes: number) => Promise<void>;
@@ -934,6 +937,16 @@ export const queries: Queries = {
     return await db.prepare('SELECT * FROM send_jobs WHERE id = ?').bind(jobId).first<SendJobRow>();
   },
 
+  async setSendJobSentMessage(db: D1Database, jobId: string, messageId: string): Promise<void> {
+    await db.prepare('UPDATE send_jobs SET sent_message_id = ?, updated_at = ? WHERE id = ?')
+      .bind(messageId, new Date().toISOString(), jobId)
+      .run();
+  },
+
+  async deleteSendJob(db: D1Database, jobId: string): Promise<void> {
+    await db.prepare('DELETE FROM send_jobs WHERE id = ?').bind(jobId).run();
+  },
+
   async sendJobExists(db: D1Database, jobId: string): Promise<boolean> {
     const row = await db.prepare('SELECT 1 AS present FROM send_jobs WHERE id = ? LIMIT 1').bind(jobId).first<{ present: number }>();
     return Boolean(row);
@@ -1021,6 +1034,13 @@ export const queries: Queries = {
     return await db
       .prepare('SELECT * FROM mailbox_messages WHERE id = ? AND mailbox_id = ?')
       .bind(id, mailboxId)
+      .first<MailboxMessageRow>();
+  },
+
+  async findMailboxMessageByMessage(db: D1Database, mailboxId: string, messageId: string): Promise<MailboxMessageRow | null> {
+    return await db
+      .prepare('SELECT * FROM mailbox_messages WHERE mailbox_id = ? AND message_id = ? LIMIT 1')
+      .bind(mailboxId, messageId)
       .first<MailboxMessageRow>();
   },
 

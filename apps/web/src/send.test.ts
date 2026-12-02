@@ -24,6 +24,7 @@ function setup() {
   const insertMessage = vi.spyOn(queries, 'insertMessage').mockResolvedValue(undefined);
   const insertAddress = vi.spyOn(queries, 'insertMessageAddress').mockResolvedValue(undefined);
   const insertMailboxMessage = vi.spyOn(queries, 'insertMailboxMessage').mockResolvedValue(undefined);
+  vi.spyOn(queries, 'setSendJobSentMessage').mockResolvedValue(undefined);
   const increment = vi.spyOn(queries, 'incrementMailboxUsedBytes').mockResolvedValue(undefined);
   const put = vi.fn().mockResolvedValue({ key: 'stored' });
   const send = vi.fn().mockResolvedValue(undefined);
@@ -47,6 +48,8 @@ describe('send endpoint MIME persistence', () => {
       httpMetadata: { contentType: 'message/rfc822' }, customMetadata: undefined, sha256: undefined,
     });
     expect(send.mock.calls[0][0]).toMatchObject({ sendJobId: job.id, tenantId: 'tenant', mailboxId: 'mailbox' });
+    expect(send.mock.calls[0][1]).toEqual({ delaySeconds: 10 });
+    expect(((await response.clone().json()) as { data: { undoSeconds: number } }).data.undoSeconds).toBe(10);
     expect(put.mock.invocationCallOrder[0]).toBeLessThan(insert.mock.invocationCallOrder[0]);
     expect(insert.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0]);
   });
@@ -242,5 +245,60 @@ describe('sent copy threading headers', () => {
     expect(insertMessage.mock.calls[0][1]).toMatchObject({
       in_reply_to: '<orig@example.com>', references_header: '<orig@example.com>',
     });
+  });
+});
+
+describe('undo send', () => {
+  function cancelRequest(env: Env) {
+    return handleApiRequest(new Request('https://example.com/api/v1/messages/send/job-1/cancel', { method: 'POST' }), env);
+  }
+
+  it('cancels a queued job and removes the sent copy and outbound object', async () => {
+    const { env } = setup();
+    vi.spyOn(queries, 'findSendJobById').mockResolvedValue({
+      id: 'job-1', tenant_id: 'tenant', mailbox_id: 'mailbox', status: 'queued', sent_message_id: 'm-1',
+    } as never);
+    vi.spyOn(queries, 'findMailboxMessageByMessage').mockResolvedValue({ id: 'mm-1', message_id: 'm-1' } as never);
+    vi.spyOn(queries, 'countMailboxMessagesForMessage').mockResolvedValue(0);
+    vi.spyOn(queries, 'findMessageById').mockResolvedValue({ id: 'm-1', tenant_id: 'tenant', size_bytes: 10 } as never);
+    vi.spyOn(queries, 'findMessageAttachments').mockResolvedValue([] as never);
+    const deletePlacement = vi.spyOn(queries, 'deleteMailboxMessage').mockResolvedValue(undefined);
+    const decrement = vi.spyOn(queries, 'decrementMailboxUsedBytes').mockResolvedValue(undefined);
+    const deleteMessage = vi.spyOn(queries, 'deleteMessage').mockResolvedValue(undefined);
+    const deleteJob = vi.spyOn(queries, 'deleteSendJob').mockResolvedValue(undefined);
+    const r2delete = vi.fn().mockResolvedValue(undefined);
+
+    const response = await cancelRequest({ ...env, MAIL_STORAGE: { put: vi.fn(), delete: r2delete } } as unknown as Env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, data: { sendJobId: 'job-1', cancelled: true } });
+    expect(deletePlacement).toHaveBeenCalledWith(expect.anything(), 'mm-1');
+    expect(decrement).toHaveBeenCalledWith(expect.anything(), 'mailbox', 10);
+    expect(deleteMessage).toHaveBeenCalledWith(expect.anything(), 'tenant', 'm-1');
+    expect(r2delete).toHaveBeenCalledWith('tenants/tenant/outbound/job-1/raw.eml');
+    expect(deleteJob).toHaveBeenCalledWith(expect.anything(), 'job-1');
+  });
+
+  it('refuses a job that is already sending', async () => {
+    const { env } = setup();
+    vi.spyOn(queries, 'findSendJobById').mockResolvedValue({
+      id: 'job-1', tenant_id: 'tenant', mailbox_id: 'mailbox', status: 'sending', sent_message_id: null,
+    } as never);
+    const deleteJob = vi.spyOn(queries, 'deleteSendJob').mockResolvedValue(undefined);
+
+    const response = await cancelRequest(env);
+    expect(response.status).toBe(400);
+    expect(deleteJob).not.toHaveBeenCalled();
+  });
+
+  it('refuses another tenant', async () => {
+    const { env } = setup();
+    vi.mocked(requireAuth).mockResolvedValue({
+      userId: 'user', email: 'user@example.com', role: 'mailbox_owner', tenantId: 'other', issuedAt: 0, expiresAt: 9999999999,
+    });
+    vi.spyOn(queries, 'findSendJobById').mockResolvedValue({
+      id: 'job-1', tenant_id: 'tenant', mailbox_id: 'mailbox', status: 'queued', sent_message_id: null,
+    } as never);
+
+    expect((await cancelRequest(env)).status).toBe(403);
   });
 });

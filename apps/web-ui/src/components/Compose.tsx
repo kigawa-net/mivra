@@ -46,8 +46,26 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
+  const [sentJobId, setSentJobId] = useState<string | null>(null);
+  const [canCancel, setCanCancel] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState(0);
+  const [cancelState, setCancelState] = useState<'idle' | 'busy' | 'done'>('idle');
   const formRef = useRef<HTMLFormElement>(null);
   useEffect(() => () => window.clearTimeout(autosaveTimer.current), []);
+  // Undo countdown while the send job still sits in the queue.
+  useEffect(() => {
+    if (!canCancel) return;
+    const timer = window.setInterval(() => {
+      setSecondsLeft(previous => {
+        if (previous <= 1) {
+          setCanCancel(false);
+          return 0;
+        }
+        return previous - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [canCancel]);
   const loadAliases = useCallback((signal: AbortSignal): Promise<MailboxAlias[]> =>
     propFromOptions ? Promise.resolve([]) : api.aliases(mailbox.id, signal),
   [mailbox.id, propFromOptions]);
@@ -83,7 +101,8 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
         contentType: file.type || 'application/octet-stream',
         data: await fileToBase64(file),
       })));
-      await api.send({        mailboxId: mailbox.id,
+      const result = await api.send({
+        mailboxId: mailbox.id,
         from,
         to: addresses('to'),
         cc: addresses('cc'),
@@ -97,6 +116,10 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
       });
       setDirty(false);
       setSent(true);
+      setSentJobId(result.sendJobId);
+      setSecondsLeft(result.undoSeconds ?? 10);
+      setCanCancel(true);
+      setCancelState('idle');
     } catch (err) { setError(err instanceof Error ? err.message : '送信に失敗しました。'); }
     finally { setSending(false); }
   }
@@ -201,6 +224,19 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
     setDirty(true);
     scheduleAutosave();
   }
+  async function cancelSend() {
+    if (!sentJobId || cancelState === 'busy') return;
+    setCancelState('busy');
+    setError('');
+    try {
+      await api.cancelSend(sentJobId);
+      setCancelState('done');
+      setCanCancel(false);
+    } catch (err) {
+      setCancelState('idle');
+      setError(err instanceof Error ? err.message : '送信を取り消せませんでした。');
+    }
+  }
   function requestClose() {
     clearAutosave();
     if (!sent && dirty && !window.confirm('入力内容を破棄して閉じますか？')) {
@@ -212,7 +248,16 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
 
   return <section className="compose" aria-labelledby="compose-title">
     <div className="section-heading"><h2 id="compose-title">{title ?? '新しいメール'}</h2><button type="button" onClick={requestClose} disabled={sending}><Icon name="close" size={15} />閉じる</button></div>
-    {sent ? <div className="empty" role="status"><span className="empty-icon"><Icon name="sent" size={22} /></span><h3>送信を受け付けました</h3><p>メールは送信キューに登録されました。</p><button className="primary" onClick={onClose}>メールボックスに戻る</button></div> :
+    {sent ? <div className="empty" role="status">
+      <span className="empty-icon"><Icon name={cancelState === 'done' ? 'close' : 'sent'} size={22} /></span>
+      <h3>{cancelState === 'done' ? '送信を取り消しました' : '送信を受け付けました'}</h3>
+      <p>{cancelState === 'done' ? 'メールは送信されていません。' : canCancel ? `あと ${secondsLeft} 秒以内なら送信を取り消せます。` : 'メールは送信キューに登録されました。'}</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="sent-actions">
+        {canCancel && cancelState !== 'done' && <button type="button" onClick={() => void cancelSend()} disabled={cancelState === 'busy'}>{cancelState === 'busy' ? '取り消し中…' : '送信を取り消す'}</button>}
+        <button className="primary" onClick={onClose}>メールボックスに戻る</button>
+      </div>
+    </div> :
       <form ref={formRef} onSubmit={event => void submit(event)} onChange={markDirty}>
         <fieldset disabled={sending}>
           <label>差出人

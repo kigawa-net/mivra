@@ -8,6 +8,8 @@ import { buildOutboundMime, parseAttachments } from './send-mime.js';
 
 /** Sends allowed per mailbox in a rolling hour. */
 const SEND_RATE_LIMIT_PER_HOUR = 100;
+/** Queue delay that gives the sender an undo window. */
+const SEND_UNDO_SECONDS = 10;
 import { parseEmailAddress } from '@mivra/mail';
 
 /** Resolve the From address for a send/draft: mailbox address or one of its aliases. */
@@ -1023,7 +1025,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
           mailboxId: mailbox.id,
           clientRequestId,
           queuedAt: now,
-        });
+        }, { delaySeconds: SEND_UNDO_SECONDS });
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown queue error';
         console.error({ event: 'send_enqueue_failed', sendJobId, error: message });
@@ -1103,6 +1105,8 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
           created_at: now,
         });
         await queries.incrementMailboxUsedBytes(env.DB, mailbox.id, sizeBytes);
+        // Remember the copy so an undo can remove it before the queue fires.
+        await queries.setSendJobSentMessage(env.DB, sendJobId, messageId);
       } catch (error) {
         console.error(JSON.stringify({
           event: 'sent_copy_failed',
@@ -1132,10 +1136,54 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
           data: {
             sendJobId,
             status: 'queued',
+            undoSeconds: SEND_UNDO_SECONDS,
           },
         },
         202
       );
+    }
+
+    // 6b. Undo a queued send: POST /api/v1/messages/send/:sendJobId/cancel
+    const cancelMatch = path.match(/^\/api\/v1\/messages\/send\/([^/]+)\/cancel$/);
+    if (cancelMatch && method === 'POST') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const sendJobId = cancelMatch[1];
+
+      const job = await queries.findSendJobById(env.DB, sendJobId);
+      if (!job) {
+        throw new NotFoundError('Send job', sendJobId);
+      }
+      const mailbox = await queries.findMailboxById(env.DB, job.mailbox_id);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', job.mailbox_id);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailbox.id);
+      if (!canSendMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have permission to cancel this send.');
+      }
+      if (job.status !== 'queued') {
+        throw new ValidationError('status', 'This message is already being sent and can no longer be cancelled.');
+      }
+
+      // Remove the Sent-folder copy first so an undo does not leave a phantom message.
+      if (job.sent_message_id) {
+        const placement = await queries.findMailboxMessageByMessage(env.DB, mailbox.id, job.sent_message_id);
+        if (placement) await purgePlacement(env, mailbox, placement);
+      }
+      try {
+        await env.MAIL_STORAGE.delete(StorageKeys.outboundRawMessage(job.tenant_id, job.id));
+      } catch (error) {
+        console.error(JSON.stringify({
+          event: 'send_cancel_r2_failed',
+          sendJobId: job.id,
+          error: error instanceof Error ? error.message : String(error),
+        }));
+      }
+      await queries.deleteSendJob(env.DB, job.id);
+      return successResponse({ sendJobId: job.id, cancelled: true });
     }
 
     // 7. Logout: POST /api/v1/auth/logout
