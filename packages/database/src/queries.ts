@@ -191,7 +191,7 @@ export type Queries = {
 
   listDomains: (
     db: D1Database,
-    tenantId: string,
+    tenantId?: string,
     limit?: number,
     beforeCreatedAt?: string,
     search?: string,
@@ -214,7 +214,7 @@ export type Queries = {
 
   listMailboxes: (
     db: D1Database,
-    tenantId: string,
+    tenantId?: string,
     limit?: number,
     beforeCreatedAt?: string,
     search?: string,
@@ -1498,27 +1498,33 @@ export const queries: Queries = {
   // Admin: Domain list
   async listDomains(
     db: D1Database,
-    tenantId: string,
+    tenantId?: string,
     limit = 50,
     beforeCreatedAt?: string,
     search?: string,
     status?: string
   ): Promise<DomainRow[]> {
-    let sql = 'SELECT * FROM domains WHERE tenant_id = ?';
-    const params: (string | number)[] = [tenantId];
+    let sql = 'SELECT * FROM domains';
+    const conditions: string[] = [];
+    const params: (string | number)[] = [];
 
+    if (tenantId) {
+      conditions.push('tenant_id = ?');
+      params.push(tenantId);
+    }
     if (search) {
-      sql += " AND domain LIKE ? ESCAPE '\\'";
+      conditions.push("domain LIKE ? ESCAPE '\\'");
       params.push(likePattern(search));
     }
     if (status) {
-      sql += ' AND status = ?';
+      conditions.push('status = ?');
       params.push(status);
     }
     if (beforeCreatedAt) {
-      sql += ' AND created_at < ?';
+      conditions.push('created_at < ?');
       params.push(beforeCreatedAt);
     }
+    if (conditions.length) sql += ` WHERE ${conditions.join(' AND ')}`;
 
     sql += ' ORDER BY created_at DESC LIMIT ?';
     params.push(limit + 1);
@@ -1590,27 +1596,33 @@ export const queries: Queries = {
   // Admin: Mailbox list
   async listMailboxes(
     db: D1Database,
-    tenantId: string,
+    tenantId?: string,
     limit = 50,
     beforeCreatedAt?: string,
     search?: string,
     status?: string
   ): Promise<MailboxRow[]> {
-    let sql = 'SELECT * FROM mailboxes WHERE tenant_id = ?';
-    const params: (string | number)[] = [tenantId];
+    let sql = 'SELECT * FROM mailboxes';
+    const conditions: string[] = [];
+    const params: (string | number)[] = [];
 
+    if (tenantId) {
+      conditions.push('tenant_id = ?');
+      params.push(tenantId);
+    }
     if (search) {
-      sql += " AND address LIKE ? ESCAPE '\\'";
+      conditions.push("address LIKE ? ESCAPE '\\'");
       params.push(likePattern(search));
     }
     if (status) {
-      sql += ' AND status = ?';
+      conditions.push('status = ?');
       params.push(status);
     }
     if (beforeCreatedAt) {
-      sql += ' AND created_at < ?';
+      conditions.push('created_at < ?');
       params.push(beforeCreatedAt);
     }
+    if (conditions.length) sql += ` WHERE ${conditions.join(' AND ')}`;
 
     sql += ' ORDER BY created_at DESC LIMIT ?';
     params.push(limit + 1);

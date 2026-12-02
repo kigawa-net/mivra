@@ -304,3 +304,20 @@ describe('Alias search', () => {
   });
 });
 
+describe('Admin list without tenant', () => {
+  it('omits the tenant condition and keeps search/status', async () => {
+    const mockAll = vi.fn().mockResolvedValue({ results: [] });
+    const mockBind = vi.fn().mockReturnValue({ all: mockAll });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    await queries.listDomains(mockDb, undefined, 10, undefined, 'example');
+    expect(mockPrepare).toHaveBeenLastCalledWith(expect.not.stringContaining('tenant_id = ?'));
+    expect(mockBind).toHaveBeenLastCalledWith('%example%', 11);
+
+    await queries.listMailboxes(mockDb, undefined, 10, undefined, 'info', 'active');
+    expect(mockPrepare).toHaveBeenLastCalledWith(expect.not.stringContaining('tenant_id = ?'));
+    expect(mockBind).toHaveBeenLastCalledWith('%info%', 'active', 11);
+  });
+});
+

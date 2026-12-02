@@ -15,11 +15,11 @@ export function PageHeader({ title, description, actions }: { title: string; des
   );
 }
 
-export function TenantSelect({ tenants, value, onChange }: { tenants: Tenant[]; value: string; onChange: (id: string) => void }) {
+export function TenantSelect({ tenants, value, onChange, placeholder = '選択してください' }: { tenants: Tenant[]; value: string; onChange: (id: string) => void; placeholder?: string }) {
   return (
     <label className="tenant-picker">テナント
       <select value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">選択してください</option>
+        <option value="">{placeholder}</option>
         {tenants.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.id.slice(0, 8)})</option>)}
       </select>
     </label>

@@ -34,7 +34,7 @@ export default function Mailboxes() {
     setChecked(new Set());
   };
   const users = usePagedList<User>('/users', { limit: '100' });
-  const list = usePagedList<Mailbox>('/mailboxes', { tenantId, q: search || undefined, status: statusFilter || undefined, limit: '50' }, tenantId !== '');
+  const list = usePagedList<Mailbox>('/mailboxes', { tenantId: tenantId || undefined, q: search || undefined, status: statusFilter || undefined, limit: '50' });
 
   const [address, setAddress] = useState('');
   const [quotaGib, setQuotaGib] = useState('10');
@@ -50,10 +50,11 @@ export default function Mailboxes() {
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
 
+  const tenantName = (id: string) => tenants.items.find((tenant) => tenant.id === id)?.name;
   const exportCsv = () => downloadCsv(
     `mailboxes-${csvStamp()}.csv`,
-    ['アドレス', '状態', '使用量 (GiB)', '容量 (GiB)', '作成日時'],
-    list.items.map((m) => [m.address, m.status, Math.round(m.used_bytes / GIB), Math.round(m.quota_bytes / GIB), formatDateTime(m.created_at)]),
+    ['アドレス', 'テナント', '状態', '使用量 (GiB)', '容量 (GiB)', '作成日時'],
+    list.items.map((m) => [m.address, tenantName(m.tenant_id) ?? m.tenant_id, m.status, Math.round(m.used_bytes / GIB), Math.round(m.quota_bytes / GIB), formatDateTime(m.created_at)]),
   );
   const run = async (action: () => Promise<unknown>) => {
     setError('');
@@ -165,12 +166,12 @@ export default function Mailboxes() {
         actions={<>
           <button onClick={() => void list.reload()} disabled={list.loading}>{list.loading ? '更新中…' : '更新'}</button>
           <button onClick={exportCsv} disabled={list.items.length === 0} title={`表示中の${list.items.length}件をCSVで保存`}>CSV</button>
-          <button className="primary" onClick={() => setShowCreate((value) => !value)}>{showCreate ? '閉じる' : '＋ 新規作成'}</button>
+          <button className="primary" disabled={!tenantId} title={tenantId ? undefined : 'テナントを選択すると作成できます'} onClick={() => setShowCreate((value) => !value)}>{showCreate ? '閉じる' : '＋ 新規作成'}</button>
         </>}
       />
       <div className="list-filters">
-        <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setSelected(null); setChecked(new Set()); setShowCreate(false); }} />
-        <SearchBox value={query} onChange={setQuery} onSearch={applySearch} placeholder="アドレスで検索" busy={list.loading} />
+        <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setSelected(null); setChecked(new Set()); setShowCreate(false); }} placeholder="すべてのテナント" />
+        <SearchBox value={query} onChange={setQuery} onSearch={applySearch} placeholder="アドレスで検索（全テナント）" busy={list.loading} />
         <StatusFilter value={statusFilter} options={STATUSES} onChange={applyStatus} />
       </div>
       {tenantId && showCreate && (
@@ -186,45 +187,44 @@ export default function Mailboxes() {
         <button type="button" className="danger" onClick={() => void bulkStatus('disabled')} disabled={bulkBusy}>停止</button>
         <button type="button" onClick={() => setChecked(new Set())} disabled={bulkBusy}>解除</button>
       </BulkBar>}
-      {tenantId ? (
-        <TableWrap>
-          <table>
-            <thead><tr>
-              <th className="check-col"><input type="checkbox" checked={list.items.length > 0 && list.items.every((m) => checked.has(m.id))} onChange={toggleCheckAll} disabled={list.loading || list.items.length === 0} aria-label="表示中のメールボックスをすべて選択" /></th>
-              <th>アドレス</th><th>状態</th><th>使用量</th><th /></tr></thead>
-            <tbody>
-              {list.items.map((m) => (
-                <tr key={m.id}>
-                  <td className="check-col"><input type="checkbox" checked={checked.has(m.id)} onChange={() => toggleCheck(m.id)} aria-label={`${m.address}を選択`} /></td>
-                  <td>{m.address}</td>
-                  <td><StatusSelect value={m.status} options={STATUSES} onChange={(s) => void setStatus(m.id, s)} /></td>
-                  <td>
-                    {Math.round(m.used_bytes / GIB)} / {Math.round(m.quota_bytes / GIB)} GiB{' '}
-                    {editingQuota === m.id ? (
-                      <>
-                        <input className="quota-input" type="number" min="1" step="1" value={quotaDraft} onChange={(e) => setQuotaDraft(e.target.value)} />{' '}
-                        <button className="primary" onClick={() => saveQuota(m.id)}>保存</button>{' '}
-                        <button onClick={() => setEditingQuota(null)}>キャンセル</button>
-                      </>
-                    ) : (
-                      <button onClick={() => { setEditingQuota(m.id); setQuotaDraft(String(Math.round(m.quota_bytes / GIB))); }}>容量変更</button>
-                    )}
-                  </td>
-                  <td>
-                    <div className="row-actions">
-                      <button onClick={() => void openMembers(m)}>メンバー</button>
-                      <button className="danger" onClick={() => remove(m)}>削除</button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableWrap>
-      ) : <EmptyState icon="tenants" title="テナントを選択してください。" />}
-      {tenantId && !list.loading && list.items.length === 0 && (search || statusFilter
+      <TableWrap>
+        <table>
+          <thead><tr>
+            <th className="check-col"><input type="checkbox" checked={list.items.length > 0 && list.items.every((m) => checked.has(m.id))} onChange={toggleCheckAll} disabled={list.loading || list.items.length === 0} aria-label="表示中のメールボックスをすべて選択" /></th>
+            <th>アドレス</th><th>テナント</th><th>状態</th><th>使用量</th><th /></tr></thead>
+          <tbody>
+            {list.items.map((m) => (
+              <tr key={m.id}>
+                <td className="check-col"><input type="checkbox" checked={checked.has(m.id)} onChange={() => toggleCheck(m.id)} aria-label={`${m.address}を選択`} /></td>
+                <td>{m.address}</td>
+                <td>{tenantName(m.tenant_id) ?? m.tenant_id.slice(0, 8)}</td>
+                <td><StatusSelect value={m.status} options={STATUSES} onChange={(s) => void setStatus(m.id, s)} /></td>
+                <td>
+                  {Math.round(m.used_bytes / GIB)} / {Math.round(m.quota_bytes / GIB)} GiB{' '}
+                  {editingQuota === m.id ? (
+                    <>
+                      <input className="quota-input" type="number" min="1" step="1" value={quotaDraft} onChange={(e) => setQuotaDraft(e.target.value)} />{' '}
+                      <button className="primary" onClick={() => saveQuota(m.id)}>保存</button>{' '}
+                      <button onClick={() => setEditingQuota(null)}>キャンセル</button>
+                    </>
+                  ) : (
+                    <button onClick={() => { setEditingQuota(m.id); setQuotaDraft(String(Math.round(m.quota_bytes / GIB))); }}>容量変更</button>
+                  )}
+                </td>
+                <td>
+                  <div className="row-actions">
+                    <button onClick={() => void openMembers(m)}>メンバー</button>
+                    <button className="danger" onClick={() => remove(m)}>削除</button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+      {!list.loading && list.items.length === 0 && (search || statusFilter
         ? <EmptyState icon="mailboxes" title="該当するメールボックスがありません。" />
-        : <EmptyState icon="mailboxes" title="メールボックスがありません。"><button type="button" className="primary" onClick={() => setShowCreate(true)}>＋ 新規作成</button></EmptyState>)}
+        : <EmptyState icon="mailboxes" title="メールボックスがありません。">{tenantId && <button type="button" className="primary" onClick={() => setShowCreate(true)}>＋ 新規作成</button>}</EmptyState>)}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
 
       {selected && (
