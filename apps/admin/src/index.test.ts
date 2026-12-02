@@ -557,9 +557,20 @@ describe('mivra-admin Worker', () => {
       const list = vi.spyOn(queries, 'listAuditLog').mockResolvedValue([]);
       const response = await request('/audit?action=user.&actor=kigawa&targetId=t1&limit=5', env);
       expect(response.status).toBe(200);
-      expect(list).toHaveBeenCalledWith(expect.anything(), 5, undefined, {
+      expect(list).toHaveBeenCalledWith(expect.anything(), 5, undefined, expect.objectContaining({
         action: 'user.', actor: 'kigawa', targetId: 't1',
-      });
+      }));
+    });
+
+    it('passes an ISO date range to the audit query', async () => {
+      const { env } = setup();
+      const list = vi.spyOn(queries, 'listAuditLog').mockResolvedValue([]);
+      const response = await request('/audit?from=2026-12-01T00:00:00.000Z&to=2026-12-02T00:00:00.000Z', env);
+      expect(response.status).toBe(200);
+      expect(list).toHaveBeenCalledWith(expect.anything(), 50, undefined, expect.objectContaining({
+        from: '2026-12-01T00:00:00.000Z',
+        to: '2026-12-02T00:00:00.000Z',
+      }));
     });
   });
 

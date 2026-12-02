@@ -193,3 +193,21 @@ describe('Admin list status filters', () => {
   });
 });
 
+describe('Audit log date range', () => {
+  it('adds from/to bounds in order before the limit', async () => {
+    const mockAll = vi.fn().mockResolvedValue({ results: [] });
+    const mockBind = vi.fn().mockReturnValue({ all: mockAll });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    await queries.listAuditLog(mockDb, 10, undefined, {
+      from: '2026-12-01T00:00:00.000Z',
+      to: '2026-12-02T00:00:00.000Z',
+    });
+
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('created_at >= ?'));
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('created_at <= ?'));
+    expect(mockBind).toHaveBeenLastCalledWith('2026-12-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z', 11);
+  });
+});
+
