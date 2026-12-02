@@ -112,6 +112,10 @@ describe('vacation auto-reply', () => {
     vi.spyOn(queries, 'hasRecentAutoReply').mockResolvedValue(false);
     const insertJob = vi.spyOn(queries, 'insertSendJob').mockResolvedValue(undefined);
     const record = vi.spyOn(queries, 'recordAutoReply').mockResolvedValue(undefined);
+    const insertMessage = vi.spyOn(queries, 'insertMessage').mockResolvedValue(undefined);
+    const insertAddress = vi.spyOn(queries, 'insertMessageAddress').mockResolvedValue(undefined);
+    const insertPlacement = vi.spyOn(queries, 'insertMailboxMessage').mockResolvedValue(undefined);
+    const increment = vi.spyOn(queries, 'incrementMailboxUsedBytes').mockResolvedValue(undefined);
 
     const { mockEnv, mockPut, send } = setup('From: Alice <alice@example.com>\r\nSubject: Hello\r\n\r\nbody');
     const b = batch();
@@ -121,6 +125,13 @@ describe('vacation auto-reply', () => {
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ tenantId, mailboxId }));
     expect(mockPut).toHaveBeenCalledWith(expect.stringContaining('/outbound/'), expect.stringContaining('Auto-Submitted: auto-replied'), expect.anything());
     expect(record).toHaveBeenCalledWith(expect.anything(), mailboxId, 'alice@example.com', expect.any(String));
+    // The auto-reply is also stored in Sent.
+    expect(insertMessage).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      tenant_id: tenantId, subject: 'Re: Hello', parse_status: 'ready',
+    }));
+    expect(insertAddress.mock.calls.map((call) => call[1].type).slice(-2)).toEqual(['from', 'to']);
+    expect(insertPlacement).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ folder: 'sent' }));
+    expect(increment).toHaveBeenCalled();
     expect(b.ack).toHaveBeenCalled();
   });
 
