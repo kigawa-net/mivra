@@ -68,9 +68,9 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
 
 
   const load = useCallback((signal: AbortSignal) => api.messages(mailbox.id, folder, undefined, signal, search || undefined, unreadOnly), [mailbox.id, folder, revision, search, unreadOnly]);
-  const { data, loading, error } = useResource(load);
+  const { data, loading, error } = useResource(load, `${mailbox.id}:${folder}:${search}:${unreadOnly}`);
   const loadCounts = useCallback((signal: AbortSignal) => api.counts(mailbox.id, signal), [mailbox.id, revision]);
-  const { data: counts } = useResource(loadCounts);
+  const { data: counts } = useResource(loadCounts, mailbox.id);
 
   // Show the inbox unread count in the tab title.
   const inboxUnread = counts?.inbox ?? 0;
@@ -106,7 +106,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
 
   const composerOpen = composing || reply !== null || draft !== null;
   const loadAliases = useCallback((signal: AbortSignal) => api.aliases(mailbox.id, signal), [mailbox.id, revision, composerOpen]);
-  const { data: aliases, error: aliasesError } = useResource(loadAliases);
+  const { data: aliases, error: aliasesError } = useResource(loadAliases, mailbox.id);
   const aliasAddresses = useMemo(() => (aliases ?? []).map((a) => a.source_address), [aliases]);
   const fromOptions = useMemo(() => [mailbox.address, ...aliasAddresses], [mailbox.address, aliasAddresses]);
   const items = [...(data?.items ?? []), ...older];
@@ -212,11 +212,18 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       });
     } catch (err) { setPagingError(err instanceof Error ? err.message : '下書きを開けませんでした。'); }
   }
-  async function act(mail: Mail, patch: { is_read?: number; is_starred?: number; folder?: string }) {
+  // resetPaging=false for read/star updates: they don't change the list order, so keep
+  // the pages already loaded instead of collapsing the list back to the first page.
+  async function act(mail: Mail, patch: { is_read?: number; is_starred?: number; folder?: string }, resetPaging = true) {
     try {
       await api.updateMessage(mailbox.id, mail.id, patch);
-      setOlder([]);
-      setHasMore(null);
+      if (resetPaging) {
+        setOlder([]);
+        setHasMore(null);
+      } else {
+        // Keep already-loaded pages in sync; only the first page is refetched.
+        setOlder(previous => previous.map(item => item.id === mail.id ? { ...item, ...patch } : item));
+      }
       setRevision(value => value + 1);
     } catch (err) { setPagingError(err instanceof Error ? err.message : '更新に失敗しました。'); }
   }
@@ -225,7 +232,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     if (!selected || selected.is_read || folder === 'drafts') return;
     if (markedRef.current === selected.id) return;
     markedRef.current = selected.id;
-    void act(selected, { is_read: 1 });
+    void act(selected, { is_read: 1 }, false);
   }, [selected?.id, selected?.is_read]);
   // On narrow layouts the reader sits below the list, so bring it into view after selecting.
   useEffect(() => {
@@ -340,15 +347,15 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
               <button type="button" title="選択を解除" onClick={() => clearSelection()}>解除</button>
             </span>}
           </div>
-          {loading && <div aria-hidden="true">{Array.from({ length: 6 }, (_, index) => <div key={index} className="skeleton-row"><span className="skeleton line-title" /><span className="skeleton line-sub" /></div>)}</div>}
+          {loading && !data && <div aria-hidden="true">{Array.from({ length: 6 }, (_, index) => <div key={index} className="skeleton-row"><span className="skeleton line-title" /><span className="skeleton line-sub" /></div>)}</div>}
           {loading && <span className="sr-only" role="status">メールを読み込み中…</span>}
           {error && <p className="error" role="alert">{error}</p>}
-          {!loading && !error && items.length === 0 && <div className="empty"><span className="empty-icon"><Icon name={search ? 'search' : currentFolder.icon} size={22} /></span><h3>{search ? '該当するメールがありません' : unreadOnly ? '未読のメールはありません' : 'メールはありません'}</h3><p>{search ? '別のキーワードで検索してみてください。' : unreadOnly ? 'このフォルダーの未読はすべて既読になっています。' : currentFolder.empty}</p></div>}
+          {!error && items.length === 0 && (!loading || data) && <div className="empty"><span className="empty-icon"><Icon name={search ? 'search' : currentFolder.icon} size={22} /></span><h3>{search ? '該当するメールがありません' : unreadOnly ? '未読のメールはありません' : 'メールはありません'}</h3><p>{search ? '別のキーワードで検索してみてください。' : unreadOnly ? 'このフォルダーの未読はすべて既読になっています。' : currentFolder.empty}</p></div>}
           {items.map(mail => {
             const isSelected = mail.message_id === messageId;
             return <div key={mail.id} className={`message-row ${isSelected ? 'selected' : ''} ${mail.is_read ? '' : 'unread'}`}>
               <input className="row-check" type="checkbox" checked={checked.has(mail.id)} onChange={() => toggleCheck(mail.id)} aria-label={`${mail.subject || '（件名なし）'}を選択`} />
-              <Link className="message-link" aria-label={`${mail.subject || '（件名なし）'}（${mail.is_read ? '既読' : '未読'}）`} to={`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${folder}`} aria-current={isSelected ? 'page' : undefined} onClick={(event) => { if (folder === 'drafts') { event.preventDefault(); void openDraft(mail); } else if (!mail.is_read) void act(mail, { is_read: 1 }); }}>
+              <Link className="message-link" aria-label={`${mail.subject || '（件名なし）'}（${mail.is_read ? '既読' : '未読'}）`} to={`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${folder}`} aria-current={isSelected ? 'page' : undefined} onClick={(event) => { if (folder === 'drafts') { event.preventDefault(); void openDraft(mail); } }}>
                 <span className="unread-dot" aria-hidden="true" />
                 <span className="message-main">
                   <span className="message-top"><span className="subject">{mail.subject || '（件名なし）'}</span><time dateTime={mail.created_at}>{listDate(mail.created_at)}</time></span>
@@ -356,8 +363,8 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
                 </span>
               </Link>
               <div className="message-actions">
-                <button type="button" className={mail.is_starred ? 'starred' : ''} aria-pressed={Boolean(mail.is_starred)} aria-label={mail.is_starred ? 'スターを外す' : 'スターを付ける'} title={mail.is_starred ? 'スターを外す' : 'スターを付ける'} onClick={() => void act(mail, { is_starred: mail.is_starred ? 0 : 1 })}><Icon name={mail.is_starred ? 'starFilled' : 'star'} size={15} /></button>
-                <button type="button" aria-label={mail.is_read ? '未読にする' : '既読にする'} title={mail.is_read ? '未読にする' : '既読にする'} onClick={() => void act(mail, { is_read: mail.is_read ? 0 : 1 })}><Icon name={mail.is_read ? 'mail' : 'mailOpen'} size={15} /></button>
+                <button type="button" className={mail.is_starred ? 'starred' : ''} aria-pressed={Boolean(mail.is_starred)} aria-label={mail.is_starred ? 'スターを外す' : 'スターを付ける'} title={mail.is_starred ? 'スターを外す' : 'スターを付ける'} onClick={() => void act(mail, { is_starred: mail.is_starred ? 0 : 1 }, false)}><Icon name={mail.is_starred ? 'starFilled' : 'star'} size={15} /></button>
+                <button type="button" aria-label={mail.is_read ? '未読にする' : '既読にする'} title={mail.is_read ? '未読にする' : '既読にする'} onClick={() => void act(mail, { is_read: mail.is_read ? 0 : 1 }, false)}><Icon name={mail.is_read ? 'mail' : 'mailOpen'} size={15} /></button>
                 {folder === 'trash'
                   ? <button type="button" aria-label="完全に削除" title="完全に削除" onClick={() => void purge(mail)}><Icon name="trash" size={15} /></button>
                   : <span className="move-control" title="フォルダへ移動">
