@@ -4,7 +4,7 @@ import { api, ROLES, type Status, type User, type UserMailbox } from '../api';
 import { BulkBar, EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
 import { csvStamp, downloadCsv } from '../csv';
 import { formatDateTime } from '../format';
-import { errorText, runBatched, usePagedList, useTenantContext } from '../hooks';
+import { errorText, runBatched, useFlash, usePagedList, useTenantContext } from '../hooks';
 
 const STATUSES: readonly Status[] = ['active', 'suspended', 'deleted'];
 const blank = { oidc_issuer: '', oidc_subject: '', email: '', name: '', role: 'viewer' as string, tenant_id: '' };
@@ -43,6 +43,7 @@ export default function Users() {
   const [membershipUser, setMembershipUser] = useState<User | null>(null);
   const [memberships, setMemberships] = useState<UserMailbox[]>([]);
   const [membershipBusy, setMembershipBusy] = useState(false);
+  const [status, flash] = useFlash();
   const panelRef = useRef<HTMLElement | null>(null);
 
   // Bring the membership panel into view after it opens, whatever the scroll position.
@@ -70,9 +71,10 @@ export default function Users() {
     }
   };
 
-  const run = async (action: () => Promise<unknown>) => {
+  const run = async (action: () => Promise<unknown>, message?: string) => {
     setError('');
-    try { await action(); setChecked(new Set()); setMembershipUser(null); await list.reload(); } catch (err) { setError(errorText(err)); }
+    flash('');
+    try { await action(); setChecked(new Set()); setMembershipUser(null); await list.reload(); if (message) flash(message); } catch (err) { setError(errorText(err)); }
   };
   function toggleCheck(id: string) {
     setChecked((previous) => {
@@ -92,11 +94,13 @@ export default function Users() {
     if (next === 'suspended' && !window.confirm(`${checked.size} 件のユーザーを停止しますか？`)) return;
     setBulkBusy(true);
     setError('');
+    flash('');
     try {
       const ids = [...checked];
       await runBatched(ids, (id) => api('PATCH', `/users/${id}`, { status: next }));
       setChecked(new Set());
       await list.reload();
+      flash(next === 'active' ? `${ids.length}件のユーザーを有効化しました` : `${ids.length}件のユーザーを停止しました`);
     } catch (err) {
       setError(errorText(err));
       await list.reload();
@@ -114,7 +118,7 @@ export default function Users() {
       });
       setForm(blank);
       setShowCreate(false);
-    });
+    }, 'ユーザーを作成しました');
   };
   const startEdit = (user: User) => {
     setEditing(user.id);
@@ -129,7 +133,7 @@ export default function Users() {
         tenant_id: draft.tenant_id || null,
       });
       setEditing(null);
-    });
+    }, 'ユーザーを更新しました');
   };
   const field = (key: 'oidc_issuer' | 'oidc_subject' | 'email' | 'name', label: string, required = true) => (
     <label>{label}<input value={form[key]} required={required} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>
@@ -172,7 +176,7 @@ export default function Users() {
         </label>
         <button className="primary" type="submit">作成</button>
       </form>}
-      <Notice error={error || list.error} />
+      <Notice error={error || list.error} status={status} />
       {checked.size > 0 && <BulkBar count={checked.size}>
         <button type="button" onClick={() => void bulkStatus('active')} disabled={bulkBusy}>有効化</button>
         <button type="button" className="danger" onClick={() => void bulkStatus('suspended')} disabled={bulkBusy}>停止</button>
@@ -213,12 +217,12 @@ export default function Users() {
                 <td className="check-col"><input type="checkbox" checked={checked.has(u.id)} onChange={() => toggleCheck(u.id)} aria-label={`${u.email}を選択`} /></td>
                 <td>{u.email}</td><td>{u.name ?? ''}</td>
                 <td title={u.tenant_id ?? undefined}>{u.tenant_id ? (tenantName(u.tenant_id) ?? u.tenant_id.slice(0, 8)) : '—'}</td><td>{u.role}</td>
-                <td><StatusSelect value={u.status} options={STATUSES} onChange={(status) => void run(() => api('PATCH', `/users/${u.id}`, { status }))} /></td>
+                <td><StatusSelect value={u.status} options={STATUSES} onChange={(next) => void run(() => api('PATCH', `/users/${u.id}`, { status: next }), 'ユーザーの状態を変更しました')} /></td>
                 <td>
                   <div className="row-actions">
                     <button onClick={() => startEdit(u)}>編集</button>
                     <button onClick={() => void openMemberships(u)} disabled={membershipBusy}>{membershipUser?.id === u.id ? '閉じる' : '所属'}</button>
-                    <button className="danger" onClick={() => { if (window.confirm(`${u.email} を削除しますか?`)) void run(() => api('DELETE', `/users/${u.id}`)); }}>削除</button>
+                    <button className="danger" onClick={() => { if (window.confirm(`${u.email} を削除しますか?`)) void run(() => api('DELETE', `/users/${u.id}`), 'ユーザーを削除しました'); }}>削除</button>
                   </div>
                 </td>
               </tr>

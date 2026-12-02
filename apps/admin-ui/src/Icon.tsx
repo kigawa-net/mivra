@@ -1,7 +1,7 @@
 import type { ReactNode, SVGProps } from 'react';
 
 export type IconName =
-  | 'dashboard' | 'tenants' | 'users' | 'domains' | 'mailboxes' | 'aliases' | 'audit'
+  | 'dashboard' | 'tenants' | 'users' | 'domains' | 'mailboxes' | 'aliases' | 'audit' | 'check'
   | 'logout' | 'plus' | 'close' | 'trash' | 'edit' | 'alert' | 'inbox' | 'chevronRight' | 'maintenance';
 
 const paths: Record<IconName, ReactNode> = {
@@ -21,6 +21,7 @@ const paths: Record<IconName, ReactNode> = {
   inbox: <><path d="M4 5h16l2 7v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-6z" /><path d="M2 12h5l2 3h6l2-3h5" /></>,
   chevronRight: <path d="m9 5 7 7-7 7" />,
   maintenance: <><path d="M14.7 6.3a4 4 0 0 0-5.2 5.2l-6.2 6.2a1.4 1.4 0 0 0 2 2l6.2-6.2a4 4 0 0 0 5.2-5.2l-2.4 2.4-2-2z" /><path d="M18 13h3" /><path d="M19.5 11.5v3" /></>,
+  check: <path d="m5 13 4 4L19 7" />,
 };
 
 export function Icon({ name, size = 18, ...props }: { name: IconName; size?: number } & Omit<SVGProps<SVGSVGElement>, 'name'>) {

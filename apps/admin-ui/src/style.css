@@ -404,6 +404,20 @@ a.stat:hover .stat-arrow, a.stat:focus-visible .stat-arrow { opacity: 1; }
 }
 .error svg { margin-top: 2px; }
 
+.success {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 14px 0;
+  padding: 11px 14px;
+  background: var(--accent-soft);
+  border: 1px solid #c7dbc4;
+  border-radius: var(--radius-sm);
+  color: var(--accent);
+  font-size: 12.5px;
+}
+.success svg { margin-top: 2px; }
+
 .empty {
   display: flex;
   flex-direction: column;

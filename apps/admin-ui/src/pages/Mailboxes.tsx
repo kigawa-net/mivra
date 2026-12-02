@@ -4,7 +4,7 @@ import { api, type Alias, type Mailbox, type MailboxMember, type User } from '..
 import { BulkBar, EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
 import { csvStamp, downloadCsv } from '../csv';
 import { formatDateTime } from '../format';
-import { errorText, runBatched, usePagedList, useTenantContext } from '../hooks';
+import { errorText, runBatched, useFlash, usePagedList, useTenantContext } from '../hooks';
 
 const STATUSES = ['active', 'disabled'] as const;
 const MEMBER_ROLES = ['owner', 'member', 'viewer'] as const;
@@ -51,6 +51,8 @@ export default function Mailboxes() {
   const [memberBusy, setMemberBusy] = useState(false);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [status, flash] = useFlash();
+  const [memberStatus, flashMember] = useFlash(3000);
   const panelRef = useRef<HTMLElement | null>(null);
 
   // Bring the member panel into view after it opens, whatever the scroll position.
@@ -66,9 +68,10 @@ export default function Mailboxes() {
     ['アドレス', 'テナント', '状態', '使用量 (GiB)', '容量 (GiB)', '作成日時'],
     list.items.map((m) => [m.address, tenantName(m.tenant_id) ?? m.tenant_id, m.status, Math.round(m.used_bytes / GIB), Math.round(m.quota_bytes / GIB), formatDateTime(m.created_at)]),
   );
-  const run = async (action: () => Promise<unknown>) => {
+  const run = async (action: () => Promise<unknown>, message?: string) => {
     setError('');
-    try { await action(); setChecked(new Set()); } catch (err) { setError(errorText(err)); }
+    flash('');
+    try { await action(); setChecked(new Set()); if (message) flash(message); } catch (err) { setError(errorText(err)); }
   };
 
   function toggleCheck(id: string) {
@@ -89,10 +92,13 @@ export default function Mailboxes() {
     if (next === 'disabled' && !window.confirm(`${checked.size} 件のメールボックスを停止しますか？`)) return;
     setBulkBusy(true);
     setError('');
+    flash('');
     try {
-      await runBatched([...checked], (id) => api('PATCH', `/mailboxes/${id}`, { status: next }));
+      const ids = [...checked];
+      await runBatched(ids, (id) => api('PATCH', `/mailboxes/${id}`, { status: next }));
       setChecked(new Set());
       await list.reload();
+      flash(next === 'active' ? `${ids.length}件のメールボックスを有効化しました` : `${ids.length}件のメールボックスを停止しました`);
     } catch (err) {
       setError(errorText(err));
       await list.reload();
@@ -113,16 +119,16 @@ export default function Mailboxes() {
       setAddress('');
       setShowCreate(false);
       await list.reload();
-    });
+    }, 'メールボックスを作成しました');
   };
 
-  const setStatus = async (id: string, status: Mailbox['status']) => {
-    await run(async () => { await api('PATCH', `/mailboxes/${id}`, { status }); await list.reload(); });
+  const setStatus = async (id: string, next: Mailbox['status']) => {
+    await run(async () => { await api('PATCH', `/mailboxes/${id}`, { status: next }); await list.reload(); }, 'メールボックスの状態を変更しました');
   };
 
   const remove = (m: Mailbox) => {
     if (!window.confirm(`${m.address} を削除しますか?`)) return;
-    void run(async () => { await api('DELETE', `/mailboxes/${m.id}`); await list.reload(); });
+    void run(async () => { await api('DELETE', `/mailboxes/${m.id}`); await list.reload(); }, 'メールボックスを削除しました');
   };
 
   const saveQuota = (id: string) => {
@@ -131,7 +137,7 @@ export default function Mailboxes() {
       await api('PATCH', `/mailboxes/${id}`, { quota_bytes: Math.max(1, Number.isFinite(gib) ? gib : 1) * GIB });
       setEditingQuota(null);
       await list.reload();
-    });
+    }, '容量を変更しました');
   };
 
   const openMembers = async (mailbox: Mailbox) => {
@@ -161,11 +167,13 @@ export default function Mailboxes() {
   };
 
   /** Member operations report their own errors inside the panel, where the action happened. */
-  const runMember = async (action: () => Promise<unknown>) => {
+  const runMember = async (action: () => Promise<unknown>, message?: string) => {
     setMemberBusy(true);
     setMemberError('');
+    flashMember('');
     try {
       await action();
+      if (message) flashMember(message);
     } catch (err) {
       setMemberError(errorText(err));
     } finally {
@@ -180,14 +188,14 @@ export default function Mailboxes() {
       await api('POST', `/mailboxes/${selected?.id}/members`, { user_id: memberUserId, role: memberRole });
       setMemberUserId('');
       await reloadMembers();
-    });
+    }, 'メンバーを追加しました');
   };
 
   const removeMember = (userId: string) => {
     void runMember(async () => {
       await api('DELETE', `/mailboxes/${selected?.id}/members/${userId}`);
       await reloadMembers();
-    });
+    }, 'メンバーを解除しました');
   };
 
   const closeMembers = () => { setSelected(null); setMemberError(''); };
@@ -215,7 +223,7 @@ export default function Mailboxes() {
           <button className="primary" type="submit">作成</button>
         </form>
       )}
-      <Notice error={error || list.error} />
+      <Notice error={error || list.error} status={status} />
       {checked.size > 0 && <BulkBar count={checked.size}>
         <button type="button" onClick={() => void bulkStatus('active')} disabled={bulkBusy}>有効化</button>
         <button type="button" className="danger" onClick={() => void bulkStatus('disabled')} disabled={bulkBusy}>停止</button>
@@ -267,7 +275,7 @@ export default function Mailboxes() {
             <h3>メンバー: {selected.address}</h3>
             <button type="button" onClick={closeMembers}>閉じる</button>
           </div>
-          <Notice error={memberError} />
+          <Notice error={memberError} status={memberStatus} />
           <form className="inline-form" onSubmit={addMember}>
             <label>ユーザー
               <select value={memberUserId} onChange={(e) => setMemberUserId(e.target.value)} required>
