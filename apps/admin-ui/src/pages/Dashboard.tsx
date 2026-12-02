@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type AuditLogEntry, type Page, type Stats } from '../api';
-import { EmptyState, Notice, PageHeader, TableWrap } from '../components';
+import { CopyCode, EmptyState, Notice, PageHeader, TableWrap } from '../components';
 import { formatDateTime } from '../format';
 import { errorText } from '../hooks';
 import { Icon, type IconName } from '../Icon';
@@ -76,7 +76,7 @@ export default function Dashboard() {
                       <td>{formatDateTime(entry.created_at)}</td>
                       <td>{entry.actor_email}</td>
                       <td><code>{entry.action}</code></td>
-                      <td title={entry.target_id ?? undefined}>{entry.target_id ? `…${entry.target_id.slice(-8)}` : '—'}</td>
+                      <td>{entry.target_id ? <CopyCode value={entry.target_id} label={`…${entry.target_id.slice(-8)}`} /> : '—'}</td>
                     </tr>
                   ))}
                 </tbody>

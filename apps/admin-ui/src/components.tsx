@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Tenant } from './api';
 import { Icon, type IconName } from './Icon';
 
@@ -84,6 +84,43 @@ export function BulkBar({ count, children }: { count: number; children: ReactNod
       <strong>{count}件選択中</strong>
       {children}
     </div>
+  );
+}
+
+/** Code-styled value that copies itself to the clipboard when clicked. */
+export function CopyCode({ value, label }: { value: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current); }, []);
+
+  function markCopied() {
+    setCopied(true);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setCopied(false), 1500);
+  }
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      markCopied();
+    } catch {
+      // Fallback for browsers without the async clipboard API.
+      const area = document.createElement('textarea');
+      area.value = value;
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      area.remove();
+      markCopied();
+    }
+  }
+
+  return (
+    <button type="button" className="copy-code" onClick={() => void copy()} title={copied ? 'コピーしました' : 'クリックでコピー'}>
+      <code>{label ?? value}</code>
+      {copied && <span className="copy-hint" role="status">コピー済み</span>}
+    </button>
   );
 }
 
