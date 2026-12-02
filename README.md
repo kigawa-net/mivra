@@ -187,6 +187,10 @@ require an authenticated `platform_admin` session:
   A daily cron (`scheduled()`) prunes rows older than `AUDIT_RETENTION_DAYS` (default 180).
 - Dashboard: `GET /stats` — platform-wide counts (tenants, users, suspended users,
   domains, mailboxes, messages) for the admin dashboard.
+- Maintenance: `POST /maintenance/r2-sweep` — deletes R2 objects under `tenants/`
+  whose message / send-job row no longer exists (bounded; objects newer than 24 h
+  are never touched). The same sweep runs daily after the audit prune
+  (`R2_SWEEP_MIN_AGE_HOURS`, `R2_SWEEP_MAX_OBJECTS` override the defaults).
 
 List endpoints use cursor pagination (`?limit=&before_cursor=`) and return
 `{ items, nextCursor, hasMore }`. `GET /health` is unauthenticated and probes D1 (`database: ok|error`,

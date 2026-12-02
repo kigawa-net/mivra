@@ -7,6 +7,7 @@ import { queries } from '@mivra/database';
 import { generateUuidV7, type ReceiveQueueMessage } from '@mivra/domain';
 import { StorageKeys, putR2Object } from '@mivra/storage';
 import type { DomainRow, MailboxRow, TenantRow, UserRow } from '@mivra/database';
+import { sweepOrphanObjects } from './r2-sweep.js';
 
 /** Default mailbox quota, matching the schema default (10 GiB). */
 const DEFAULT_MAILBOX_QUOTA_BYTES = 10 * 1024 * 1024 * 1024;
@@ -29,6 +30,10 @@ export interface Env {
   SESSION_SECRET: string;
   /** Days to keep admin_audit_log rows; the scheduled handler prunes older ones. */
   AUDIT_RETENTION_DAYS?: string;
+  /** R2 orphan sweep: skip objects younger than this many hours (default 24). */
+  R2_SWEEP_MIN_AGE_HOURS?: string;
+  /** R2 orphan sweep: list at most this many objects per run (default 500). */
+  R2_SWEEP_MAX_OBJECTS?: string;
   KEYCLOAK_ISSUER_URL?: string;
   KEYCLOAK_CLIENT_ID?: string;
   KEYCLOAK_CLIENT_SECRET?: string;
@@ -63,7 +68,7 @@ function wantsHtml(request: Request): boolean {
   return request.method === 'GET' && (request.headers.get('Accept') ?? '').includes('text/html');
 }
 
-const API_PATH = /^\/(tenants|users|domains|mailboxes|aliases|audit|stats)(\/|$)/;
+const API_PATH = /^\/(tenants|users|domains|mailboxes|aliases|audit|stats|maintenance)(\/|$)/;
 
 /** Serve the built admin UI. The SPA shell is returned for client-side routes; other files pass through. */
 async function serveUi(request: Request, assets: Fetcher, shell: boolean): Promise<Response> {
@@ -159,6 +164,24 @@ function parseMailboxAddress(address: string): { localPart: string; domain: stri
 
 function log(event: string, fields: Record<string, unknown> = {}) {
   console.log(JSON.stringify({ event, ...fields }));
+}
+
+/** Deletes old R2 objects whose message / send-job rows no longer exist in D1. */
+async function runR2Sweep(env: Env) {
+  const minAgeHours = Number.parseInt(env.R2_SWEEP_MIN_AGE_HOURS ?? '', 10);
+  const maxScanned = Number.parseInt(env.R2_SWEEP_MAX_OBJECTS ?? '', 10);
+  return sweepOrphanObjects({
+    bucket: env.MAIL_STORAGE,
+    isMessageReferenced: (id) => queries.messageExists(env.DB, id),
+    isSendJobReferenced: (id) => queries.sendJobExists(env.DB, id),
+    minAgeMs: (Number.isFinite(minAgeHours) && minAgeHours > 0 ? minAgeHours : 24) * 3_600_000,
+    maxScanned: Number.isFinite(maxScanned) && maxScanned > 0 ? maxScanned : 500,
+    onError: (error, key) => console.error(JSON.stringify({
+      event: 'r2_sweep_delete_failed',
+      key,
+      error: error instanceof Error ? error.message : String(error),
+    })),
+  });
 }
 
 const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
@@ -313,6 +336,17 @@ export default {
           }));
         })
     );
+    // Backstop for R2 deletes that failed after their D1 rows were removed.
+    ctx.waitUntil(
+      runR2Sweep(env)
+        .then((result) => log('admin_r2_sweep', { ...result }))
+        .catch((error: unknown) => {
+          console.error(JSON.stringify({
+            event: 'admin_r2_sweep_failed',
+            error: error instanceof Error ? error.message : String(error),
+          }));
+        })
+    );
   },
 
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -382,6 +416,11 @@ export default {
       if (request.method === 'POST' && pathname === '/import/messages') return await handleImportMessage(request, env, url);
       if (request.method === 'GET' && pathname === '/stats') {
         return jsonResponse(await queries.getAdminStats(env.DB));
+      }
+      if (request.method === 'POST' && pathname === '/maintenance/r2-sweep') {
+        const result = await runR2Sweep(env);
+        log('admin_r2_sweep', { ...result, trigger: 'manual' });
+        return jsonResponse(result);
       }
       if (request.method === 'GET' && pathname === '/audit') {
         const { limit, beforeCreatedAt } = getPagination(url);
