@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api, type Domain } from '../api';
 import { EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
 import { formatDateTime } from '../format';
@@ -8,9 +9,25 @@ const STATUSES = ['pending', 'verified', 'failed', 'disabled'] as const;
 
 export default function Domains() {
   const { tenants, tenantId, setTenantId } = useTenantContext();
-  const [query, setQuery] = useState('');
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  const [params, setParams] = useSearchParams();
+  const search = params.get('q') ?? '';
+  const statusFilter = params.get('status') ?? '';
+  const [query, setQuery] = useState(search);
+  useEffect(() => { setQuery(search); }, [search]);
+  const applySearch = (value: string) => {
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (value) next.set('q', value); else next.delete('q');
+      return next;
+    });
+  };
+  const applyStatus = (value: string) => {
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (value) next.set('status', value); else next.delete('status');
+      return next;
+    });
+  };
   const list = usePagedList<Domain>('/domains', { tenantId, q: search || undefined, status: statusFilter || undefined, limit: '50' }, tenantId !== '');
   const [domain, setDomain] = useState('');
   const [showCreate, setShowCreate] = useState(false);
@@ -42,8 +59,8 @@ export default function Domains() {
       />
       <div className="list-filters">
         <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setShowCreate(false); }} />
-        <SearchBox value={query} onChange={setQuery} onSearch={setSearch} placeholder="ドメインで検索" busy={list.loading} />
-        <StatusFilter value={statusFilter} options={STATUSES} onChange={setStatusFilter} />
+        <SearchBox value={query} onChange={setQuery} onSearch={applySearch} placeholder="ドメインで検索" busy={list.loading} />
+        <StatusFilter value={statusFilter} options={STATUSES} onChange={applyStatus} />
       </div>
       {tenantId && showCreate && (
         <form className="inline-form" onSubmit={create}>

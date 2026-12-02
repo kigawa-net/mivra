@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api, ROLES, type Status, type User, type UserMailbox } from '../api';
 import { BulkBar, EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
 import { errorText, runBatched, usePagedList, useTenantContext } from '../hooks';
@@ -8,9 +9,27 @@ const blank = { oidc_issuer: '', oidc_subject: '', email: '', name: '', role: 'v
 
 export default function Users() {
   const { tenants, tenantId, setTenantId } = useTenantContext();
-  const [query, setQuery] = useState('');
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  const [params, setParams] = useSearchParams();
+  const search = params.get('q') ?? '';
+  const statusFilter = params.get('status') ?? '';
+  const [query, setQuery] = useState(search);
+  useEffect(() => { setQuery(search); }, [search]);
+  const applySearch = (value: string) => {
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (value) next.set('q', value); else next.delete('q');
+      return next;
+    });
+    setChecked(new Set());
+  };
+  const applyStatus = (value: string) => {
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (value) next.set('status', value); else next.delete('status');
+      return next;
+    });
+    setChecked(new Set());
+  };
   const [showCreate, setShowCreate] = useState(false);
   const list = usePagedList<User>('/users', { tenantId: tenantId || undefined, q: search || undefined, status: statusFilter || undefined, limit: '50' });
   const [form, setForm] = useState(blank);
@@ -119,8 +138,8 @@ export default function Users() {
       />
       <div className="list-filters">
         <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setChecked(new Set()); setShowCreate(false); }} />
-        <SearchBox value={query} onChange={setQuery} onSearch={(value) => { setSearch(value); setChecked(new Set()); }} placeholder="メール・名前で検索" busy={list.loading} />
-        <StatusFilter value={statusFilter} options={STATUSES} onChange={(value) => { setStatusFilter(value); setChecked(new Set()); }} />
+        <SearchBox value={query} onChange={setQuery} onSearch={applySearch} placeholder="メール・名前で検索" busy={list.loading} />
+        <StatusFilter value={statusFilter} options={STATUSES} onChange={applyStatus} />
       </div>
       {showCreate && <form className="inline-form" onSubmit={create}>
         {field('oidc_issuer', 'OIDC Issuer')}{field('oidc_subject', 'OIDC Subject')}{field('email', 'メール')}{field('name', '名前', false)}

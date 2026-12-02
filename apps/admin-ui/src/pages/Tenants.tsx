@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, type Status, type Tenant } from '../api';
 import { BulkBar, EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap } from '../components';
 import { formatDateTime } from '../format';
@@ -8,9 +8,27 @@ import { errorText, runBatched, usePagedList, useStoredTenant } from '../hooks';
 const STATUSES: readonly Status[] = ['active', 'suspended', 'deleted'];
 
 export default function Tenants() {
-  const [query, setQuery] = useState('');
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  const [params, setParams] = useSearchParams();
+  const search = params.get('q') ?? '';
+  const statusFilter = params.get('status') ?? '';
+  const [query, setQuery] = useState(search);
+  useEffect(() => { setQuery(search); }, [search]);
+  const applySearch = (value: string) => {
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (value) next.set('q', value); else next.delete('q');
+      return next;
+    });
+    setChecked(new Set());
+  };
+  const applyStatus = (value: string) => {
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (value) next.set('status', value); else next.delete('status');
+      return next;
+    });
+    setChecked(new Set());
+  };
   const list = usePagedList<Tenant>('/tenants', { q: search || undefined, status: statusFilter || undefined });
   const navigate = useNavigate();
   const [, setStoredTenant] = useStoredTenant();
@@ -91,8 +109,8 @@ export default function Tenants() {
         <button type="button" onClick={() => setChecked(new Set())} disabled={bulkBusy}>解除</button>
       </BulkBar>}
       <div className="list-filters">
-        <SearchBox value={query} onChange={setQuery} onSearch={(value) => { setSearch(value); setChecked(new Set()); }} placeholder="テナント名・IDで検索" busy={list.loading} />
-        <StatusFilter value={statusFilter} options={STATUSES} onChange={(value) => { setStatusFilter(value); setChecked(new Set()); }} />
+        <SearchBox value={query} onChange={setQuery} onSearch={applySearch} placeholder="テナント名・IDで検索" busy={list.loading} />
+        <StatusFilter value={statusFilter} options={STATUSES} onChange={applyStatus} />
       </div>
       <TableWrap>
         <table>
