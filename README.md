@@ -71,6 +71,11 @@ endpoints and sends the session cookie with every request. Unauthenticated
 requests (API 401) redirect the browser to the Keycloak login page; see the
 Authentication section below.
 
+Every response carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`
+and `X-Frame-Options: DENY`. The SPA shell also sends a **report-only** CSP
+(inline styles allowed, `img-src 'self' data: https:` so the sandboxed mail iframe
+keeps working); it can be enforced once the browser console shows no violations.
+
 The message list shows the From address; the search box (`?q=`) matches the
 subject or the From address/display name across every folder. Attachments are
 downloaded from `GET /api/v1/messages/:id/attachments/:attachmentId`. The reader
