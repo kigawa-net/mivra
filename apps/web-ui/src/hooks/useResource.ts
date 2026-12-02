@@ -1,5 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 
+export interface ResourceState<T> {
+  data?: T;
+  error?: string;
+  loading: boolean;
+}
+
+/**
+ * Keep the last value on a plain refresh, but drop it when the query changed.
+ * Showing the old data while the same query reloads avoids the blank flash that
+ * every action (mark read, star, the one-minute poll) used to cause.
+ */
+export function beginReload<T>(previous: ResourceState<T>, reset: boolean): ResourceState<T> {
+  return { data: reset ? undefined : previous.data, loading: true };
+}
+
 /**
  * Abort previous reads when navigating so stale mail never replaces the current selection.
  *
@@ -9,15 +24,16 @@ import { useEffect, useRef, useState } from 'react';
  *
  * Pass `resetKey` for the query the loader reads (folder, search, ...). When it changes
  * the data belongs to something else and must be dropped; ordinary reloads keep it.
+ * It has to change together with `load`, which is the effect dependency.
  */
-export function useResource<T>(load: (signal: AbortSignal) => Promise<T>, resetKey?: unknown) {
-  const [state, setState] = useState<{ data?: T; error?: string; loading: boolean }>({ loading: true });
+export function useResource<T>(load: (signal: AbortSignal) => Promise<T>, resetKey?: string | number | boolean) {
+  const [state, setState] = useState<ResourceState<T>>({ loading: true });
   const lastResetKey = useRef(resetKey);
   useEffect(() => {
     const reset = !Object.is(lastResetKey.current, resetKey);
     lastResetKey.current = resetKey;
     const controller = new AbortController();
-    setState(previous => ({ data: reset ? undefined : previous.data, loading: true }));
+    setState(previous => beginReload(previous, reset));
     load(controller.signal).then(data => {
       if (!controller.signal.aborted) setState({ data, loading: false });
     }).catch((err: unknown) => {

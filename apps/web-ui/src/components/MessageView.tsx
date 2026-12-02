@@ -106,14 +106,13 @@ export function MessageView({ id, mailboxId, selfAddress, aliasAddresses, isRead
     </section>}
     <div className="body-toolbar">
       <button onClick={() => void toggleHtml()}>{showHtml ? 'テキストで表示' : 'HTMLで表示'}</button>
-      {showHtml && <label className="inline-check"><input type="checkbox" checked={allowImages} onChange={(e) => setAllowImages(e.target.checked)} />外部画像を読み込む</label>}
+      {showHtml && html ? <label className="inline-check"><input type="checkbox" checked={allowImages} onChange={(e) => setAllowImages(e.target.checked)} />外部画像を読み込む</label> : null}
+      {loadingHtml && <span className="muted" role="status">HTML を読み込み中…</span>}
     </div>
-    {showHtml
-      ? (loadingHtml
-        ? <p className="empty" role="status">HTML を読み込み中…</p>
-        : html
-          ? <iframe className="message-html" sandbox="allow-popups allow-popups-to-escape-sandbox" title="HTML 本文" srcDoc={sandboxedHtml(html, allowImages)} />
-          : <p className="empty">HTML 本文はありません。</p>)
+    {showHtml && html !== null
+      ? (html
+        ? <iframe className="message-html" sandbox="allow-popups allow-popups-to-escape-sandbox" title="HTML 本文" srcDoc={sandboxedHtml(html, allowImages)} />
+        : <p className="empty">HTML 本文はありません。</p>)
       : body.content
         ? <pre className="message-body">{renderLinkified(body.content)}</pre>
         : <pre className="message-body">テキスト本文はありません。</pre>}
