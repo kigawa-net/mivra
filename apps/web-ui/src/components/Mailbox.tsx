@@ -34,6 +34,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [starredOnly, setStarredOnly] = useState(false);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const detailRef = useRef<HTMLElement>(null);
   const markedRef = useRef<string | null>(null);
@@ -67,8 +68,8 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   }, [composing, reply, draft]);
 
 
-  const load = useCallback((signal: AbortSignal) => api.messages(mailbox.id, folder, undefined, signal, search || undefined, unreadOnly), [mailbox.id, folder, revision, search, unreadOnly]);
-  const { data, loading, error } = useResource(load, `${mailbox.id}:${folder}:${search}:${unreadOnly}`);
+  const load = useCallback((signal: AbortSignal) => api.messages(mailbox.id, folder, undefined, signal, search || undefined, unreadOnly, starredOnly), [mailbox.id, folder, revision, search, unreadOnly, starredOnly]);
+  const { data, loading, error } = useResource(load, `${mailbox.id}:${folder}:${search}:${unreadOnly}:${starredOnly}`);
   const loadCounts = useCallback((signal: AbortSignal) => api.counts(mailbox.id, signal), [mailbox.id, revision]);
   const { data: counts } = useResource(loadCounts, mailbox.id);
 
@@ -254,7 +255,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     setPaging(true);
     setPagingError('');
     try {
-      const page = await api.messages(mailbox.id, folder, items[items.length - 1]?.created_at, undefined, search || undefined, unreadOnly);
+      const page = await api.messages(mailbox.id, folder, items[items.length - 1]?.created_at, undefined, search || undefined, unreadOnly, starredOnly);
       setOlder(previous => [...previous, ...page.items]);
       setHasMore(page.hasMore);
     } catch (err) { setPagingError(err instanceof Error ? err.message : '読み込みに失敗しました。'); }
@@ -294,7 +295,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       <div className="section-heading">
         <div>
           <p className="eyebrow">YOUR MAIL</p>
-          <h1>{search ? `検索: ${search}` : currentFolder.label}</h1>
+          <h1>{search ? `検索: ${search}` : starredOnly ? `${currentFolder.label}・スターのみ` : currentFolder.label}</h1>
           <p className="muted">{mailbox.address}{!search && unreadTotal > 0 ? ` ・ 未読 ${unreadTotal} 件` : ''}</p>
         </div>
         <div className="toolbar">
@@ -307,7 +308,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
             {search && <button type="button" onClick={() => { setSearchInput(''); setSearch(''); }}><Icon name="close" size={14} />解除</button>}
           </form>
           <div className="toolbar-actions">
-            {!search && <button onClick={() => void markAllRead()} disabled={loading || paging || !counts?.[folder]} title="このフォルダーをすべて既読にする"><Icon name="check" size={15} />すべて既読</button>}
+            {!search && !starredOnly && <button onClick={() => void markAllRead()} disabled={loading || paging || !counts?.[folder]} title="このフォルダーをすべて既読にする"><Icon name="check" size={15} />すべて既読</button>}
             {folder === 'trash' && <button onClick={() => void emptyTrash()} disabled={loading || paging}><Icon name="trash" size={15} />ゴミ箱を空にする</button>}
             <button disabled={loading || paging} onClick={() => { setOlder([]); setHasMore(null); setRevision(value => value + 1); }} title="最新の状態に更新"><Icon name="refresh" size={15} />更新</button>
             {push.supported && push.vapidKey && (push.subscribed
@@ -336,6 +337,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
           <div className="list-toolbar">
             <label className="inline-check"><input type="checkbox" checked={items.length > 0 && items.every(mail => checked.has(mail.id))} onChange={() => toggleCheckAll()} disabled={loading || items.length === 0} aria-label="表示中のメールをすべて選択" />すべて選択</label>
             <label className="inline-check"><input type="checkbox" checked={unreadOnly} onChange={(e) => { setUnreadOnly(e.target.checked); clearSelection(); setOlder([]); setHasMore(null); }} />未読のみ</label>
+            <label className="inline-check"><input type="checkbox" checked={starredOnly} onChange={(e) => { setStarredOnly(e.target.checked); clearSelection(); setOlder([]); setHasMore(null); }} />スターのみ</label>
             {checked.size > 0 && <span className="bulk-count" role="status">{checked.size}件選択中</span>}
             {checked.size > 0 && <span className="bulk-actions">
               <button type="button" title="選択したメールを既読にする" onClick={() => void bulkRead(true)}>既読</button>
@@ -358,7 +360,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
           {loading && !data && <div aria-hidden="true">{Array.from({ length: 6 }, (_, index) => <div key={index} className="skeleton-row"><span className="skeleton line-title" /><span className="skeleton line-sub" /></div>)}</div>}
           {loading && <span className="sr-only" role="status">メールを読み込み中…</span>}
           {error && <p className="error" role="alert">{error}</p>}
-          {!error && items.length === 0 && (!loading || data) && <div className="empty"><span className="empty-icon"><Icon name={search ? 'search' : currentFolder.icon} size={22} /></span><h3>{search ? '該当するメールがありません' : unreadOnly ? '未読のメールはありません' : 'メールはありません'}</h3><p>{search ? '別のキーワードで検索してみてください。' : unreadOnly ? 'このフォルダーの未読はすべて既読になっています。' : currentFolder.empty}</p></div>}
+          {!error && items.length === 0 && (!loading || data) && <div className="empty"><span className="empty-icon"><Icon name={search ? 'search' : starredOnly ? 'star' : currentFolder.icon} size={22} /></span><h3>{search ? '該当するメールがありません' : starredOnly ? 'スター付きのメールはありません' : unreadOnly ? '未読のメールはありません' : 'メールはありません'}</h3><p>{search ? '別のキーワードで検索してみてください。' : starredOnly ? 'メール一覧のスターを付けると、ここに表示されます。' : unreadOnly ? 'このフォルダーの未読はすべて既読になっています。' : currentFolder.empty}</p></div>}
           {items.map(mail => {
             const isSelected = mail.message_id === messageId;
             return <div key={mail.id} className={`message-row ${isSelected ? 'selected' : ''} ${mail.is_read ? '' : 'unread'}`}>
@@ -366,7 +368,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
               <Link className="message-link" aria-label={`${mail.subject || '（件名なし）'}（${mail.is_read ? '既読' : '未読'}）`} to={`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${folder}`} aria-current={isSelected ? 'page' : undefined} onClick={(event) => { if (folder === 'drafts') { event.preventDefault(); void openDraft(mail); } }}>
                 <span className="unread-dot" aria-hidden="true" />
                 <span className="message-main">
-                  <span className="message-top"><span className="subject">{mail.subject || '（件名なし）'}</span><time dateTime={mail.created_at}>{listDate(mail.created_at)}</time></span>
+                  <span className="message-top"><span className="subject-line"><span className="subject">{mail.subject || '（件名なし）'}</span>{mail.attachment_count ? <span className="attachment-flag" title={`添付 ${mail.attachment_count} 件`} aria-label={`添付 ${mail.attachment_count} 件`}><Icon name="paperclip" size={11} />{mail.attachment_count}</span> : null}</span><time dateTime={mail.created_at}>{listDate(mail.created_at)}</time></span>
                   <span className="sender">{senderLabel(mail.from_address)}</span>
                 </span>
               </Link>

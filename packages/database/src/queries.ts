@@ -100,7 +100,7 @@ export type Queries = {
     beforeCreatedAt?: string,
     filters?: { action?: string; actor?: string; targetId?: string; from?: string; to?: string }
   ) => Promise<AuditLogRow[]>;
-  listMailboxMessages: (db: D1Database, mailboxId: string, folder: string, limit?: number, beforeCreatedAt?: string, search?: string, unreadOnly?: boolean) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status']; from_address: string | null })[]>;
+  listMailboxMessages: (db: D1Database, mailboxId: string, folder: string, limit?: number, beforeCreatedAt?: string, search?: string, unreadOnly?: boolean, starredOnly?: boolean) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status']; from_address: string | null; attachment_count: number })[]>;
   getMessageDetails: (db: D1Database, messageId: string) => Promise<{ message: MessageRow; addresses: MessageAddressRow[]; attachments: AttachmentRow[] } | null>;
   insertMessage: (db: D1Database, message: MessageRow) => Promise<void>;
   listThreadMessages: (
@@ -700,13 +700,15 @@ export const queries: Queries = {
     limit = 50,
     beforeCreatedAt?: string,
     search?: string,
-    unreadOnly = false
+    unreadOnly = false,
+    starredOnly = false
   ): Promise<
     (MailboxMessageRow & {
       subject: string | null;
       size_bytes: number;
       parse_status: MessageRow['parse_status'];
       from_address: string | null;
+      attachment_count: number;
     })[]
   > {
     // A search spans every folder of the mailbox; otherwise the folder narrows the list.
@@ -730,12 +732,17 @@ export const queries: Queries = {
     if (unreadOnly) {
       conditions.push('mm.is_read = 0');
     }
+    if (starredOnly) {
+      conditions.push('mm.is_starred = 1');
+    }
 
     let sql = `
       SELECT mm.*, m.subject, m.size_bytes, m.parse_status,
         (SELECT ma.address FROM message_addresses ma
          WHERE ma.message_id = m.id AND ma.type = 'from'
-         LIMIT 1) AS from_address
+         LIMIT 1) AS from_address,
+        (SELECT COUNT(*) FROM attachments att
+         WHERE att.message_id = m.id AND att.is_inline = 0) AS attachment_count
       FROM mailbox_messages mm
       INNER JOIN messages m ON m.id = mm.message_id
       WHERE ${conditions.join(' AND ')}
@@ -758,6 +765,7 @@ export const queries: Queries = {
           size_bytes: number;
           parse_status: MessageRow['parse_status'];
           from_address: string | null;
+          attachment_count: number;
         }
       >();
 

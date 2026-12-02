@@ -28,7 +28,8 @@ tenants, every other role is confined to the tenant in its session.
   memberships.
 - `GET /api/v1/mailboxes/:id/messages?folder=inbox&limit=50&before=...` — Message list.
   - `q=` searches every folder (subject or From address/display name).
-  - `unread=1` returns only unread messages.
+  - `unread=1` returns only unread messages; `starred=1` only starred ones.
+  - Each item carries `attachment_count` (non-inline attachments).
 - `PATCH /api/v1/mailboxes/:id/messages` — Bulk read state:
   `{ ids: string[1..100], is_read: boolean }` → `{ updated }`.
 - `GET /api/v1/mailboxes/:id/counts` — Unread count per folder: `{ inbox: 3, junk: 1 }`.
