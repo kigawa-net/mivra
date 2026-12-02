@@ -77,6 +77,16 @@ export function StatusFilter({ value, options, onChange }: { value: string; opti
   );
 }
 
+export function BulkBar({ count, children }: { count: number; children: ReactNode }) {
+  if (count === 0) return null;
+  return (
+    <div className="bulk-bar" role="status">
+      <strong>{count}件選択中</strong>
+      {children}
+    </div>
+  );
+}
+
 export function LoadMore({ hasMore, loading, onClick }: { hasMore: boolean; loading: boolean; onClick: () => void }) {
   if (loading) return <p className="load-state" role="status"><span className="spinner" aria-hidden="true" />読み込み中…</p>;
   return hasMore ? <button className="load-more" onClick={onClick}>さらに読み込む</button> : null;

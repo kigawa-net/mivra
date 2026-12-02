@@ -5,6 +5,13 @@ export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Runs an async action over ids in small batches so large selections stay responsive. */
+export async function runBatched(ids: string[], action: (id: string) => Promise<unknown>, batchSize = 10): Promise<void> {
+  for (let index = 0; index < ids.length; index += batchSize) {
+    await Promise.all(ids.slice(index, index + batchSize).map(action));
+  }
+}
+
 /** Cursor-paginated list. `path === null` disables loading (e.g. no tenant selected yet). */
 export function usePagedList<T>(base: string, params: Record<string, string | undefined>, enabled = true) {
   const [items, setItems] = useState<T[]>([]);
