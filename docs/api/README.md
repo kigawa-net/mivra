@@ -70,6 +70,10 @@ tenants, every other role is confined to the tenant in its session.
     deletes the draft referenced by `draftMailboxMessageId`.
   - Rate limit: 100 sends per mailbox in a rolling hour (`429` beyond that).
   - Disabled mailboxes and suspended tenants cannot send (403).
+  - The job is delayed by 10 seconds; the response includes `undoSeconds`.
+- `POST /api/v1/messages/send/:sendJobId/cancel` — Cancels a job that is still
+  `queued`, removes its Sent-folder copy and outbound R2 object. Returns 400 once
+  delivery has started and 403 for another tenant.
 
 ## Drafts
 

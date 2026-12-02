@@ -142,6 +142,8 @@ export interface SendJobRow {
   ses_message_id: string | null;
   retry_count: number;
   error_message: string | null;
+  /** Message row of the Sent-folder copy (used to undo a queued send). */
+  sent_message_id?: string | null;
   created_at: string;
   updated_at: string;
 }

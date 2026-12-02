@@ -110,8 +110,11 @@ export const api = {
     request<{ id: string; mailboxMessageId: string }>(`/mailboxes/${encodeURIComponent(mailboxId)}/drafts/${encodeURIComponent(mailboxMessageId)}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft),
     }),
-  send: (mail: SendMail) => request<{ sendJobId: string; status: string }>('/messages/send', {
+  send: (mail: SendMail) => request<{ sendJobId: string; status: string; undoSeconds?: number }>('/messages/send', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mail),
+  }),
+  cancelSend: (sendJobId: string) => request<{ sendJobId: string; cancelled: boolean }>(`/messages/send/${encodeURIComponent(sendJobId)}/cancel`, {
+    method: 'POST',
   }),
   vapidPublicKey: () => request<{ publicKey: string | null }>('/push/vapid-public-key'),
   subscribePush: (endpoint: string, keys: PushKeys) => request<{ id: string }>('/push/subscriptions', {

@@ -573,6 +573,8 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
 }
 .compose-actions .primary { padding: 10px 20px; }
 .compose-actions .muted { margin: 0; }
+.sent-actions { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 4px; }
+.sent-actions .primary { padding: 9px 18px; }
 .compose label small[role="alert"] { color: var(--danger); }
 
 .attachment-list { display: flex; flex-wrap: wrap; gap: 7px; }
