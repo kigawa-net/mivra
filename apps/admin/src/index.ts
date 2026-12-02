@@ -76,7 +76,7 @@ async function serveUi(request: Request, assets: Fetcher, shell: boolean): Promi
   headers.set('X-Frame-Options', 'DENY');
   if (shell) {
     headers.set('Cache-Control', 'no-store');
-    headers.set('Content-Security-Policy-Report-Only', contentSecurityPolicy);
+    headers.set('Content-Security-Policy', contentSecurityPolicy);
   }
   return new Response(response.body, { status: response.status, headers });
 }
