@@ -13,6 +13,7 @@ export default function Domains() {
   const [statusFilter, setStatusFilter] = useState('');
   const list = usePagedList<Domain>('/domains', { tenantId, q: search || undefined, status: statusFilter || undefined, limit: '50' }, tenantId !== '');
   const [domain, setDomain] = useState('');
+  const [showCreate, setShowCreate] = useState(false);
   const [error, setError] = useState('');
 
   const run = async (action: () => Promise<unknown>) => {
@@ -21,7 +22,7 @@ export default function Domains() {
   };
   const create = (e: FormEvent) => {
     e.preventDefault();
-    void run(async () => { await api('POST', '/domains', { tenant_id: tenantId, domain }); setDomain(''); });
+    void run(async () => { await api('POST', '/domains', { tenant_id: tenantId, domain }); setDomain(''); setShowCreate(false); });
   };
   const patch = (d: Domain, fields: Record<string, unknown>) => run(() => api('PATCH', `/domains/${d.id}`, fields));
   const remove = (d: Domain) => {
@@ -31,13 +32,17 @@ export default function Domains() {
 
   return (
     <section>
-      <PageHeader title="ドメイン" description="テナントが利用する独自ドメインと、検証状態を管理します。" />
+      <PageHeader
+        title="ドメイン"
+        description="テナントが利用する独自ドメインと、検証状態を管理します。"
+        actions={<button className="primary" onClick={() => setShowCreate((value) => !value)}>{showCreate ? '閉じる' : '＋ 新規作成'}</button>}
+      />
       <div className="list-filters">
-        <TenantSelect tenants={tenants.items} value={tenantId} onChange={setTenantId} />
+        <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setShowCreate(false); }} />
         <SearchBox value={query} onChange={setQuery} onSearch={setSearch} placeholder="ドメインで検索" busy={list.loading} />
         <StatusFilter value={statusFilter} options={STATUSES} onChange={setStatusFilter} />
       </div>
-      {tenantId && (
+      {tenantId && showCreate && (
         <form className="inline-form" onSubmit={create}>
           <label>ドメイン<input value={domain} onChange={(e) => setDomain(e.target.value)} required placeholder="example.com" /></label>
           <button className="primary" type="submit">作成</button>

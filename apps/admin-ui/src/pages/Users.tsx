@@ -11,6 +11,7 @@ export default function Users() {
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [showCreate, setShowCreate] = useState(false);
   const list = usePagedList<User>('/users', { tenantId: tenantId || undefined, q: search || undefined, status: statusFilter || undefined, limit: '50' });
   const [form, setForm] = useState(blank);
   const [editing, setEditing] = useState<string | null>(null);
@@ -83,6 +84,7 @@ export default function Users() {
         tenant_id: form.tenant_id || undefined,
       });
       setForm(blank);
+      setShowCreate(false);
     });
   };
   const startEdit = (user: User) => {
@@ -107,13 +109,17 @@ export default function Users() {
 
   return (
     <section>
-      <PageHeader title="ユーザー" description="ユーザーのロール・所属テナント・状態を管理します。" />
+      <PageHeader
+        title="ユーザー"
+        description="ユーザーのロール・所属テナント・状態を管理します。"
+        actions={<button className="primary" onClick={() => setShowCreate((value) => !value)}>{showCreate ? '閉じる' : '＋ 新規作成'}</button>}
+      />
       <div className="list-filters">
-        <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setChecked(new Set()); }} />
+        <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setChecked(new Set()); setShowCreate(false); }} />
         <SearchBox value={query} onChange={setQuery} onSearch={(value) => { setSearch(value); setChecked(new Set()); }} placeholder="メール・名前で検索" busy={list.loading} />
         <StatusFilter value={statusFilter} options={STATUSES} onChange={(value) => { setStatusFilter(value); setChecked(new Set()); }} />
       </div>
-      <form className="inline-form" onSubmit={create}>
+      {showCreate && <form className="inline-form" onSubmit={create}>
         {field('oidc_issuer', 'OIDC Issuer')}{field('oidc_subject', 'OIDC Subject')}{field('email', 'メール')}{field('name', '名前', false)}
         <label>テナント
           <select value={form.tenant_id} onChange={(e) => setForm({ ...form, tenant_id: e.target.value })}>
@@ -127,7 +133,7 @@ export default function Users() {
           </select>
         </label>
         <button className="primary" type="submit">作成</button>
-      </form>
+      </form>}
       <Notice error={error || list.error} />
       {checked.size > 0 && <BulkBar count={checked.size}>
         <button type="button" onClick={() => void bulkStatus('active')} disabled={bulkBusy}>有効化</button>

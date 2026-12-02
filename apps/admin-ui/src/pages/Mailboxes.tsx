@@ -17,6 +17,7 @@ export default function Mailboxes() {
 
   const [address, setAddress] = useState('');
   const [quotaGib, setQuotaGib] = useState('10');
+  const [showCreate, setShowCreate] = useState(false);
   const [selected, setSelected] = useState<Mailbox | null>(null);
   const [members, setMembers] = useState<MailboxMember[]>([]);
   const [memberUserId, setMemberUserId] = useState('');
@@ -72,6 +73,7 @@ export default function Mailboxes() {
         quota_bytes: (Number.isFinite(gib) && gib > 0 ? gib : 10) * GIB,
       });
       setAddress('');
+      setShowCreate(false);
       await list.reload();
     });
   };
@@ -126,13 +128,17 @@ export default function Mailboxes() {
 
   return (
     <section>
-      <PageHeader title="メールボックス" description="メールボックスの容量・状態・メンバーを管理します。" />
+      <PageHeader
+        title="メールボックス"
+        description="メールボックスの容量・状態・メンバーを管理します。"
+        actions={<button className="primary" onClick={() => setShowCreate((value) => !value)}>{showCreate ? '閉じる' : '＋ 新規作成'}</button>}
+      />
       <div className="list-filters">
-        <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setSelected(null); setChecked(new Set()); }} />
+        <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setSelected(null); setChecked(new Set()); setShowCreate(false); }} />
         <SearchBox value={query} onChange={setQuery} onSearch={(value) => { setSearch(value); setChecked(new Set()); }} placeholder="アドレスで検索" busy={list.loading} />
         <StatusFilter value={statusFilter} options={STATUSES} onChange={(value) => { setStatusFilter(value); setChecked(new Set()); }} />
       </div>
-      {tenantId && (
+      {tenantId && showCreate && (
         <form className="inline-form" onSubmit={create}>
           <label>アドレス<input value={address} onChange={(e) => setAddress(e.target.value)} required placeholder="user@example.com" /></label>
           <label>容量 (GiB)<input type="number" min="1" step="1" value={quotaGib} onChange={(e) => setQuotaGib(e.target.value)} /></label>

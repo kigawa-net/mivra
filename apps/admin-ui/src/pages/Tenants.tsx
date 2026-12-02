@@ -15,6 +15,7 @@ export default function Tenants() {
   const navigate = useNavigate();
   const [, setStoredTenant] = useStoredTenant();
   const [name, setName] = useState('');
+  const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [draftName, setDraftName] = useState('');
   const [error, setError] = useState('');
@@ -30,7 +31,7 @@ export default function Tenants() {
   };
   const create = (e: FormEvent) => {
     e.preventDefault();
-    void run(async () => { await api('POST', '/tenants', { name }); setName(''); });
+    void run(async () => { await api('POST', '/tenants', { name }); setName(''); setShowCreate(false); });
   };
   const setStatus = (id: string, status: Status) => run(() => api('PATCH', `/tenants/${id}`, { status }));
   const saveName = () => {
@@ -40,11 +41,15 @@ export default function Tenants() {
 
   return (
     <section>
-      <PageHeader title="テナント" description="組織（テナント）の作成と状態を管理します。" />
-      <form className="inline-form" onSubmit={create}>
+      <PageHeader
+        title="テナント"
+        description="組織（テナント）の作成と状態を管理します。"
+        actions={<button className="primary" onClick={() => setShowCreate((value) => !value)}>{showCreate ? '閉じる' : '＋ 新規作成'}</button>}
+      />
+      {showCreate && <form className="inline-form" onSubmit={create}>
         <label>テナント名<input value={name} onChange={(e) => setName(e.target.value)} required /></label>
         <button className="primary" type="submit">作成</button>
-      </form>
+      </form>}
       <Notice error={error || list.error} />
       <div className="list-filters">
         <SearchBox value={query} onChange={setQuery} onSearch={setSearch} placeholder="テナント名・IDで検索" busy={list.loading} />
