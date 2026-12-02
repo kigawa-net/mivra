@@ -35,7 +35,7 @@ Follow `sakura-migration.md` (dry run → 5-message trial → full import). Saku
 
 ## 3. SES
 
-1. Verify the **domain** `kigawa.net` (SES v2 identity, Easy DKIM) in the region used by `mivra-sender` (`us-east-1`).
+1. Verify the **domain** `kigawa.net` (SES v2 identity, Easy DKIM) in the region used by `mivra-sender` (`ap-northeast-1`).
 2. Add the **3 DKIM CNAMEs** shown by SES to Cloudflare DNS (DNS only, not proxied).
 3. SPF — keep freee:
    ```bash
