@@ -6,6 +6,7 @@ import { useResource } from '../hooks/useResource';
 import { usePushSubscription } from '../hooks/usePushSubscription';
 import { AutoReply } from './AutoReply';
 import { Compose, type ComposeDraft } from './Compose';
+import { Highlight } from './Highlight';
 import { FOLDERS } from '../folders';
 import { Icon } from './Icon';
 import { MessageView } from './MessageView';
@@ -475,8 +476,8 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
               <Link className="message-link" aria-label={`${mail.subject || '（件名なし）'}（${mail.is_read ? '既読' : '未読'}）`} to={`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${folder}`} aria-current={isSelected ? 'page' : undefined} onClick={(event) => { if (folder === 'drafts') { event.preventDefault(); void openDraft(mail); } }}>
                 <span className="unread-dot" aria-hidden="true" />
                 <span className="message-main">
-                  <span className="message-top"><span className="subject-line"><span className="subject">{mail.subject || '（件名なし）'}</span>{mail.attachment_count ? <span className="attachment-flag" title={`添付 ${mail.attachment_count} 件`} aria-label={`添付 ${mail.attachment_count} 件`}><Icon name="paperclip" size={11} />{mail.attachment_count}</span> : null}</span><time dateTime={mail.created_at}>{listDate(mail.created_at)}</time></span>
-                  <span className="sender">{senderLabel(mail.from_address)}</span>
+                  <span className="message-top"><span className="subject-line"><span className="subject"><Highlight text={mail.subject || '（件名なし）'} query={search} /></span>{mail.attachment_count ? <span className="attachment-flag" title={`添付 ${mail.attachment_count} 件`} aria-label={`添付 ${mail.attachment_count} 件`}><Icon name="paperclip" size={11} />{mail.attachment_count}</span> : null}</span><time dateTime={mail.created_at}>{listDate(mail.created_at)}</time></span>
+                  <span className="sender"><Highlight text={senderLabel(mail.from_address)} query={search} /></span>
                 </span>
               </Link>
               <div className="message-actions">

@@ -385,6 +385,7 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
   line-height: 1.45;
 }
 .message-row.unread .subject { font-weight: 650; }
+mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; }
 .message-main .sender {
   font-size: 11.5px;
   color: var(--muted);
