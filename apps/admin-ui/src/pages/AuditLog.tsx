@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { type AuditLogEntry } from '../api';
 import { CopyCode, EmptyState, LoadMore, Notice, PageHeader, TableWrap } from '../components';
 import { csvStamp, downloadCsv } from '../csv';
@@ -29,9 +30,23 @@ function presetRange(days: number): { from: string; to: string } {
   return { from: localInput(from), to: localInput(to) };
 }
 
+function readFilters(params: URLSearchParams): typeof BLANK {
+  return {
+    action: params.get('action') ?? '',
+    actor: params.get('actor') ?? '',
+    targetId: params.get('targetId') ?? '',
+    from: params.get('from') ?? '',
+    to: params.get('to') ?? '',
+  };
+}
+
 export default function AuditLog() {
-  const [filters, setFilters] = useState(BLANK);
-  const [applied, setApplied] = useState(BLANK);
+  const [params, setParams] = useSearchParams();
+  const applied = readFilters(params);
+  const appliedKey = JSON.stringify(applied);
+  const [filters, setFilters] = useState(applied);
+  // Keep the draft in sync when the URL changes (back/forward, shared link, clear).
+  useEffect(() => { setFilters(readFilters(params)); }, [appliedKey, params]);
   const list = usePagedList<AuditLogEntry>('/audit', {
     limit: '100',
     action: applied.action || undefined,
@@ -46,35 +61,32 @@ export default function AuditLog() {
     ['日時', '実行者', '操作', '対象 ID'],
     list.items.map((entry) => [formatDateTime(entry.created_at), entry.actor_email, entry.action, entry.target_id ?? '']),
   );
+  /** Applies filters and mirrors them into the URL so the view can be shared or reloaded. */
+  const applyFilters = (next: typeof BLANK) => {
+    setFilters(next);
+    setParams((current) => {
+      const updated = new URLSearchParams(current);
+      for (const [key, value] of Object.entries(next)) {
+        if (value) updated.set(key, value);
+        else updated.delete(key);
+      }
+      return updated;
+    });
+  };
   const apply = (e: FormEvent) => {
     e.preventDefault();
-    setApplied({ ...filters });
+    applyFilters(filters);
   };
-  const clear = () => {
-    setFilters(BLANK);
-    setApplied(BLANK);
-  };
-  const applyRange = (days: number) => {
-    const next = { ...filters, ...presetRange(days) };
-    setFilters(next);
-    setApplied(next);
-  };
-  const clearRange = () => {
-    const next = { ...filters, from: '', to: '' };
-    setFilters(next);
-    setApplied(next);
-  };
-  const filterBy = (patch: { actor?: string; action?: string }) => {
-    const next = { ...filters, ...patch };
-    setFilters(next);
-    setApplied(next);
-  };
+  const clear = () => applyFilters(BLANK);
+  const applyRange = (days: number) => applyFilters({ ...filters, ...presetRange(days) });
+  const clearRange = () => applyFilters({ ...filters, from: '', to: '' });
+  const filterBy = (patch: { actor?: string; action?: string }) => applyFilters({ ...applied, ...patch });
 
   return (
     <section>
       <PageHeader
         title="監査ログ"
-        description="管理操作（作成・変更・削除）の履歴を新しい順に表示します。"
+        description="管理操作（作成・変更・削除）の履歴を新しい順に表示します。絞り込み条件は URL に残ります。"
         actions={<>
           <button onClick={() => void list.reload()} disabled={list.loading}>{list.loading ? '更新中…' : '更新'}</button>
           <button onClick={exportCsv} disabled={list.items.length === 0} title={`表示中の${list.items.length}件をCSVで保存`}>CSV</button>

@@ -74,8 +74,8 @@ export default function Dashboard() {
                   {recent.map((entry) => (
                     <tr key={entry.id}>
                       <td>{formatDateTime(entry.created_at)}</td>
-                      <td>{entry.actor_email}</td>
-                      <td><code>{entry.action}</code></td>
+                      <td><Link className="filter-link" to={`/audit?${new URLSearchParams({ actor: entry.actor_email })}`} title="監査ログをこの実行者で絞り込む">{entry.actor_email}</Link></td>
+                      <td><Link className="filter-link" to={`/audit?${new URLSearchParams({ action: entry.action })}`} title="監査ログをこの操作で絞り込む"><code>{entry.action}</code></Link></td>
                       <td>{entry.target_id ? <CopyCode value={entry.target_id} label={`…${entry.target_id.slice(-8)}`} /> : '—'}</td>
                     </tr>
                   ))}
