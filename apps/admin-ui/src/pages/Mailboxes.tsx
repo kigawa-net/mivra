@@ -10,6 +10,21 @@ const STATUSES = ['active', 'disabled'] as const;
 const MEMBER_ROLES = ['owner', 'member', 'viewer'] as const;
 const GIB = 1024 * 1024 * 1024;
 
+/** Compact used/quota meter; turns amber near the limit and red when over quota. */
+function Usage({ used, quota }: { used: number; quota: number }) {
+  const percent = quota > 0 ? Math.round((used / quota) * 100) : 0;
+  const filled = Math.max(0, Math.min(100, percent));
+  const tone = percent >= 100 ? 'over' : percent >= 90 ? 'high' : '';
+  return (
+    <span className="usage" title={`${Math.round(used / GIB)} / ${Math.round(quota / GIB)} GiB（${percent}%）`}>
+      <span className="usage-text">{Math.round(used / GIB)} / {Math.round(quota / GIB)} GiB</span>
+      <span className={`usage-bar ${tone}`} role="img" aria-label={`使用率 ${percent}%`}>
+        <span style={{ width: `${filled}%` }} />
+      </span>
+    </span>
+  );
+}
+
 export default function Mailboxes() {
   const { tenants, tenantId, setTenantId } = useTenantContext();
   const [params, setParams] = useSearchParams();
@@ -242,7 +257,7 @@ export default function Mailboxes() {
                 <td>{tenantName(m.tenant_id) ?? m.tenant_id.slice(0, 8)}</td>
                 <td><StatusSelect value={m.status} options={STATUSES} onChange={(s) => void setStatus(m.id, s)} /></td>
                 <td>
-                  {Math.round(m.used_bytes / GIB)} / {Math.round(m.quota_bytes / GIB)} GiB{' '}
+                  <Usage used={m.used_bytes} quota={m.quota_bytes} />{' '}
                   {editingQuota === m.id ? (
                     <>
                       <input className="quota-input" type="number" min="1" step="1" value={quotaDraft} onChange={(e) => setQuotaDraft(e.target.value)} />{' '}
