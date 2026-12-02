@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, type Alias, type Mailbox, type MailboxMember, type User } from '../api';
 import { BulkBar, EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
@@ -47,8 +47,18 @@ export default function Mailboxes() {
   const [editingQuota, setEditingQuota] = useState<string | null>(null);
   const [quotaDraft, setQuotaDraft] = useState('');
   const [error, setError] = useState('');
+  const [memberError, setMemberError] = useState('');
+  const [memberBusy, setMemberBusy] = useState(false);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  const panelRef = useRef<HTMLElement | null>(null);
+
+  // Bring the member panel into view after it opens, whatever the scroll position.
+  useEffect(() => {
+    if (!selected) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    panelRef.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  }, [selected]);
 
   const tenantName = (id: string) => tenants.items.find((tenant) => tenant.id === id)?.name;
   const exportCsv = () => downloadCsv(
@@ -125,7 +135,11 @@ export default function Mailboxes() {
   };
 
   const openMembers = async (mailbox: Mailbox) => {
-    await run(async () => {
+    if (selected?.id === mailbox.id) { setSelected(null); return; }
+    setMemberBusy(true);
+    setMemberError('');
+    setError('');
+    try {
       const [memberResult, aliasResult] = await Promise.all([
         api<{ items: MailboxMember[] }>('GET', `/mailboxes/${mailbox.id}/members`),
         api<{ items: Alias[] }>('GET', `/mailboxes/${mailbox.id}/aliases`),
@@ -133,7 +147,11 @@ export default function Mailboxes() {
       setSelected(mailbox);
       setMembers(memberResult.items);
       setAliases(aliasResult.items);
-    });
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setMemberBusy(false);
+    }
   };
 
   const reloadMembers = async () => {
@@ -142,9 +160,23 @@ export default function Mailboxes() {
     setMembers(result.items);
   };
 
+  /** Member operations report their own errors inside the panel, where the action happened. */
+  const runMember = async (action: () => Promise<unknown>) => {
+    setMemberBusy(true);
+    setMemberError('');
+    try {
+      await action();
+    } catch (err) {
+      setMemberError(errorText(err));
+    } finally {
+      setMemberBusy(false);
+    }
+  };
+
   const addMember = (e: FormEvent) => {
     e.preventDefault();
-    void run(async () => {
+    if (!memberUserId) return;
+    void runMember(async () => {
       await api('POST', `/mailboxes/${selected?.id}/members`, { user_id: memberUserId, role: memberRole });
       setMemberUserId('');
       await reloadMembers();
@@ -152,11 +184,13 @@ export default function Mailboxes() {
   };
 
   const removeMember = (userId: string) => {
-    void run(async () => {
+    void runMember(async () => {
       await api('DELETE', `/mailboxes/${selected?.id}/members/${userId}`);
       await reloadMembers();
     });
   };
+
+  const closeMembers = () => { setSelected(null); setMemberError(''); };
 
   return (
     <section>
@@ -213,7 +247,7 @@ export default function Mailboxes() {
                 </td>
                 <td>
                   <div className="row-actions">
-                    <button onClick={() => void openMembers(m)}>メンバー</button>
+                    <button onClick={() => void openMembers(m)} disabled={memberBusy}>{selected?.id === m.id ? '閉じる' : 'メンバー'}</button>
                     <button className="danger" onClick={() => remove(m)}>削除</button>
                   </div>
                 </td>
@@ -228,8 +262,12 @@ export default function Mailboxes() {
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
 
       {selected && (
-        <section className="panel">
-          <h3>メンバー: {selected.address}</h3>
+        <section className="panel" ref={panelRef} aria-label={`メンバー: ${selected.address}`}>
+          <div className="panel-heading">
+            <h3>メンバー: {selected.address}</h3>
+            <button type="button" onClick={closeMembers}>閉じる</button>
+          </div>
+          <Notice error={memberError} />
           <form className="inline-form" onSubmit={addMember}>
             <label>ユーザー
               <select value={memberUserId} onChange={(e) => setMemberUserId(e.target.value)} required>
@@ -242,7 +280,7 @@ export default function Mailboxes() {
                 {MEMBER_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
             </label>
-            <button className="primary" type="submit">追加</button>
+            <button className="primary" type="submit" disabled={memberBusy || !memberUserId}>追加</button>
           </form>
           <TableWrap>
             <table>
@@ -251,7 +289,7 @@ export default function Mailboxes() {
                 {members.map((m) => (
                   <tr key={m.id}>
                     <td>{m.email}</td><td>{m.name ?? ''}</td><td>{m.role}</td>
-                    <td><div className="row-actions"><button className="danger" onClick={() => removeMember(m.user_id)}>解除</button></div></td>
+                    <td><div className="row-actions"><button className="danger" onClick={() => removeMember(m.user_id)} disabled={memberBusy}>解除</button></div></td>
                   </tr>
                 ))}
               </tbody>
