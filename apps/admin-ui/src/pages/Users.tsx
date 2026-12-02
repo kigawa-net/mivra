@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, ROLES, type Status, type User, type UserMailbox } from '../api';
 import { BulkBar, EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
@@ -43,6 +43,14 @@ export default function Users() {
   const [membershipUser, setMembershipUser] = useState<User | null>(null);
   const [memberships, setMemberships] = useState<UserMailbox[]>([]);
   const [membershipBusy, setMembershipBusy] = useState(false);
+  const panelRef = useRef<HTMLElement | null>(null);
+
+  // Bring the membership panel into view after it opens, whatever the scroll position.
+  useEffect(() => {
+    if (!membershipUser) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    panelRef.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  }, [membershipUser]);
 
   const openMemberships = async (user: User) => {
     if (membershipUser?.id === user.id) {
@@ -224,7 +232,7 @@ export default function Users() {
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
 
       {membershipUser && (
-        <section className="panel">
+        <section className="panel" ref={panelRef} aria-label={`所属メールボックス: ${membershipUser.email}`}>
           <div className="panel-heading">
             <h3>所属メールボックス: {membershipUser.email}</h3>
             <button type="button" onClick={() => setMembershipUser(null)}>閉じる</button>
