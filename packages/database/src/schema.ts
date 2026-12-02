@@ -109,6 +109,8 @@ export interface MailboxMessageRow {
   is_starred: number; // 0 or 1
   deleted_at: string | null;
   created_at: string;
+  /** When the message last moved into the trash (NULL outside the trash / legacy rows). */
+  trashed_at?: string | null;
 }
 
 export interface MessageAddressRow {

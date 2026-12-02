@@ -125,6 +125,11 @@ export type Queries = {
   decrementMailboxUsedBytes: (db: D1Database, mailboxId: string, bytes: number) => Promise<void>;
   incrementMailboxUsedBytes: (db: D1Database, mailboxId: string, bytes: number) => Promise<void>;
   listTrashMessages: (db: D1Database, mailboxId: string, limit?: number) => Promise<(MailboxMessageRow & { size_bytes: number })[]>;
+  listExpiredTrash: (
+    db: D1Database,
+    cutoff: string,
+    limit?: number
+  ) => Promise<{ id: string; mailbox_id: string; message_id: string; tenant_id: string; size_bytes: number }[]>;
   countTrashMessages: (db: D1Database, mailboxId: string) => Promise<number>;
   countUnreadByFolder: (db: D1Database, mailboxId: string) => Promise<{ folder: string; count: number }[]>;
   markFolderRead: (db: D1Database, mailboxId: string, folder: string) => Promise<void>;
@@ -1008,6 +1013,26 @@ export const queries: Queries = {
     return res.results;
   },
 
+  async listExpiredTrash(
+    db: D1Database,
+    cutoff: string,
+    limit = 200
+  ): Promise<{ id: string; mailbox_id: string; message_id: string; tenant_id: string; size_bytes: number }[]> {
+    const res = await db
+      .prepare(
+        `SELECT mm.id, mm.mailbox_id, mm.message_id, mb.tenant_id, m.size_bytes
+         FROM mailbox_messages mm
+         INNER JOIN mailboxes mb ON mb.id = mm.mailbox_id
+         INNER JOIN messages m ON m.id = mm.message_id
+         WHERE mm.folder = 'trash' AND mm.trashed_at IS NOT NULL AND mm.trashed_at < ?
+         ORDER BY mm.trashed_at ASC
+         LIMIT ?`
+      )
+      .bind(cutoff, limit)
+      .all<{ id: string; mailbox_id: string; message_id: string; tenant_id: string; size_bytes: number }>();
+    return res.results;
+  },
+
   async markFolderRead(db: D1Database, mailboxId: string, folder: string): Promise<void> {
     await db
       .prepare("UPDATE mailbox_messages SET is_read = 1 WHERE mailbox_id = ? AND folder = ? AND is_read = 0 AND deleted_at IS NULL")
@@ -1085,6 +1110,13 @@ export const queries: Queries = {
     if (updates.folder !== undefined) {
       updatesClause.push('folder = ?');
       bindParams.push(updates.folder);
+      // Retention starts when a message enters the trash; leaving it clears the stamp.
+      if (updates.folder === 'trash') {
+        updatesClause.push('trashed_at = COALESCE(trashed_at, ?)');
+        bindParams.push(new Date().toISOString());
+      } else {
+        updatesClause.push('trashed_at = NULL');
+      }
     }
     if (updates.deleted_at !== undefined) {
       updatesClause.push('deleted_at = ?');

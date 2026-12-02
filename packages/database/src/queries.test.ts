@@ -88,6 +88,34 @@ describe('Database Queries', () => {
     expect(mockBind).toHaveBeenCalledWith('mbx-1', 'inbox', 10);
   });
 
+  it('stamps trashed_at when a message enters the trash and clears it when it leaves', async () => {
+    const mockRun = vi.fn().mockResolvedValue({ success: true });
+    const mockBind = vi.fn().mockReturnValue({ run: mockRun });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    await queries.updateMailboxMessage(mockDb, 'mm-1', { folder: 'trash' });
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('COALESCE(trashed_at, ?)'));
+    expect(mockBind.mock.calls[0][0]).toBe('trash');
+    expect(typeof mockBind.mock.calls[0][1]).toBe('string');
+
+    await queries.updateMailboxMessage(mockDb, 'mm-1', { folder: 'inbox' });
+    expect(mockPrepare).toHaveBeenLastCalledWith(expect.stringContaining('trashed_at = NULL'));
+  });
+
+  it('lists expired trash placements with their tenant and size', async () => {
+    const mockAll = vi.fn().mockResolvedValue({ results: [] });
+    const mockBind = vi.fn().mockReturnValue({ all: mockAll });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    await queries.listExpiredTrash(mockDb, '2026-11-02T00:00:00.000Z', 50);
+
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining("mm.folder = 'trash'"));
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('mm.trashed_at < ?'));
+    expect(mockBind).toHaveBeenCalledWith('2026-11-02T00:00:00.000Z', 50);
+  });
+
   it('marks selected messages read and returns the changed count', async () => {
     const mockRun = vi.fn().mockResolvedValue({ meta: { changes: 2 } });
     const mockBind = vi.fn().mockReturnValue({ run: mockRun });

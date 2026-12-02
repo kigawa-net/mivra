@@ -357,6 +357,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
               <button type="button" title="選択を解除" onClick={() => clearSelection()}>解除</button>
             </span>}
           </div>
+          {folder === 'trash' && <p className="muted retention-note">ゴミ箱のメールは一定期間（既定 30 日）を過ぎると自動的に削除されます。</p>}
           {loading && !data && <div aria-hidden="true">{Array.from({ length: 6 }, (_, index) => <div key={index} className="skeleton-row"><span className="skeleton line-title" /><span className="skeleton line-sub" /></div>)}</div>}
           {loading && <span className="sr-only" role="status">メールを読み込み中…</span>}
           {error && <p className="error" role="alert">{error}</p>}
