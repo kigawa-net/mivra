@@ -72,6 +72,19 @@ describe('send endpoint MIME persistence', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it('refuses to send when the mailbox storage is full', async () => {
+    const { env, request, insert, put, send } = setup();
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue({
+      id: 'mailbox', tenant_id: 'tenant', domain_id: 'domain', address: 'sender@example.com',
+      quota_bytes: 1000, used_bytes: 1000, status: 'active', created_at: '', updated_at: '',
+    });
+    const response = await handleApiRequest(request({ mailboxId: 'mailbox', to: ['user@example.com'], text: 'hello' }), env);
+    expect(response.status).toBe(403);
+    expect(insert).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+  });
+
   it('marks the persisted job failed if queue submission fails', async () => {
     const { env, request, insert, send } = setup();
     const update = vi.spyOn(queries, 'updateSendJobStatus').mockResolvedValue(undefined);

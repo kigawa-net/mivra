@@ -129,6 +129,11 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const allSelectedStarred = selectedMails.length > 0 && selectedMails.every(item => item.is_starred);
   const canSend = user.role === 'platform_admin' || mailbox.member_role === 'owner' || mailbox.member_role === 'member';
   const unreadTotal = counts ? Object.values(counts).reduce((total, count) => total + (count || 0), 0) : 0;
+  const quotaPercent = mailbox.quota_bytes > 0
+    ? Math.min(100, Math.round((mailbox.used_bytes / mailbox.quota_bytes) * 100))
+    : 0;
+  const quotaFull = mailbox.quota_bytes > 0 && mailbox.used_bytes >= mailbox.quota_bytes;
+  const quotaWarning = !quotaFull && quotaPercent >= 90;
 
   function clearSelection() {
     setChecked(new Set());
@@ -367,8 +372,8 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         onClick={() => selectFolder(item.key)}
       ><Icon name={item.icon} size={16} /><span className="folder-label">{item.label}</span>{counts?.[item.key] ? <span className="badge" aria-label={`未読 ${counts[item.key]} 件`}>{counts[item.key]}</span> : null}</button>)}</nav>
       <div className="quota">
-        <div className="quota-row"><span>ストレージ</span><span>{Math.round((mailbox.used_bytes / (mailbox.quota_bytes || 1)) * 100)}%</span></div>
-        <progress value={mailbox.used_bytes} max={mailbox.quota_bytes || 1} aria-label="ストレージ使用量" />
+        <div className="quota-row"><span>ストレージ</span><span>{quotaPercent}%</span></div>
+        <progress className={quotaWarning || quotaFull ? 'quota-danger' : undefined} value={mailbox.used_bytes} max={mailbox.quota_bytes || 1} aria-label="ストレージ使用量" />
         <div className="quota-row"><span>{formatBytes(mailbox.used_bytes)} 使用</span><span>{formatBytes(mailbox.quota_bytes)}</span></div>
       </div>
     </aside>
@@ -378,6 +383,11 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
           <p className="eyebrow">YOUR MAIL</p>
           <h1>{search ? `検索: ${search}` : starredOnly ? `${currentFolder.label}・スターのみ` : currentFolder.label}</h1>
           <p className="muted">{mailbox.address}{!search && unreadTotal > 0 ? ` ・ 未読 ${unreadTotal} 件` : ''}{filterSummary ? ` ・ ${filterSummary}` : ''}</p>
+          {quotaFull
+            ? <p className="quota-alert danger" role="alert">メールボックスがいっぱいです（{quotaPercent}%）。送信するには不要なメールを削除してください。</p>
+            : quotaWarning
+              ? <p className="quota-alert" role="status">ストレージの空きがわずかです（{quotaPercent}%）。不要なメールを削除してください。</p>
+              : null}
         </div>
         <div className="toolbar">
           <form className="search-form" role="search" onSubmit={(e) => { e.preventDefault(); setOlder([]); setHasMore(null); clearSelection(); setSearch(searchInput.trim()); }}>
