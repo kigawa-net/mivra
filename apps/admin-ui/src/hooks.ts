@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api, listPath, type Page, type Tenant } from './api';
 
 export function errorText(error: unknown): string {
@@ -66,11 +67,41 @@ export function useStoredTenant() {
 /** Stored tenant plus the tenant list, dropping a stale id that is no longer returned by the API. */
 export function useTenantContext() {
   const tenants = useTenants();
-  const [tenantId, setTenantId] = useStoredTenant();
+  const [params, setParams] = useSearchParams();
+  const urlTenantId = params.get('tenant') ?? '';
+  const [storedTenantId, setStoredTenantId] = useStoredTenant();
+  const tenantId = urlTenantId || storedTenantId;
+
+  const setTenantId = useCallback((id: string) => {
+    setStoredTenantId(id);
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (id) next.set('tenant', id);
+      else next.delete('tenant');
+      return next;
+    });
+  }, [setStoredTenantId, setParams]);
+
+  // Adopt a shared link's tenant once, so later navigation keeps the same tenant.
+  const adopted = useRef(false);
   useEffect(() => {
-    if (tenantId && !tenants.loading && !tenants.error && !tenants.hasMore && !tenants.items.some((tenant) => tenant.id === tenantId)) {
-      setTenantId('');
+    if (adopted.current) return;
+    adopted.current = true;
+    if (urlTenantId && urlTenantId !== storedTenantId) setStoredTenantId(urlTenantId);
+  }, [urlTenantId, storedTenantId, setStoredTenantId]);
+
+  useEffect(() => {
+    if (!tenantId || tenants.loading || tenants.error || tenants.hasMore) return;
+    if (tenants.items.some((tenant) => tenant.id === tenantId)) return;
+    setStoredTenantId('');
+    if (urlTenantId) {
+      setParams((current) => {
+        const next = new URLSearchParams(current);
+        next.delete('tenant');
+        return next;
+      });
     }
-  }, [tenantId, tenants.loading, tenants.error, tenants.hasMore, tenants.items, setTenantId]);
+  }, [tenantId, urlTenantId, tenants.loading, tenants.error, tenants.hasMore, tenants.items, setStoredTenantId, setParams]);
+
   return { tenants, tenantId, setTenantId };
 }

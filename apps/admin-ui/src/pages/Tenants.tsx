@@ -43,7 +43,7 @@ export default function Tenants() {
 
   const openRelated = (tenantId: string, path: string) => {
     setStoredTenant(tenantId);
-    navigate(path);
+    navigate(`${path}?tenant=${encodeURIComponent(tenantId)}`);
   };
   const exportCsv = () => downloadCsv(
     `tenants-${csvStamp()}.csv`,
