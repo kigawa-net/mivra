@@ -46,6 +46,9 @@ export function MessageView({ id, mailboxId, selfAddress, aliasAddresses, isRead
   const [preview, setPreview] = useState<{ id: string; filename: string; kind: 'image' | 'text'; text?: string } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState('');
+  const [rawHeaders, setRawHeaders] = useState<string | null>(null);
+  const [headersLoading, setHeadersLoading] = useState(false);
+  const [headersError, setHeadersError] = useState('');
   const [contactAdded, setContactAdded] = useState(false);
   const [contactBusy, setContactBusy] = useState(false);
   const [contactError, setContactError] = useState('');
@@ -103,6 +106,19 @@ export function MessageView({ id, mailboxId, selfAddress, aliasAddresses, isRead
       setPreviewLoading(false);
     }
   }
+  async function loadHeaders(open: boolean) {
+    if (!open || rawHeaders !== null || headersLoading) return;
+    setHeadersLoading(true);
+    setHeadersError('');
+    try {
+      setRawHeaders((await api.headers(id)).headers);
+    } catch (err) {
+      setHeadersError(err instanceof Error ? err.message : 'ヘッダーを読み込めませんでした。');
+    } finally {
+      setHeadersLoading(false);
+    }
+  }
+
   async function addSenderToContacts() {
     if (!from || contactBusy) return;
     setContactBusy(true);
@@ -183,6 +199,12 @@ export function MessageView({ id, mailboxId, selfAddress, aliasAddresses, isRead
       : body.content
         ? <pre className="message-body">{renderLinkified(body.content)}</pre>
         : <pre className="message-body">テキスト本文はありません。</pre>}
+    <details className="raw-headers" onToggle={(event) => void loadHeaders(event.currentTarget.open)}>
+      <summary>ヘッダー情報</summary>
+      {headersLoading ? <p className="muted" role="status">読み込み中…</p>
+        : headersError ? <p className="error" role="alert">{headersError}</p>
+          : rawHeaders !== null ? <pre>{rawHeaders}</pre> : null}
+    </details>
     {details.attachments.length > 0 && <section className="attachments"><h3>添付ファイル</h3>
       <ul>{details.attachments.map(file => <li key={file.id}>
         <Icon name="paperclip" size={14} />

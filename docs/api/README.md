@@ -46,6 +46,8 @@ tenants, every other role is confined to the tenant in its session.
 
 - `GET /api/v1/messages/:id` — Summary, addresses (From/To/Cc/Bcc), attachment metadata.
 - `GET /api/v1/messages/:id/body?format=html|text` — Extracted body.
+- `GET /api/v1/messages/:id/headers` — The raw header block before the first
+  blank line (max 32 KB), for diagnostics.
 - `GET /api/v1/messages/:id/thread` — Other messages in the same conversation
   (oldest first, at most 50).
 - `GET /api/v1/messages/:id/attachments/:attachmentId` — Downloads the attachment from
