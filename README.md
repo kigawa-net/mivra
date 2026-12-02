@@ -83,8 +83,8 @@ JST date range and a 添付あり filter (`?after=&until=&has_attachment=1`). A 
 Attachments are
 downloaded from `GET /api/v1/messages/:id/attachments/:attachmentId`; image and
 text attachments can also be previewed in place. The reader
-has a 印刷 button (print stylesheet hides the app chrome and prints the text body)
-and 返信 / 全員に返信 / 転送 buttons that open the composer prefilled (recipients,
+has a 印刷 button (print stylesheet hides the app chrome and prints the text body),
+a folder picker, and 返信 / 全員に返信 / 転送 buttons that open the composer prefilled (recipients,
 `Re:`/`Fwd:` subject and a quoted body); replies also send `In-Reply-To` and
 `References` so other clients can thread them; inbound mail keeps those headers in
 `messages.in_reply_to` / `references_header`, and every message gets a

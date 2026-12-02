@@ -1,25 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, type Mail, type Mailbox as MailboxInfo, type User } from '../api/client';
 import { formatBytes, listDate, senderLabel } from '../format';
 import { useResource } from '../hooks/useResource';
 import { usePushSubscription } from '../hooks/usePushSubscription';
 import { AutoReply } from './AutoReply';
 import { Compose, type ComposeDraft } from './Compose';
-import { Icon, type IconName } from './Icon';
+import { FOLDERS } from '../folders';
+import { Icon } from './Icon';
 import { MessageView } from './MessageView';
-
-const FOLDERS: { key: string; label: string; icon: IconName; empty: string }[] = [
-  { key: 'inbox', label: '受信トレイ', icon: 'inbox', empty: '新しいメールはまだ届いていません。' },
-  { key: 'sent', label: '送信済み', icon: 'sent', empty: '送信したメールがここに表示されます。' },
-  { key: 'drafts', label: '下書き', icon: 'drafts', empty: '保存した下書きはまだありません。' },
-  { key: 'archive', label: 'アーカイブ', icon: 'archive', empty: 'アーカイブしたメールはまだありません。' },
-  { key: 'junk', label: '迷惑メール', icon: 'junk', empty: '迷惑メールは届いていません。' },
-  { key: 'trash', label: 'ゴミ箱', icon: 'trash', empty: 'ゴミ箱は空です。' },
-];
 
 export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: User }) {
   const { mailboxId, messageId } = useParams();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const folder = FOLDERS.some(item => item.key === params.get('folder')) ? params.get('folder')! : 'inbox';
   const currentFolder = FOLDERS.find(item => item.key === folder)!;
@@ -318,6 +311,11 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       setRevision(value => value + 1);
     } catch (err) { setPagingError(err instanceof Error ? err.message : '更新に失敗しました。'); }
   }
+  async function moveSelected(target: string) {
+    if (!selected) return;
+    await act(selected, { folder: target }, true);
+    navigate(`/mailboxes/${encodeURIComponent(mailbox.id)}?folder=${encodeURIComponent(folder)}`);
+  }
   // 直接URL・リロード・履歴操作で詳細を開いた場合も既読にする（一覧クリック時とは別経路）。
   useEffect(() => {
     if (!selected || selected.is_read || folder === 'drafts') return;
@@ -511,12 +509,14 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
             key={messageId}
             id={messageId}
             mailboxId={mailbox.id}
+            folder={folder}
             selfAddress={mailbox.address}
             aliasAddresses={aliasAddresses}
             isRead={selected?.is_read}
             isStarred={selected?.is_starred}
             onToggleRead={() => { if (selected) void act(selected, { is_read: selected.is_read ? 0 : 1 }, false); }}
             onToggleStar={() => { if (selected) void act(selected, { is_starred: selected.is_starred ? 0 : 1 }, false); }}
+            onMove={(target) => void moveSelected(target)}
             onReply={(draft) => { setComposing(false); setReply(draft); }}
           /> : <div className="empty reader-placeholder"><span className="empty-icon"><Icon name="mailOpen" size={24} /></span><h2>メールを選択</h2><p>一覧からメールを選んで、内容を確認できます。</p></div>}
         </section>
