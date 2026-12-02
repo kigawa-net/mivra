@@ -35,6 +35,11 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const [search, setSearch] = useState('');
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [starredOnly, setStarredOnly] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [filterAfter, setFilterAfter] = useState('');
+  const [filterUntil, setFilterUntil] = useState('');
+  const [filterAttachment, setFilterAttachment] = useState(false);
+  const [appliedFilters, setAppliedFilters] = useState({ after: '', until: '', attachment: false });
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const detailRef = useRef<HTMLElement>(null);
   const markedRef = useRef<string | null>(null);
@@ -68,8 +73,16 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   }, [composing, reply, draft]);
 
 
-  const load = useCallback((signal: AbortSignal) => api.messages(mailbox.id, folder, undefined, signal, search || undefined, unreadOnly, starredOnly), [mailbox.id, folder, revision, search, unreadOnly, starredOnly]);
-  const { data, loading, error } = useResource(load, `${mailbox.id}:${folder}:${search}:${unreadOnly}:${starredOnly}`);
+  const load = useCallback((signal: AbortSignal) => api.messages(mailbox.id, folder, {
+    signal,
+    q: search || undefined,
+    unreadOnly,
+    starredOnly,
+    hasAttachmentOnly: appliedFilters.attachment,
+    after: dayBoundaryIso(appliedFilters.after),
+    until: dayBoundaryIso(appliedFilters.until, true),
+  }), [mailbox.id, folder, revision, search, unreadOnly, starredOnly, appliedFilters]);
+  const { data, loading, error } = useResource(load, `${mailbox.id}:${folder}:${search}:${unreadOnly}:${starredOnly}:${appliedFilters.after}:${appliedFilters.until}:${appliedFilters.attachment}`);
   const loadCounts = useCallback((signal: AbortSignal) => api.counts(mailbox.id, signal), [mailbox.id, revision]);
   const { data: counts } = useResource(loadCounts, mailbox.id);
 
@@ -119,6 +132,26 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
 
   function clearSelection() {
     setChecked(new Set());
+  }
+  const filterSummary = [
+    appliedFilters.after ? `開始 ${appliedFilters.after}` : '',
+    appliedFilters.until ? `終了 ${appliedFilters.until}` : '',
+    appliedFilters.attachment ? '添付あり' : '',
+  ].filter(Boolean).join(' / ');
+  function applyAdvanced() {
+    clearSelection();
+    setOlder([]);
+    setHasMore(null);
+    setAppliedFilters({ after: filterAfter, until: filterUntil, attachment: filterAttachment });
+  }
+  function clearAdvanced() {
+    setFilterAfter('');
+    setFilterUntil('');
+    setFilterAttachment(false);
+    clearSelection();
+    setOlder([]);
+    setHasMore(null);
+    setAppliedFilters({ after: '', until: '', attachment: false });
   }
   async function markAllRead() {
     try {
@@ -295,7 +328,15 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     setPaging(true);
     setPagingError('');
     try {
-      const page = await api.messages(mailbox.id, folder, items[items.length - 1]?.created_at, undefined, search || undefined, unreadOnly, starredOnly);
+      const page = await api.messages(mailbox.id, folder, {
+        before: items[items.length - 1]?.created_at,
+        q: search || undefined,
+        unreadOnly,
+        starredOnly,
+        hasAttachmentOnly: appliedFilters.attachment,
+        after: dayBoundaryIso(appliedFilters.after),
+        until: dayBoundaryIso(appliedFilters.until, true),
+      });
       setOlder(previous => [...previous, ...page.items]);
       setHasMore(page.hasMore);
     } catch (err) { setPagingError(err instanceof Error ? err.message : '読み込みに失敗しました。'); }
@@ -336,7 +377,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         <div>
           <p className="eyebrow">YOUR MAIL</p>
           <h1>{search ? `検索: ${search}` : starredOnly ? `${currentFolder.label}・スターのみ` : currentFolder.label}</h1>
-          <p className="muted">{mailbox.address}{!search && unreadTotal > 0 ? ` ・ 未読 ${unreadTotal} 件` : ''}</p>
+          <p className="muted">{mailbox.address}{!search && unreadTotal > 0 ? ` ・ 未読 ${unreadTotal} 件` : ''}{filterSummary ? ` ・ ${filterSummary}` : ''}</p>
         </div>
         <div className="toolbar">
           <form className="search-form" role="search" onSubmit={(e) => { e.preventDefault(); setOlder([]); setHasMore(null); clearSelection(); setSearch(searchInput.trim()); }}>
@@ -347,6 +388,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
             <button type="submit" disabled={loading || paging}>検索</button>
             {search && <button type="button" onClick={() => { setSearchInput(''); setSearch(''); }}><Icon name="close" size={14} />解除</button>}
           </form>
+          <button type="button" onClick={() => setShowAdvanced(value => !value)} aria-expanded={showAdvanced} title="日付や添付の有無で絞り込む">詳細検索</button>
           <div className="toolbar-actions">
             {!search && !starredOnly && <button onClick={() => void markAllRead()} disabled={loading || paging || !counts?.[folder]} title="このフォルダーをすべて既読にする"><Icon name="check" size={15} />すべて既読</button>}
             {folder === 'trash' && <button onClick={() => void emptyTrash()} disabled={loading || paging}><Icon name="trash" size={15} />ゴミ箱を空にする</button>}
@@ -363,6 +405,13 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
           </div>
         </div>
       </div>
+      {showAdvanced && <div className="advanced-search">
+        <label>開始日<input type="date" value={filterAfter} max={filterUntil || undefined} onChange={(event) => setFilterAfter(event.target.value)} /></label>
+        <label>終了日<input type="date" value={filterUntil} min={filterAfter || undefined} onChange={(event) => setFilterUntil(event.target.value)} /></label>
+        <label className="inline-check"><input type="checkbox" checked={filterAttachment} onChange={(event) => setFilterAttachment(event.target.checked)} />添付あり</label>
+        <button type="button" onClick={applyAdvanced}>絞り込む</button>
+        <button type="button" onClick={clearAdvanced}>条件をクリア</button>
+      </div>}
       {(composing || reply || draft) ? <Compose
         mailbox={mailbox}
         fromOptions={fromOptions}
@@ -455,4 +504,13 @@ async function blobToBase64(blob: Blob): Promise<string> {
   let binary = '';
   for (let index = 0; index < bytes.length; index += 1) binary += String.fromCharCode(bytes[index]);
   return btoa(binary);
+}
+
+/** JST date input → ISO bound; `endExclusive` adds a day so the end date is inclusive. */
+function dayBoundaryIso(value: string, endExclusive = false): string | undefined {
+  if (!value) return undefined;
+  const date = new Date(`${value}T00:00:00+09:00`);
+  if (Number.isNaN(date.getTime())) return undefined;
+  if (endExclusive) date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString();
 }

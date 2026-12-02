@@ -8,7 +8,7 @@ describe('SPA API client', () => {
     const page = { items: [{ id: 'row', message_id: 'message' }], hasMore: true, nextCursor: 'opaque' };
     const fetch = vi.fn().mockResolvedValue(Response.json({ success: true, data: page }));
     vi.stubGlobal('fetch', fetch);
-    expect(await api.messages('mail/box', 'inbox', '2026-11-01T00:00:00Z')).toEqual(page);
+    expect(await api.messages('mail/box', 'inbox', { before: '2026-11-01T00:00:00Z' })).toEqual(page);
     const [url, init] = fetch.mock.calls[0];
     expect(url).toContain('/api/v1/mailboxes/mail%2Fbox/messages?');
     expect(new URL(url, 'https://mivra.test').searchParams.get('before')).toBe('2026-11-01T00:00:00Z');

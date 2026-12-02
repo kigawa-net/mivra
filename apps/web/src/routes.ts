@@ -297,8 +297,31 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       const search = (url.searchParams.get('q') ?? '').trim().slice(0, 100) || undefined;
       const unreadOnly = url.searchParams.get('unread') === '1';
       const starredOnly = url.searchParams.get('starred') === '1';
+      const hasAttachmentOnly = url.searchParams.get('has_attachment') === '1';
+      // Date-range filter: ISO timestamps, inclusive `after` and exclusive `until`.
+      const dateParam = (name: string): string | undefined => {
+        const raw = url.searchParams.get(name);
+        if (!raw) return undefined;
+        const parsed = new Date(raw);
+        if (Number.isNaN(parsed.getTime())) {
+          throw new ValidationError(name, `${name} must be an ISO date-time`);
+        }
+        return parsed.toISOString();
+      };
+      const after = dateParam('after');
+      const until = dateParam('until');
 
-      const items = await queries.listMailboxMessages(env.DB, mailboxId, folder, limit + 1, before, search, unreadOnly, starredOnly);
+      const items = await queries.listMailboxMessages(env.DB, mailboxId, {
+        folder,
+        limit: limit + 1,
+        beforeCreatedAt: before,
+        search,
+        unreadOnly,
+        starredOnly,
+        hasAttachmentOnly,
+        after,
+        until,
+      });
       const paginated = paginateResults(items, limit);
 
       return successResponse(paginated);

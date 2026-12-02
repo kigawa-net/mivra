@@ -57,15 +57,27 @@ export const api = {
   readAll: (id: string, folder: string) => request<{ folder: string }>(`/mailboxes/${encodeURIComponent(id)}/read-all`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder }),
   }),
-  messages: (id: string, folder: string, before?: string, signal?: AbortSignal, q?: string, unreadOnly?: boolean, starredOnly?: boolean) => {
+  messages: (id: string, folder: string, options: {
+    before?: string;
+    signal?: AbortSignal;
+    q?: string;
+    unreadOnly?: boolean;
+    starredOnly?: boolean;
+    hasAttachmentOnly?: boolean;
+    after?: string;
+    until?: string;
+  } = {}) => {
     const params = new URLSearchParams({ folder, limit: '50' });
     // The current API's `before` parameter expects the last row's timestamp.
-    if (before) params.set('before', before);
+    if (options.before) params.set('before', options.before);
     // A non-empty q searches every folder by subject.
-    if (q) params.set('q', q);
-    if (unreadOnly) params.set('unread', '1');
-    if (starredOnly) params.set('starred', '1');
-    return request<Page<Mail>>(`/mailboxes/${encodeURIComponent(id)}/messages?${params}`, { signal });
+    if (options.q) params.set('q', options.q);
+    if (options.unreadOnly) params.set('unread', '1');
+    if (options.starredOnly) params.set('starred', '1');
+    if (options.hasAttachmentOnly) params.set('has_attachment', '1');
+    if (options.after) params.set('after', options.after);
+    if (options.until) params.set('until', options.until);
+    return request<Page<Mail>>(`/mailboxes/${encodeURIComponent(id)}/messages?${params}`, { signal: options.signal });
   },
   thread: (id: string, signal?: AbortSignal) =>
     request<{ id: string; subject: string | null; created_at: string; from_address: string | null }[]>(`/messages/${encodeURIComponent(id)}/thread`, { signal }),

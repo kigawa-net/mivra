@@ -55,7 +55,7 @@ describe('Database Queries', () => {
     const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
     const mockDb = { prepare: mockPrepare } as unknown as D1Database;
 
-    const results = await queries.listMailboxMessages(mockDb, 'mbx-1', 'inbox', 10, '2026-01-01T00:00:00.000Z');
+    const results = await queries.listMailboxMessages(mockDb, 'mbx-1', { folder: 'inbox', limit: 10, beforeCreatedAt: '2026-01-01T00:00:00.000Z' });
 
     expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('AND mm.created_at < ?'));
     expect(mockBind).toHaveBeenCalledWith('mbx-1', 'inbox', '2026-01-01T00:00:00.000Z', 10);
@@ -69,7 +69,7 @@ describe('Database Queries', () => {
     const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
     const mockDb = { prepare: mockPrepare } as unknown as D1Database;
 
-    await queries.listMailboxMessages(mockDb, 'mbx-1', 'inbox', 10, undefined, undefined, true);
+    await queries.listMailboxMessages(mockDb, 'mbx-1', { folder: 'inbox', limit: 10, unreadOnly: true });
 
     expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('mm.is_read = 0'));
     expect(mockBind).toHaveBeenCalledWith('mbx-1', 'inbox', 10);
@@ -81,7 +81,7 @@ describe('Database Queries', () => {
     const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
     const mockDb = { prepare: mockPrepare } as unknown as D1Database;
 
-    await queries.listMailboxMessages(mockDb, 'mbx-1', 'inbox', 10, undefined, undefined, false, true);
+    await queries.listMailboxMessages(mockDb, 'mbx-1', { folder: 'inbox', limit: 10, starredOnly: true });
 
     expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('mm.is_starred = 1'));
     expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('AS attachment_count'));
@@ -114,6 +114,28 @@ describe('Database Queries', () => {
     expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining("mm.folder = 'trash'"));
     expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('mm.trashed_at < ?'));
     expect(mockBind).toHaveBeenCalledWith('2026-11-02T00:00:00.000Z', 50);
+  });
+
+  it('filters by attachment and a placement date range', async () => {
+    const mockAll = vi.fn().mockResolvedValue({ results: [] });
+    const mockBind = vi.fn().mockReturnValue({ all: mockAll });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    await queries.listMailboxMessages(mockDb, 'mbx-1', {
+      folder: 'inbox',
+      limit: 10,
+      hasAttachmentOnly: true,
+      after: '2026-11-01T00:00:00.000Z',
+      until: '2026-12-01T00:00:00.000Z',
+    });
+
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('EXISTS ('));
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('mm.created_at >= ?'));
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('mm.created_at < ?'));
+    expect(mockBind).toHaveBeenCalledWith(
+      'mbx-1', 'inbox', '2026-11-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z', 10,
+    );
   });
 
   it('marks selected messages read and returns the changed count', async () => {

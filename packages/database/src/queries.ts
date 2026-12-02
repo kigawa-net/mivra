@@ -101,7 +101,7 @@ export type Queries = {
     beforeCreatedAt?: string,
     filters?: { action?: string; actor?: string; targetId?: string; from?: string; to?: string }
   ) => Promise<AuditLogRow[]>;
-  listMailboxMessages: (db: D1Database, mailboxId: string, folder: string, limit?: number, beforeCreatedAt?: string, search?: string, unreadOnly?: boolean, starredOnly?: boolean) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status']; from_address: string | null; attachment_count: number })[]>;
+  listMailboxMessages: (db: D1Database, mailboxId: string, options: ListMailboxMessagesOptions) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status']; from_address: string | null; attachment_count: number })[]>;
   getMessageDetails: (db: D1Database, messageId: string) => Promise<{ message: MessageRow; addresses: MessageAddressRow[]; attachments: AttachmentRow[] } | null>;
   insertMessage: (db: D1Database, message: MessageRow) => Promise<void>;
   listThreadMessages: (
@@ -264,6 +264,22 @@ export interface ImportMessageInput {
   receivedAt: string;
   dedupKey: string;
   importedAt: string;
+}
+
+export interface ListMailboxMessagesOptions {
+  folder: string;
+  limit?: number;
+  /** Pagination cursor: return placements older than this timestamp. */
+  beforeCreatedAt?: string;
+  search?: string;
+  unreadOnly?: boolean;
+  starredOnly?: boolean;
+  /** Only messages that have at least one non-inline attachment. */
+  hasAttachmentOnly?: boolean;
+  /** Inclusive ISO lower bound on the mailbox placement time. */
+  after?: string;
+  /** Exclusive ISO upper bound on the mailbox placement time. */
+  until?: string;
 }
 
 export const queries: Queries = {
@@ -707,12 +723,7 @@ export const queries: Queries = {
   async listMailboxMessages(
     db: D1Database,
     mailboxId: string,
-    folder: string,
-    limit = 50,
-    beforeCreatedAt?: string,
-    search?: string,
-    unreadOnly = false,
-    starredOnly = false
+    options: ListMailboxMessagesOptions
   ): Promise<
     (MailboxMessageRow & {
       subject: string | null;
@@ -722,6 +733,17 @@ export const queries: Queries = {
       attachment_count: number;
     })[]
   > {
+    const {
+      folder,
+      limit = 50,
+      beforeCreatedAt,
+      search,
+      unreadOnly = false,
+      starredOnly = false,
+      hasAttachmentOnly = false,
+      after,
+      until,
+    } = options;
     // A search spans every folder of the mailbox; otherwise the folder narrows the list.
     const conditions = ['mm.mailbox_id = ?', 'mm.deleted_at IS NULL'];
     const params: (string | number)[] = [mailboxId];
@@ -745,6 +767,20 @@ export const queries: Queries = {
     }
     if (starredOnly) {
       conditions.push('mm.is_starred = 1');
+    }
+    if (hasAttachmentOnly) {
+      conditions.push(`EXISTS (
+        SELECT 1 FROM attachments att
+        WHERE att.message_id = m.id AND att.is_inline = 0
+      )`);
+    }
+    if (after) {
+      conditions.push('mm.created_at >= ?');
+      params.push(after);
+    }
+    if (until) {
+      conditions.push('mm.created_at < ?');
+      params.push(until);
     }
 
     let sql = `
