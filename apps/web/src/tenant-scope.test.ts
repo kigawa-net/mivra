@@ -412,7 +412,13 @@ describe('drafts', () => {
   };
 
   function draftEnv() {
-    return { ...env, MAIL_STORAGE: { put: vi.fn().mockResolvedValue({ key: 'k' }) } } as unknown as Env;
+    return {
+      ...env,
+      MAIL_STORAGE: {
+        put: vi.fn().mockResolvedValue({ key: 'k' }),
+        delete: vi.fn().mockResolvedValue(undefined),
+      },
+    } as unknown as Env;
   }
 
   function create(body: unknown) {
@@ -458,6 +464,7 @@ describe('drafts', () => {
     const spies = allowDraftAccess();
     vi.spyOn(queries, 'findMailboxMessage').mockResolvedValue({ id: 'mm-1', message_id: 'm-1', folder: 'drafts' } as never);
     vi.spyOn(queries, 'findMessageById').mockResolvedValue({ id: 'm-1', tenant_id: 'tenant-b', size_bytes: 4 } as never);
+    vi.spyOn(queries, 'findMessageAttachments').mockResolvedValue([] as never);
     const updateMessage = vi.spyOn(queries, 'updateMessageSubjectAndSize').mockResolvedValue(undefined);
     const clearAddresses = vi.spyOn(queries, 'deleteMessageAddresses').mockResolvedValue(undefined);
     session('mailbox_owner', 'tenant-b');
@@ -468,6 +475,50 @@ describe('drafts', () => {
     expect(clearAddresses).toHaveBeenCalledWith(expect.anything(), 'm-1');
     expect(spies.insertAddress.mock.calls.map((call) => call[1].type)).toEqual(['from', 'to', 'cc', 'bcc']);
     expect(spies.increment).toHaveBeenCalledWith(expect.anything(), 'box-1', 7);
+  });
+
+  it('stores draft attachments and counts them toward the quota', async () => {
+    const spies = allowDraftAccess();
+    const insertAttachment = vi.spyOn(queries, 'insertAttachment').mockResolvedValue(undefined);
+    session('mailbox_owner', 'tenant-b');
+    const data = Buffer.from('hello attachment').toString('base64');
+
+    const response = await create({
+      to: ['a@example.com'], subject: 'with file', text: 'body',
+      attachments: [{ filename: 'a.txt', contentType: 'text/plain', data }],
+    });
+    expect(response.status).toBe(201);
+    expect(insertAttachment).toHaveBeenCalledTimes(1);
+    expect(insertAttachment.mock.calls[0][1]).toMatchObject({
+      filename: 'a.txt', content_type: 'text/plain', size_bytes: 16, is_inline: 0,
+    });
+    expect(spies.insertMessage.mock.calls[0][1]).toMatchObject({ size_bytes: 4 + 16 });
+    expect(spies.increment).toHaveBeenCalledWith(expect.anything(), 'box-1', 4 + 16);
+  });
+
+  it('replaces draft attachments on update', async () => {
+    const spies = allowDraftAccess();
+    vi.spyOn(queries, 'findMailboxMessage').mockResolvedValue({ id: 'mm-1', message_id: 'm-1', folder: 'drafts' } as never);
+    vi.spyOn(queries, 'findMessageById').mockResolvedValue({ id: 'm-1', tenant_id: 'tenant-b', size_bytes: 20 } as never);
+    vi.spyOn(queries, 'findMessageAttachments').mockResolvedValue([
+      { id: 'old-attachment', message_id: 'm-1', r2_key: 'tenants/tenant-b/messages/m-1/attachments/old-attachment' },
+    ] as never);
+    const deleteAttachments = vi.spyOn(queries, 'deleteAttachmentsForMessage').mockResolvedValue(undefined);
+    const insertAttachment = vi.spyOn(queries, 'insertAttachment').mockResolvedValue(undefined);
+    vi.spyOn(queries, 'updateMessageSubjectAndSize').mockResolvedValue(undefined);
+    vi.spyOn(queries, 'deleteMessageAddresses').mockResolvedValue(undefined);
+    session('mailbox_owner', 'tenant-b');
+    const data = Buffer.from('new file').toString('base64');
+
+    const response = await update('mm-1', {
+      to: ['a@example.com'], subject: 'edited', text: 'body',
+      attachments: [{ filename: 'new.txt', contentType: 'text/plain', data }],
+    });
+    expect(response.status).toBe(200);
+    expect(deleteAttachments).toHaveBeenCalledWith(expect.anything(), 'm-1');
+    expect(insertAttachment).toHaveBeenCalledTimes(1);
+    expect(spies.insertMessage).not.toHaveBeenCalled();
+    expect(spies.decrement).toHaveBeenCalledWith(expect.anything(), 'box-1', 8);
   });
 
   it('rejects non-drafts and non-members', async () => {

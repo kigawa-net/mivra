@@ -68,9 +68,15 @@ tenants, every other role is confined to the tenant in its session.
 
 ## Drafts
 
-- `POST /api/v1/mailboxes/:id/drafts` — Create: `{ from?, to[]?, cc[]?, bcc[]?, subject?, text? }`.
-- `PATCH /api/v1/mailboxes/:id/drafts/:mailboxMessageId` — Replace the draft's fields.
-  To/Cc/Bcc are stored on the draft and restored when it is reopened.
+- `POST /api/v1/mailboxes/:id/drafts` — Create:
+  `{ from?, to[]?, cc[]?, bcc[]?, subject?, text?, attachments? }`.
+- `PATCH /api/v1/mailboxes/:id/drafts/:mailboxMessageId` — Replace the draft's fields
+  (including attachments; omitting `attachments` / sending `[]` removes them).
+- `attachments` uses the same `[{ filename, contentType, data(base64) }]` shape and
+  limits as send (max 20, 10 MB total). They are stored in R2, counted toward the
+  mailbox quota, returned by `GET /api/v1/messages/:id`, and reloaded into the
+  composer when the draft is reopened. Sending the draft uploads them as the real
+  attachments and deletes the draft copies.
 
 ## Address book
 

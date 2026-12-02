@@ -90,7 +90,9 @@ loading external images, and links open in a new tab (`javascript:`/`data:` URLs
 are neutralized). URLs in plain-text bodies are linkified the same way. Inline images (`cid:`) are fetched with the session
 cookie and embedded as `data:` URLs (up to 2 MB). The composer can save drafts (`POST/PATCH
 /api/v1/mailboxes/:id/drafts`); clicking a draft in the Drafts folder reopens it
-in the composer, and sending it deletes the draft. Files picked in the composer
+in the composer, and sending it deletes the draft. Drafts keep their attachments
+(up to 10 MB, counted toward the quota): reopening a draft restores them in the
+composer, and sending uploads them with the message. Files picked in the composer
 are sent as `multipart/mixed` attachments (base64, up to 10 MB in total) and the
 sent copy keeps them downloadable. While the tab is visible and no editor is open
 the list refreshes every minute; the tab title shows the inbox unread count and a
