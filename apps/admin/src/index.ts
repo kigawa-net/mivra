@@ -120,6 +120,13 @@ function getPagination(url: URL) {
   return { limit, beforeCreatedAt: decoded?.createdAt };
 }
 
+/** Accepts an ISO timestamp from the client; anything unparsable is ignored. */
+function isoParam(value: string | null): string | undefined {
+  if (!value) return undefined;
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? undefined : new Date(time).toISOString();
+}
+
 function page<T extends { id: string; created_at: string }>(results: T[], limit: number): AdminPaginatedResult<T> {
   const hasMore = results.length > limit;
   if (hasMore) results.pop();
@@ -382,6 +389,8 @@ export default {
           action: url.searchParams.get('action') ?? undefined,
           actor: url.searchParams.get('actor') ?? undefined,
           targetId: url.searchParams.get('targetId') ?? undefined,
+          from: isoParam(url.searchParams.get('from')),
+          to: isoParam(url.searchParams.get('to')),
         });
         return jsonResponse(page(results, limit));
       }

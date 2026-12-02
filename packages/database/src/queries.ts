@@ -96,7 +96,7 @@ export type Queries = {
     db: D1Database,
     limit?: number,
     beforeCreatedAt?: string,
-    filters?: { action?: string; actor?: string; targetId?: string }
+    filters?: { action?: string; actor?: string; targetId?: string; from?: string; to?: string }
   ) => Promise<AuditLogRow[]>;
   listMailboxMessages: (db: D1Database, mailboxId: string, folder: string, limit?: number, beforeCreatedAt?: string, search?: string, unreadOnly?: boolean) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status']; from_address: string | null })[]>;
   getMessageDetails: (db: D1Database, messageId: string) => Promise<{ message: MessageRow; addresses: MessageAddressRow[]; attachments: AttachmentRow[] } | null>;
@@ -637,7 +637,7 @@ export const queries: Queries = {
     db: D1Database,
     limit = 50,
     beforeCreatedAt?: string,
-    filters: { action?: string; actor?: string; targetId?: string } = {}
+    filters: { action?: string; actor?: string; targetId?: string; from?: string; to?: string } = {}
   ): Promise<AuditLogRow[]> {
     let sql = 'SELECT * FROM admin_audit_log';
     const conditions: string[] = [];
@@ -658,6 +658,14 @@ export const queries: Queries = {
     if (filters.targetId) {
       conditions.push('target_id = ?');
       params.push(filters.targetId);
+    }
+    if (filters.from) {
+      conditions.push('created_at >= ?');
+      params.push(filters.from);
+    }
+    if (filters.to) {
+      conditions.push('created_at <= ?');
+      params.push(filters.to);
     }
     if (conditions.length) sql += ` WHERE ${conditions.join(' AND ')}`;
     sql += ' ORDER BY created_at DESC LIMIT ?';
