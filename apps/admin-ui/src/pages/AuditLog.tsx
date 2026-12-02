@@ -64,6 +64,11 @@ export default function AuditLog() {
     setFilters(next);
     setApplied(next);
   };
+  const filterBy = (patch: { actor?: string; action?: string }) => {
+    const next = { ...filters, ...patch };
+    setFilters(next);
+    setApplied(next);
+  };
 
   return (
     <section>
@@ -98,8 +103,8 @@ export default function AuditLog() {
             {list.items.map((e) => (
               <tr key={e.id}>
                 <td>{formatDateTime(e.created_at)}</td>
-                <td>{e.actor_email}</td>
-                <td><code>{e.action}</code></td>
+                <td><button type="button" className="filter-link" title="この実行者で絞り込む" onClick={() => filterBy({ actor: e.actor_email })}>{e.actor_email}</button></td>
+                <td><button type="button" className="filter-link" title="この操作で絞り込む" onClick={() => filterBy({ action: e.action })}><code>{e.action}</code></button></td>
                 <td>{e.target_id ? <CopyCode value={e.target_id} /> : '—'}</td>
               </tr>
             ))}
