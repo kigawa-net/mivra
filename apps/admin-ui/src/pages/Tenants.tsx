@@ -75,7 +75,10 @@ export default function Tenants() {
       <PageHeader
         title="テナント"
         description="組織（テナント）の作成と状態を管理します。"
-        actions={<button className="primary" onClick={() => setShowCreate((value) => !value)}>{showCreate ? '閉じる' : '＋ 新規作成'}</button>}
+        actions={<>
+          <button onClick={() => void list.reload()} disabled={list.loading}>{list.loading ? '更新中…' : '更新'}</button>
+          <button className="primary" onClick={() => setShowCreate((value) => !value)}>{showCreate ? '閉じる' : '＋ 新規作成'}</button>
+        </>}
       />
       {showCreate && <form className="inline-form" onSubmit={create}>
         <label>テナント名<input value={name} onChange={(e) => setName(e.target.value)} required /></label>

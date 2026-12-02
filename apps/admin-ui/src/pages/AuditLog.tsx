@@ -61,7 +61,11 @@ export default function AuditLog() {
 
   return (
     <section>
-      <PageHeader title="監査ログ" description="管理操作（作成・変更・削除）の履歴を新しい順に表示します。" />
+      <PageHeader
+        title="監査ログ"
+        description="管理操作（作成・変更・削除）の履歴を新しい順に表示します。"
+        actions={<button onClick={() => void list.reload()} disabled={list.loading}>{list.loading ? '更新中…' : '更新'}</button>}
+      />
       <form className="inline-form" onSubmit={apply}>
         <label>操作（前方一致）<input value={filters.action} onChange={(e) => setFilters({ ...filters, action: e.target.value })} placeholder="例: user." /></label>
         <label>実行者（部分一致）<input value={filters.actor} onChange={(e) => setFilters({ ...filters, actor: e.target.value })} placeholder="例: kigawa" /></label>

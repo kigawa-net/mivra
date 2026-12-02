@@ -112,7 +112,10 @@ export default function Users() {
       <PageHeader
         title="ユーザー"
         description="ユーザーのロール・所属テナント・状態を管理します。"
-        actions={<button className="primary" onClick={() => setShowCreate((value) => !value)}>{showCreate ? '閉じる' : '＋ 新規作成'}</button>}
+        actions={<>
+          <button onClick={() => void list.reload()} disabled={list.loading}>{list.loading ? '更新中…' : '更新'}</button>
+          <button className="primary" onClick={() => setShowCreate((value) => !value)}>{showCreate ? '閉じる' : '＋ 新規作成'}</button>
+        </>}
       />
       <div className="list-filters">
         <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setChecked(new Set()); setShowCreate(false); }} />
