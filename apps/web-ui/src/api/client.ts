@@ -85,6 +85,8 @@ export const api = {
   details: (id: string, signal?: AbortSignal) => request<MessageDetails>(`/messages/${encodeURIComponent(id)}`, { signal }),
   body: (id: string, format: 'text' | 'html' = 'text', signal?: AbortSignal) =>
     request<{ content: string }>(`/messages/${encodeURIComponent(id)}/body?format=${format}`, { signal }),
+  headers: (id: string, signal?: AbortSignal) =>
+    request<{ headers: string }>(`/messages/${encodeURIComponent(id)}/headers`, { signal }),
   attachment: async (messageId: string, attachmentId: string): Promise<Blob> => {
     const response = await fetch(`/api/v1/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}`, { credentials: 'include' });
     if (response.status === 401) window.dispatchEvent(new Event('mivra:unauthorized'));

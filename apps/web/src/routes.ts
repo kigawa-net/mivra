@@ -943,6 +943,28 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       return successResponse(items);
     }
 
+    // 5a3. Raw header block: GET /api/v1/messages/:id/headers (diagnostics)
+    const messageHeadersMatch = path.match(/^\/api\/v1\/messages\/([^/]+)\/headers$/);
+    if (messageHeadersMatch && method === 'GET') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const messageId = messageHeadersMatch[1];
+
+      const details = await queries.getMessageDetails(env.DB, messageId);
+      if (!details) {
+        throw new NotFoundError('Message', messageId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, details.message.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this message.');
+      }
+      const raw = await getR2ObjectText(env.MAIL_STORAGE, details.message.r2_raw_key);
+      if (raw === null) {
+        throw new NotFoundError('Message headers', messageId);
+      }
+      // The header block is everything before the first blank line; cap it for the UI.
+      const headers = (raw.split(/\r?\n\r?\n/, 1)[0] ?? '').slice(0, 32 * 1024);
+      return successResponse({ headers });
+    }
+
     // 5b. Attachment download: GET /api/v1/messages/:id/attachments/:attachmentId
     const attachmentMatch = path.match(/^\/api\/v1\/messages\/([^/]+)\/attachments\/([^/]+)$/);
     if (attachmentMatch && method === 'GET') {

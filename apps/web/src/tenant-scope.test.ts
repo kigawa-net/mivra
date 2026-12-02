@@ -929,3 +929,34 @@ describe('auto-reply settings', () => {
     expect((await getSettings()).status).toBe(403);
   });
 });
+
+describe('message headers', () => {
+  const message = {
+    id: 'message-1', tenant_id: 'tenant-b', r2_raw_key: 'tenants/tenant-b/messages/message-1/raw.eml',
+    message_id_header: null, subject: 'hello', size_bytes: 10, parse_status: 'ready', created_at: '',
+  };
+
+  function headersRequest(get: ReturnType<typeof vi.fn>) {
+    vi.spyOn(queries, 'getMessageDetails').mockResolvedValue({ message, addresses: [], attachments: [] } as never);
+    return handleApiRequest(
+      new Request('https://mail.example.com/api/v1/messages/message-1/headers'),
+      { ...env, MAIL_STORAGE: { get } } as unknown as Env,
+    );
+  }
+
+  it('returns the raw header block without the body', async () => {
+    const getObject = vi.fn().mockResolvedValue({ text: async () => 'From: a@example.com\r\nSubject: hi\r\nX-Test: 1\r\n\r\nbody text' });
+    session('mailbox_member', 'tenant-b');
+    const response = await headersRequest(getObject);
+    expect(response.status).toBe(200);
+    const data = (await response.json()) as { data: { headers: string } };
+    expect(data.data.headers).toContain('X-Test: 1');
+    expect(data.data.headers).not.toContain('body text');
+    expect(getObject).toHaveBeenCalledWith('tenants/tenant-b/messages/message-1/raw.eml');
+  });
+
+  it('denies another tenant', async () => {
+    session('mailbox_member', 'tenant-a');
+    expect((await headersRequest(vi.fn())).status).toBe(403);
+  });
+});
