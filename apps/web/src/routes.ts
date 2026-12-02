@@ -883,10 +883,12 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
 
       // Strip characters that would break the quoted filename; keep the UTF-8 form for real names.
       const fallbackName = attachment.filename.replace(/["\\\r\n]/g, '_');
+      // `inline=1` lets the reader preview images in place; downloads keep `attachment`.
+      const disposition = url.searchParams.get('inline') === '1' ? 'inline' : 'attachment';
       return new Response(object.body, {
         headers: {
           'Content-Type': attachment.content_type || 'application/octet-stream',
-          'Content-Disposition': `attachment; filename="${fallbackName}"; filename*=UTF-8''${encodeURIComponent(attachment.filename)}`,
+          'Content-Disposition': `${disposition}; filename="${fallbackName}"; filename*=UTF-8''${encodeURIComponent(attachment.filename)}`,
           'Content-Length': String(attachment.size_bytes),
           'Cache-Control': 'private, no-store',
         },

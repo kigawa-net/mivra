@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
-import { initialOf, senderLabel } from '../format';
+import { formatBytes, initialOf, senderLabel } from '../format';
 import { useResource } from '../hooks/useResource';
 import type { ComposeDraft } from './Compose';
 import { Icon } from './Icon';
@@ -33,6 +33,9 @@ export function MessageView({ id, mailboxId, selfAddress, aliasAddresses, isRead
   const [html, setHtml] = useState<string | null>(null);
   const [loadingHtml, setLoadingHtml] = useState(false);
   const [allowImages, setAllowImages] = useState(false);
+  const [preview, setPreview] = useState<{ id: string; filename: string; kind: 'image' | 'text'; text?: string } | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState('');
   const load = useCallback(async (signal: AbortSignal) => {
     const [details, body, thread] = await Promise.all([
       api.details(id, signal),
@@ -60,6 +63,35 @@ export function MessageView({ id, mailboxId, selfAddress, aliasAddresses, isRead
       setLoadingHtml(false);
     }
   }
+  async function openPreview(file: { id: string; filename: string; content_type?: string }) {
+    const type = file.content_type ?? '';
+    const kind = type.startsWith('image/') ? 'image'
+      : (type.startsWith('text/') || type === 'application/json' || type === 'application/xml') ? 'text'
+        : null;
+    if (!kind) return;
+    setPreviewError('');
+    if (kind === 'image') {
+      setPreview({ id: file.id, filename: file.filename, kind });
+      return;
+    }
+    setPreviewLoading(true);
+    try {
+      const blob = await api.attachment(id, file.id);
+      if (blob.size > 512 * 1024) {
+        throw new Error('テキストのプレビューは 512 KB までです。ダウンロードしてください。');
+      }
+      setPreview({ id: file.id, filename: file.filename, kind, text: await blob.text() });
+    } catch (err) {
+      setPreview(null);
+      setPreviewError(err instanceof Error ? err.message : 'プレビューを表示できませんでした。');
+    } finally {
+      setPreviewLoading(false);
+    }
+  }
+  const previewable = (type?: string) => Boolean(type && (
+    type.startsWith('image/') || type.startsWith('text/') || type === 'application/json' || type === 'application/xml'
+  ));
+
   if (loading) return <p role="status" className="empty">メールを読み込み中…</p>;
   if (error) return <p role="alert" className="error">{error}</p>;
   if (!data) return null;
@@ -119,8 +151,20 @@ export function MessageView({ id, mailboxId, selfAddress, aliasAddresses, isRead
     {details.attachments.length > 0 && <section className="attachments"><h3>添付ファイル</h3>
       <ul>{details.attachments.map(file => <li key={file.id}>
         <Icon name="paperclip" size={14} />
-        <a href={`/api/v1/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(file.id)}`} download={file.filename}>{file.filename}</a> <small>{Math.ceil(file.size_bytes / 1024)} KB</small>
+        <a href={`/api/v1/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(file.id)}`} download={file.filename}>{file.filename}</a> <small>{formatBytes(file.size_bytes)}</small>
+        {previewable(file.content_type) && <button type="button" onClick={() => void openPreview(file)} disabled={previewLoading}>プレビュー</button>}
       </li>)}</ul>
+      {previewLoading && <p className="muted" role="status">プレビューを読み込み中…</p>}
+      {previewError && <p className="error" role="alert">{previewError}</p>}
+      {preview && <div className="attachment-preview">
+        <div className="attachment-preview-head">
+          <strong>{preview.filename}</strong>
+          <button type="button" onClick={() => { setPreview(null); setPreviewError(''); }}><Icon name="close" size={13} />閉じる</button>
+        </div>
+        {preview.kind === 'image'
+          ? <img src={`/api/v1/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(preview.id)}?inline=1`} alt={preview.filename} />
+          : <pre>{preview.text}</pre>}
+      </div>}
     </section>}
   </article>;
 }

@@ -356,6 +356,19 @@ describe('attachment download', () => {
     expect(get).toHaveBeenCalledWith('tenants/tenant-b/messages/message-1/attachments/att-1');
   });
 
+  it('uses inline disposition for previews', async () => {
+    allow();
+    const get = vi.fn().mockResolvedValue({ body: new Response('abc').body });
+    session('mailbox_member', 'tenant-b');
+
+    const response = await handleApiRequest(
+      new Request('https://mail.example.com/api/v1/messages/message-1/attachments/att-1?inline=1'),
+      storageEnv(get),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Disposition')).toMatch(/^inline; filename="report\.pdf"/);
+  });
+
   it('rejects another tenant, an unknown attachment and a missing object', async () => {
     allow();
     session('mailbox_member', 'tenant-a');

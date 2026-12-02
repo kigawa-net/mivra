@@ -46,7 +46,8 @@ tenants, every other role is confined to the tenant in its session.
 - `GET /api/v1/messages/:id/thread` — Other messages in the same conversation
   (oldest first, at most 50).
 - `GET /api/v1/messages/:id/attachments/:attachmentId` — Downloads the attachment from
-  R2 (`Content-Disposition: attachment`).
+  R2 (`Content-Disposition: attachment`). `?inline=1` switches the disposition to
+  `inline` so the reader can preview images in an `<img>`.
 - `PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` — Per-message update:
   `is_read`, `is_starred` (boolean or 0/1) and/or `folder`
   (`inbox|sent|drafts|trash|junk|archive`).
