@@ -9,6 +9,8 @@ export interface UserMailbox { id: string; mailbox_id: string; user_id: string; 
 export interface Alias { id: string; tenant_id: string; source_address: string; mailbox_id: string; created_at: string; mailbox_address: string }
 export interface AuditLogEntry { id: string; actor_user_id: string; actor_email: string; action: string; target_id: string | null; created_at: string }
 export interface Stats { tenants: number; users: number; suspendedUsers: number; domains: number; mailboxes: number; messages: number }
+export interface R2SweepResult { scanned: number; deleted: number; kept: number; ignored: number; failed: number }
+export interface TrashPurgeResult { retentionDays: number; deleted: number; messagesDeleted: number }
 
 export const ROLES = ['platform_admin', 'tenant_admin', 'mailbox_owner', 'mailbox_member', 'viewer'] as const;
 

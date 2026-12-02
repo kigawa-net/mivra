@@ -8,6 +8,7 @@ import AuditLog from './pages/AuditLog';
 import Dashboard from './pages/Dashboard';
 import Domains from './pages/Domains';
 import Mailboxes from './pages/Mailboxes';
+import Maintenance from './pages/Maintenance';
 import Tenants from './pages/Tenants';
 import Users from './pages/Users';
 
@@ -19,6 +20,7 @@ const NAV: { to: string; label: string; icon: IconName }[] = [
   { to: '/mailboxes', label: 'メールボックス', icon: 'mailboxes' },
   { to: '/aliases', label: 'エイリアス', icon: 'aliases' },
   { to: '/audit', label: '監査ログ', icon: 'audit' },
+  { to: '/maintenance', label: 'メンテナンス', icon: 'maintenance' },
 ];
 
 export default function App() {
@@ -60,6 +62,7 @@ export default function App() {
             <Route path="/mailboxes" element={<Mailboxes />} />
             <Route path="/aliases" element={<Aliases />} />
             <Route path="/audit" element={<AuditLog />} />
+            <Route path="/maintenance" element={<Maintenance />} />
             <Route path="*" element={<EmptyState title="ページが見つかりません。" />} />
           </Routes>
         </main>

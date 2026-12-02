@@ -2,7 +2,7 @@ import type { ReactNode, SVGProps } from 'react';
 
 export type IconName =
   | 'dashboard' | 'tenants' | 'users' | 'domains' | 'mailboxes' | 'aliases' | 'audit'
-  | 'logout' | 'plus' | 'close' | 'trash' | 'edit' | 'alert' | 'inbox' | 'chevronRight';
+  | 'logout' | 'plus' | 'close' | 'trash' | 'edit' | 'alert' | 'inbox' | 'chevronRight' | 'maintenance';
 
 const paths: Record<IconName, ReactNode> = {
   dashboard: <><rect x="3" y="3" width="7" height="9" rx="1" /><rect x="14" y="3" width="7" height="5" rx="1" /><rect x="14" y="12" width="7" height="9" rx="1" /><rect x="3" y="16" width="7" height="5" rx="1" /></>,
@@ -20,6 +20,7 @@ const paths: Record<IconName, ReactNode> = {
   alert: <><path d="m10.3 4.3-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-2.7l-8-14a2 2 0 0 0-3.4 0z" /><path d="M12 9v4" /><path d="M12 17h.01" /></>,
   inbox: <><path d="M4 5h16l2 7v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-6z" /><path d="M2 12h5l2 3h6l2-3h5" /></>,
   chevronRight: <path d="m9 5 7 7-7 7" />,
+  maintenance: <><path d="M14.7 6.3a4 4 0 0 0-5.2 5.2l-6.2 6.2a1.4 1.4 0 0 0 2 2l6.2-6.2a4 4 0 0 0 5.2-5.2l-2.4 2.4-2-2z" /><path d="M18 13h3" /><path d="M19.5 11.5v3" /></>,
 };
 
 export function Icon({ name, size = 18, ...props }: { name: IconName; size?: number } & Omit<SVGProps<SVGSVGElement>, 'name'>) {
