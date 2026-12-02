@@ -199,6 +199,9 @@ require an authenticated `platform_admin` session:
   than `TRASH_RETENTION_DAYS` (default 30; 0 disables) and frees messages/R2 objects
   no other mailbox references. Runs daily with the same cron.
 
+The admin SPA has a メンテナンス page that runs both maintenance endpoints manually
+(with a confirmation dialog) and shows the result counts.
+
 List endpoints use cursor pagination (`?limit=&before_cursor=`) and return
 `{ items, nextCursor, hasMore }`. `GET /health` is unauthenticated and probes D1 (`database: ok|error`,
 status 503 when the probe fails).
