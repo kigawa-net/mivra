@@ -336,6 +336,7 @@ span.status { min-width: 0; padding-right: 11px; background-image: none; cursor:
    Panels & dashboard
 --------------------------------------------------------------------------- */
 .panel { margin-top: 32px; padding-top: 22px; border-top: 1px solid var(--border); }
+.panel-subheading { margin-top: 24px; }
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .panel-heading h3 { margin: 0; }
 .panel-heading a { font-size: 12px; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }

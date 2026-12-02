@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { api, type Mailbox, type MailboxMember, type User } from '../api';
+import { api, type Alias, type Mailbox, type MailboxMember, type User } from '../api';
 import { BulkBar, EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
 import { csvStamp, downloadCsv } from '../csv';
 import { formatDateTime } from '../format';
@@ -41,6 +41,7 @@ export default function Mailboxes() {
   const [showCreate, setShowCreate] = useState(false);
   const [selected, setSelected] = useState<Mailbox | null>(null);
   const [members, setMembers] = useState<MailboxMember[]>([]);
+  const [aliases, setAliases] = useState<Alias[]>([]);
   const [memberUserId, setMemberUserId] = useState('');
   const [memberRole, setMemberRole] = useState<(typeof MEMBER_ROLES)[number]>('member');
   const [editingQuota, setEditingQuota] = useState<string | null>(null);
@@ -124,9 +125,13 @@ export default function Mailboxes() {
 
   const openMembers = async (mailbox: Mailbox) => {
     await run(async () => {
-      const result = await api<{ items: MailboxMember[] }>('GET', `/mailboxes/${mailbox.id}/members`);
+      const [memberResult, aliasResult] = await Promise.all([
+        api<{ items: MailboxMember[] }>('GET', `/mailboxes/${mailbox.id}/members`),
+        api<{ items: Alias[] }>('GET', `/mailboxes/${mailbox.id}/aliases`),
+      ]);
       setSelected(mailbox);
-      setMembers(result.items);
+      setMembers(memberResult.items);
+      setAliases(aliasResult.items);
     });
   };
 
@@ -251,6 +256,23 @@ export default function Mailboxes() {
             </table>
           </TableWrap>
           {members.length === 0 && <EmptyState icon="users" title="メンバーがいません。" />}
+
+          <h3 className="panel-subheading">エイリアス: {selected.address}</h3>
+          {aliases.length > 0 ? (
+            <TableWrap>
+              <table>
+                <thead><tr><th>受け取るアドレス</th><th>作成日時</th></tr></thead>
+                <tbody>
+                  {aliases.map((alias) => (
+                    <tr key={alias.id}>
+                      <td>{alias.source_address}</td>
+                      <td>{formatDateTime(alias.created_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableWrap>
+          ) : <EmptyState icon="aliases" title="このメールボックス宛のエイリアスはありません。" />}
         </section>
       )}
     </section>
