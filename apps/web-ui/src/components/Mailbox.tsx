@@ -199,6 +199,13 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       const [details, body] = await Promise.all([api.details(mail.message_id), api.body(mail.message_id, 'text')]);
       const addressesOf = (type: string) => details.addresses.filter(a => a.type === type).map(a => a.address).join(', ');
       const fromAddress = details.addresses.find(a => a.type === 'from')?.address;
+      const attachments = await Promise.all(details.attachments
+        .filter((attachment) => !attachment.is_inline)
+        .map(async (attachment) => ({
+          filename: attachment.filename,
+          contentType: attachment.content_type || 'application/octet-stream',
+          data: await blobToBase64(await api.attachment(mail.message_id, attachment.id)),
+        })));
       setComposing(false);
       setReply(null);
       setDraft({
@@ -209,6 +216,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         bcc: addressesOf('bcc'),
         subject: details.message.subject ?? '',
         text: body.content,
+        attachments,
       });
     } catch (err) { setPagingError(err instanceof Error ? err.message : '下書きを開けませんでした。'); }
   }
@@ -393,4 +401,11 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       </div>}
     </main>
   </>;
+}
+
+async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  for (let index = 0; index < bytes.length; index += 1) binary += String.fromCharCode(bytes[index]);
+  return btoa(binary);
 }

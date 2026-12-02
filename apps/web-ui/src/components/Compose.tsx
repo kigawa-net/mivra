@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { api, type Mailbox, type MailboxAlias } from '../api/client';
+import { api, type Mailbox, type MailboxAlias, type SendAttachment } from '../api/client';
 import { formatBytes } from '../format';
 import { useResource } from '../hooks/useResource';
 import { Icon } from './Icon';
@@ -13,6 +13,8 @@ export interface ComposeDraft {
   bcc?: string;
   subject?: string;
   text?: string;
+  /** Attachments stored with the draft; loaded into the file picker when the draft is reopened. */
+  attachments?: SendAttachment[];
 }
 
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
@@ -47,6 +49,10 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
   [mailbox.id, propFromOptions]);
   const { data: aliases, error: ownAliasesError } = useResource(loadAliases, mailbox.id);
   useEffect(() => { setFrom(initial?.from ?? mailbox.address); }, [initial?.from, mailbox.address]);
+  // A reopened draft carries its attachments back into the picker.
+  useEffect(() => {
+    setFiles((initial?.attachments ?? []).map(base64ToFile));
+  }, [initial?.attachments]);
   const fromOptions = propFromOptions ?? [mailbox.address, ...(aliases ?? []).map((a) => a.source_address)];
   const aliasesError = propAliasesError ?? ownAliasesError;
   const attachmentBytes = files.reduce((total, file) => total + file.size, 0);
@@ -67,8 +73,7 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
         contentType: file.type || 'application/octet-stream',
         data: await fileToBase64(file),
       })));
-      await api.send({
-        mailboxId: mailbox.id,
+      await api.send({        mailboxId: mailbox.id,
         from,
         to: addresses('to'),
         cc: addresses('cc'),
@@ -100,19 +105,30 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
   async function saveDraft() {
     const form = formRef.current;
     if (!form || saving) return;
+    if (attachmentBytes > MAX_ATTACHMENT_BYTES) {
+      setError('添付ファイルは合計 10 MB までです。');
+      return;
+    }
     const data = new FormData(form);
     const addresses = (name: string) => String(data.get(name) ?? '').split(',').map(value => value.trim()).filter(Boolean);
-    const payload = {
-      from,
-      to: addresses('to'),
-      cc: addresses('cc'),
-      bcc: addresses('bcc'),
-      subject: String(data.get('subject')),
-      text: String(data.get('text')),
-    };
     setSaving(true);
     setError('');
     try {
+      const attachments = await Promise.all(files.map(async (file) => ({
+        filename: file.name,
+        contentType: file.type || 'application/octet-stream',
+        data: await fileToBase64(file),
+      })));
+      const payload = {
+        from,
+        to: addresses('to'),
+        cc: addresses('cc'),
+        bcc: addresses('bcc'),
+        subject: String(data.get('subject')),
+        text: String(data.get('text')),
+        // Always send the array so removing the last attachment clears it server-side.
+        attachments,
+      };
       const result = draftId
         ? await api.updateDraft(mailbox.id, draftId, payload)
         : await api.createDraft(mailbox.id, payload);
@@ -187,6 +203,14 @@ async function fileToBase64(file: File): Promise<string> {
   let binary = '';
   for (let index = 0; index < bytes.length; index += 1) binary += String.fromCharCode(bytes[index]);
   return btoa(binary);
+}
+
+/** Rebuilds a File from a draft attachment so the composer can send and re-save it. */
+function base64ToFile(attachment: SendAttachment): File {
+  const binary = atob(attachment.data);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return new File([bytes], attachment.filename, { type: attachment.contentType });
 }
 
 /** Appends the user's signature below the current body (or uses it as the whole body). */

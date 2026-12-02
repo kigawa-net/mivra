@@ -136,6 +136,66 @@ async function insertDraftAddresses(env: Env, messageId: string, from: string, t
   }
 }
 
+interface DecodedAttachment {
+  filename: string;
+  contentType: string;
+  bytes: Uint8Array;
+}
+
+/** Decodes and validates the base64 `attachments` field shared with send requests. */
+function decodeAttachments(value: unknown): DecodedAttachment[] {
+  return parseAttachments(value).map((attachment) => ({
+    filename: attachment.filename,
+    contentType: attachment.contentType,
+    bytes: Uint8Array.from(atob(attachment.data), (char) => char.charCodeAt(0)),
+  }));
+}
+
+/** Stores draft attachments in R2 and D1; returns the total byte size. */
+async function storeDraftAttachments(
+  env: Env,
+  tenantId: string,
+  messageId: string,
+  attachments: DecodedAttachment[],
+  now: string,
+): Promise<number> {
+  let total = 0;
+  for (const attachment of attachments) {
+    const attachmentId = generateUuidV7();
+    const key = StorageKeys.attachment(tenantId, messageId, attachmentId);
+    await putR2Object(env.MAIL_STORAGE, key, attachment.bytes, { contentType: attachment.contentType });
+    await queries.insertAttachment(env.DB, {
+      id: attachmentId,
+      message_id: messageId,
+      r2_key: key,
+      filename: attachment.filename,
+      content_type: attachment.contentType,
+      size_bytes: attachment.bytes.length,
+      content_id: null,
+      is_inline: 0,
+      created_at: now,
+    });
+    total += attachment.bytes.length;
+  }
+  return total;
+}
+
+/** Drops every attachment of a draft (rows first, then best-effort R2 cleanup). */
+async function clearDraftAttachments(env: Env, tenantId: string, messageId: string): Promise<void> {
+  const existing = await queries.findMessageAttachments(env.DB, messageId);
+  if (existing.length === 0) return;
+  await queries.deleteAttachmentsForMessage(env.DB, messageId);
+  try {
+    await env.MAIL_STORAGE.delete(existing.map((attachment) => StorageKeys.attachment(tenantId, messageId, attachment.id)));
+  } catch (error) {
+    console.error(JSON.stringify({
+      event: 'draft_attachment_r2_cleanup_failed',
+      messageId,
+      error: error instanceof Error ? error.message : String(error),
+    }));
+  }
+}
+
 export async function handleApiRequest(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -624,10 +684,12 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       }
       const fields = draftFields(payload as Record<string, unknown>);
       const fromAddress = await resolveFromAddress(env.DB, mailbox, (payload as Record<string, unknown>).from);
+      const draftAttachments = decodeAttachments((payload as Record<string, unknown>).attachments);
+      const attachmentBytes = draftAttachments.reduce((total, attachment) => total + attachment.bytes.length, 0);
       const id = generateUuidV7();
       const mailboxMessageId = generateUuidV7();
       const now = new Date().toISOString();
-      const size = new TextEncoder().encode(fields.text).length;
+      const size = new TextEncoder().encode(fields.text).length + attachmentBytes;
 
       await putR2Object(
         env.MAIL_STORAGE,
@@ -645,6 +707,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         parse_status: 'ready',
         created_at: now,
       });
+      await storeDraftAttachments(env, mailbox.tenant_id, id, draftAttachments, now);
       await insertDraftAddresses(env, id, fromAddress, fields.to, fields.cc, fields.bcc);
       await queries.insertMailboxMessage(env.DB, {
         id: mailboxMessageId,
@@ -692,7 +755,9 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       }
       const fields = draftFields(payload as Record<string, unknown>);
       const fromAddress = await resolveFromAddress(env.DB, mailbox, (payload as Record<string, unknown>).from);
-      const size = new TextEncoder().encode(fields.text).length;
+      const draftAttachments = decodeAttachments((payload as Record<string, unknown>).attachments);
+      const attachmentBytes = draftAttachments.reduce((total, attachment) => total + attachment.bytes.length, 0);
+      const size = new TextEncoder().encode(fields.text).length + attachmentBytes;
 
       await putR2Object(
         env.MAIL_STORAGE,
@@ -701,6 +766,8 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         { contentType: 'text/plain; charset=utf-8' }
       );
       await queries.updateMessageSubjectAndSize(env.DB, message.id, fields.subject || null, size);
+      await clearDraftAttachments(env, mailbox.tenant_id, message.id);
+      await storeDraftAttachments(env, mailbox.tenant_id, message.id, draftAttachments, new Date().toISOString());
       await queries.deleteMessageAddresses(env.DB, message.id);
       await insertDraftAddresses(env, message.id, fromAddress, fields.to, fields.cc, fields.bcc);
 

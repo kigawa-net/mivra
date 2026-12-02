@@ -135,6 +135,7 @@ export type Queries = {
   deleteMessageAddresses: (db: D1Database, messageId: string) => Promise<void>;
   updateMessageSubjectAndSize: (db: D1Database, messageId: string, subject: string | null, sizeBytes: number) => Promise<void>;
   insertAttachment: (db: D1Database, attachment: AttachmentRow) => Promise<void>;
+  deleteAttachmentsForMessage: (db: D1Database, messageId: string) => Promise<void>;
 
   listTenants: (
     db: D1Database,
@@ -1174,6 +1175,10 @@ export const queries: Queries = {
         attachment.created_at
       )
       .run();
+  },
+
+  async deleteAttachmentsForMessage(db: D1Database, messageId: string): Promise<void> {
+    await db.prepare('DELETE FROM attachments WHERE message_id = ?').bind(messageId).run();
   },
 
   // Admin: Tenant list
