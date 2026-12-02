@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, type Status, type Tenant } from '../api';
-import { BulkBar, EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap } from '../components';
+import { BulkBar, CopyCode, EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap } from '../components';
 import { csvStamp, downloadCsv } from '../csv';
 import { formatDateTime } from '../format';
 import { errorText, runBatched, usePagedList, useStoredTenant } from '../hooks';
@@ -128,7 +128,7 @@ export default function Tenants() {
             {list.items.map((t) => (
               <tr key={t.id}>
                 <td className="check-col"><input type="checkbox" checked={checked.has(t.id)} onChange={() => toggleCheck(t.id)} aria-label={`${t.name}を選択`} /></td>
-                <td><code>{t.id}</code></td>
+                <td><CopyCode value={t.id} /></td>
                 <td>
                   {editing === t.id
                     ? <input value={draftName} onChange={(e) => setDraftName(e.target.value)} />

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { type AuditLogEntry } from '../api';
-import { EmptyState, LoadMore, Notice, PageHeader, TableWrap } from '../components';
+import { CopyCode, EmptyState, LoadMore, Notice, PageHeader, TableWrap } from '../components';
 import { csvStamp, downloadCsv } from '../csv';
 import { formatDateTime } from '../format';
 import { usePagedList } from '../hooks';
@@ -100,7 +100,7 @@ export default function AuditLog() {
                 <td>{formatDateTime(e.created_at)}</td>
                 <td>{e.actor_email}</td>
                 <td><code>{e.action}</code></td>
-                <td>{e.target_id ? <code>{e.target_id}</code> : '—'}</td>
+                <td>{e.target_id ? <CopyCode value={e.target_id} /> : '—'}</td>
               </tr>
             ))}
           </tbody>

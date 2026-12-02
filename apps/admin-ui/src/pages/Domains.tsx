@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, type Domain } from '../api';
-import { EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
+import { CopyCode, EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
 import { csvStamp, downloadCsv } from '../csv';
 import { formatDateTime } from '../format';
 import { errorText, usePagedList, useTenantContext } from '../hooks';
@@ -85,7 +85,7 @@ export default function Domains() {
                 <tr key={d.id}>
                   <td>{d.domain}</td>
                   <td><StatusSelect value={d.status} options={STATUSES} onChange={(status) => void patch(d, { status })} /></td>
-                  <td><code>{d.verification_token ?? '—'}</code></td>
+                  <td>{d.verification_token ? <CopyCode value={d.verification_token} /> : '—'}</td>
                   <td><input type="checkbox" checked={d.dkim_verified === 1} onChange={(e) => void patch(d, { dkim_verified: e.target.checked ? 1 : 0 })} /></td>
                   <td><input type="checkbox" checked={d.dmarc_verified === 1} onChange={(e) => void patch(d, { dmarc_verified: e.target.checked ? 1 : 0 })} /></td>
                   <td>{formatDateTime(d.created_at)}</td>
