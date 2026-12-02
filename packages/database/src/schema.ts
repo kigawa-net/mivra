@@ -58,6 +58,13 @@ export interface MailboxMemberRow {
   created_at: string;
 }
 
+/** Membership joined with the mailbox it points at (admin user detail). */
+export interface UserMailboxRow extends MailboxMemberRow {
+  address: string;
+  mailbox_status: 'active' | 'disabled';
+  tenant_id: string;
+}
+
 export interface AliasRow {
   id: string; // UUIDv7
   tenant_id: string;

@@ -319,6 +319,7 @@ code {
 .status.suspended, .status.failed { background-color: #fbe6e0; color: #9c3a28; }
 .status.deleted, .status.disabled { background-color: #ecefec; color: #65736a; }
 .status:focus { box-shadow: var(--ring); outline: none; }
+span.status { min-width: 0; padding-right: 11px; background-image: none; cursor: default; }
 
 /* ---------------------------------------------------------------------------
    Panels & dashboard

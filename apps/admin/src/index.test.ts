@@ -210,6 +210,18 @@ describe('mivra-admin Worker', () => {
     expect(prepare.mock.calls[0][0]).toContain('status = ?');
   });
 
+  it('lists the mailboxes a user belongs to', async () => {
+    const { env } = setup();
+    const list = vi.spyOn(queries, 'listUserMailboxes').mockResolvedValue([{
+      id: 'mm1', mailbox_id: 'm1', user_id: 'user-1', role: 'owner',
+      created_at: stamp, address: 'a@example.com', mailbox_status: 'active', tenant_id: 'tenant-1',
+    }]);
+    const response = await request('/users/user-1/mailboxes', env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ items: [{ address: 'a@example.com', role: 'owner' }] });
+    expect(list).toHaveBeenCalledWith(expect.anything(), 'user-1');
+  });
+
   it('creates a user', async () => {
     const { env, run, bind } = setup();
     const response = await request('/users', env, { method: 'POST', body: { tenant_id: 'tenant-1', oidc_issuer: 'https://issuer', oidc_subject: 'subject', email: 'u@example.com', role: 'viewer' } });

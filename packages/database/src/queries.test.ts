@@ -211,3 +211,19 @@ describe('Audit log date range', () => {
   });
 });
 
+describe('User mailboxes', () => {
+  it('joins memberships with mailbox details', async () => {
+    const mockAll = vi.fn().mockResolvedValue({ results: [{ id: 'mm1', address: 'a@example.com', mailbox_status: 'active' }] });
+    const mockBind = vi.fn().mockReturnValue({ all: mockAll });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    const rows = await queries.listUserMailboxes(mockDb, 'u1');
+
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('INNER JOIN mailboxes'));
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('mm.user_id = ?'));
+    expect(mockBind).toHaveBeenCalledWith('u1');
+    expect(rows[0].address).toBe('a@example.com');
+  });
+});
+
