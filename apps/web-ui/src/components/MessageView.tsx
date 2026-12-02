@@ -28,7 +28,17 @@ export function resolveReplyFrom(
   return mailboxAddress;
 }
 
-export function MessageView({ id, mailboxId, selfAddress, aliasAddresses, isRead, onReply }: { id: string; mailboxId: string; selfAddress: string; aliasAddresses?: string[]; isRead?: number | boolean | null; onReply: (draft: ComposeDraft) => void }) {
+export function MessageView({ id, mailboxId, selfAddress, aliasAddresses, isRead, isStarred, onToggleRead, onToggleStar, onReply }: {
+  id: string;
+  mailboxId: string;
+  selfAddress: string;
+  aliasAddresses?: string[];
+  isRead?: number | boolean | null;
+  isStarred?: number | boolean | null;
+  onToggleRead?: () => void;
+  onToggleStar?: () => void;
+  onReply: (draft: ComposeDraft) => void;
+}) {
   const [showHtml, setShowHtml] = useState(false);
   const [html, setHtml] = useState<string | null>(null);
   const [loadingHtml, setLoadingHtml] = useState(false);
@@ -143,6 +153,8 @@ export function MessageView({ id, mailboxId, selfAddress, aliasAddresses, isRead
       </div>
       <time dateTime={details.message.created_at}>{new Date(details.message.created_at).toLocaleString('ja-JP')}</time>
       <span className="reader-actions">
+        {onToggleRead && <button type="button" onClick={onToggleRead} title={isRead ? '未読に戻す' : '既読にする'}><Icon name={isRead ? 'mail' : 'mailOpen'} size={14} />{isRead ? '未読にする' : '既読にする'}</button>}
+        {onToggleStar && <button type="button" onClick={onToggleStar} aria-pressed={Boolean(isStarred)} className={isStarred ? 'starred' : ''} title={isStarred ? 'スターを外す' : 'スターを付ける'}><Icon name={isStarred ? 'starFilled' : 'star'} size={14} />{isStarred ? 'スター解除' : 'スター'}</button>}
         <button onClick={() => onReply(replyDraft(details, body.content, selfAddress, aliasAddresses ?? []))}><Icon name="reply" size={14} />返信</button>
         <button onClick={() => onReply(replyAllDraft(details, body.content, selfAddress, aliasAddresses ?? []))}><Icon name="replyAll" size={14} />全員に返信</button>
         <button onClick={() => onReply(forwardDraft(details, body.content, selfAddress, aliasAddresses ?? []))}><Icon name="forward" size={14} />転送</button>
