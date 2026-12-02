@@ -1,8 +1,9 @@
 import { queries, type MessageAddressRow } from '@mivra/database';
-import type { ReceiveQueueMessage } from '@mivra/domain';
+import { generateUuidV7, type ReceiveQueueMessage, type SendQueueMessage } from '@mivra/domain';
 import { parseEmailAddress } from '@mivra/mail';
 import { buildVapidAuthorization, isSubscriptionGone, sendEmptyPush, type VapidKeys } from '@mivra/push';
 import { StorageKeys, getR2ObjectText, putR2Object } from '@mivra/storage';
+import { autoReplySubject, buildAutoReplyMime, isAutomatedMessage, parseFromAddress } from './autoreply.js';
 
 export interface Env {
   DB: D1Database;
@@ -13,6 +14,8 @@ export interface Env {
   /** P-256 VAPID private key as a JWK JSON string (Worker secret). */
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
+  /** Outbound queue used for vacation auto-replies; auto-reply is skipped when absent. */
+  SEND_QUEUE?: Queue<SendQueueMessage>;
 }
 
 interface MimePart {
@@ -72,6 +75,8 @@ export default {
         await queries.updateMessageParseStatus(env.DB, messageId, 'ready',
           parseResult.subject ?? undefined, new TextEncoder().encode(rawEml).byteLength);
         console.log(JSON.stringify({ event: 'parse_completed', messageId }));
+        // Vacation auto-replies are best effort and must never fail the parse.
+        await sendAutoReplies(env, msg.body, rawEml, parseResult);
         // Wake subscribed browsers so a closed tab can still notify. Best
         // effort: a push failure must never fail the parse.
         const pushTask = notifySubscribers(env, msg.body.mailboxIds ?? []).catch((error) => {
@@ -328,6 +333,81 @@ function extractFilename(disposition: string): string | null {
     }
   }
   return extractParameter(disposition, 'filename');
+}
+
+/**
+ * Queue one auto-reply per receiving mailbox when its vacation responder is on.
+ * Skips automated mail, the mailbox's own address, inactive tenants/mailboxes and
+ * senders already replied to within 24 hours.
+ */
+async function sendAutoReplies(
+  env: Env,
+  body: ReceiveQueueMessage,
+  rawEml: string,
+  parseResult: ParsedMessage
+): Promise<void> {
+  if (!env.SEND_QUEUE || !body.mailboxIds?.length) return;
+  if (isAutomatedMessage(rawEml)) return;
+  const sender = parseFromAddress(rawEml);
+  if (!sender) return;
+  const senderKey = sender.toLowerCase();
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+
+  for (const mailboxId of body.mailboxIds) {
+    try {
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox || mailbox.status !== 'active') continue;
+      if (senderKey === mailbox.address.toLowerCase()) continue;
+      const settings = await queries.getMailboxAutoReply(env.DB, mailbox.id);
+      if (!settings?.enabled || !settings.body.trim()) continue;
+      const tenant = await queries.findTenantById(env.DB, mailbox.tenant_id);
+      if (!tenant || tenant.status !== 'active') continue;
+      if (await queries.hasRecentAutoReply(env.DB, mailbox.id, senderKey, since)) continue;
+
+      const raw = buildAutoReplyMime({
+        from: mailbox.address,
+        to: sender,
+        subject: autoReplySubject(settings.subject, parseResult.subject),
+        body: settings.body,
+        inReplyTo: parseResult.messageIdHeader,
+      });
+      const sendJobId = generateUuidV7();
+      const now = new Date().toISOString();
+      await putR2Object(
+        env.MAIL_STORAGE,
+        StorageKeys.outboundRawMessage(mailbox.tenant_id, sendJobId),
+        raw,
+        { contentType: 'message/rfc822' }
+      );
+      await queries.insertSendJob(env.DB, {
+        id: sendJobId,
+        tenant_id: mailbox.tenant_id,
+        mailbox_id: mailbox.id,
+        client_request_id: null,
+        status: 'queued',
+        ses_message_id: null,
+        retry_count: 0,
+        error_message: null,
+        created_at: now,
+        updated_at: now,
+      });
+      await env.SEND_QUEUE.send({
+        sendJobId,
+        tenantId: mailbox.tenant_id,
+        mailboxId: mailbox.id,
+        clientRequestId: null,
+        queuedAt: now,
+      });
+      await queries.recordAutoReply(env.DB, mailbox.id, senderKey, now);
+      console.log(JSON.stringify({ event: 'auto_reply_queued', mailboxId: mailbox.id, sendJobId }));
+    } catch (error) {
+      console.error(JSON.stringify({
+        event: 'auto_reply_failed',
+        mailboxId,
+        error: error instanceof Error ? error.message : String(error),
+      }));
+    }
+  }
 }
 
 async function commitMessageMetadata(

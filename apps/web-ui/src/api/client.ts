@@ -11,6 +11,7 @@ export interface MessageDetails {
 export interface Contact { id: string; email: string; name: string | null }
 export interface SendAttachment { filename: string; contentType: string; data: string }
 export interface SendMail { mailboxId: string; from?: string; to: string[]; cc: string[]; bcc?: string[]; subject: string; text: string; clientRequestId: string; draftMailboxMessageId?: string; inReplyTo?: string; attachments?: SendAttachment[] }
+export interface AutoReplySettings { enabled: boolean; subject: string; body: string }
 export interface DraftMail { from?: string; to: string[]; cc: string[]; bcc?: string[]; subject: string; text: string; attachments?: SendAttachment[]; inReplyTo?: string | null }
 export interface PushKeys { p256dh: string; auth: string }
 export interface LatestPushMessage {
@@ -101,6 +102,12 @@ export const api = {
   bulkUpdateRead: (mailboxId: string, ids: string[], isRead: boolean) =>
     request<{ updated: number }>(`/mailboxes/${encodeURIComponent(mailboxId)}/messages`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, is_read: isRead ? 1 : 0 }),
+    }),
+  autoReply: (mailboxId: string, signal?: AbortSignal) =>
+    request<AutoReplySettings>(`/mailboxes/${encodeURIComponent(mailboxId)}/auto-reply`, { signal }),
+  updateAutoReply: (mailboxId: string, settings: AutoReplySettings) =>
+    request<AutoReplySettings>(`/mailboxes/${encodeURIComponent(mailboxId)}/auto-reply`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings),
     }),
   createDraft: (mailboxId: string, draft: DraftMail) =>
     request<{ id: string; mailboxMessageId: string }>(`/mailboxes/${encodeURIComponent(mailboxId)}/drafts`, {

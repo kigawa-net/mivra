@@ -138,6 +138,28 @@ describe('Database Queries', () => {
     );
   });
 
+  it('upserts auto-reply settings and checks the per-sender throttle', async () => {
+    const mockRun = vi.fn().mockResolvedValue({ success: true });
+    const mockFirst = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ present: 1 });
+    const mockBind = vi.fn().mockReturnValue({ run: mockRun, first: mockFirst });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    const row = {
+      mailbox_id: 'mbx-1', enabled: 1, subject: 'Out of office', body: 'back soon', updated_at: '2026-12-02T00:00:00.000Z',
+    };
+    expect(await queries.getMailboxAutoReply(mockDb, 'mbx-1')).toBeNull();
+    await queries.upsertMailboxAutoReply(mockDb, row);
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('ON CONFLICT(mailbox_id) DO UPDATE'));
+    expect(mockBind).toHaveBeenCalledWith('mbx-1', 1, 'Out of office', 'back soon', '2026-12-02T00:00:00.000Z');
+
+    expect(await queries.hasRecentAutoReply(mockDb, 'mbx-1', 'a@example.com', '2026-12-01T00:00:00.000Z')).toBe(true);
+    expect(mockBind).toHaveBeenCalledWith('mbx-1', 'a@example.com', '2026-12-01T00:00:00.000Z');
+
+    await queries.recordAutoReply(mockDb, 'mbx-1', 'a@example.com', '2026-12-02T00:00:00.000Z');
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('ON CONFLICT(mailbox_id, recipient)'));
+  });
+
   it('marks selected messages read and returns the changed count', async () => {
     const mockRun = vi.fn().mockResolvedValue({ meta: { changes: 2 } });
     const mockBind = vi.fn().mockReturnValue({ run: mockRun });

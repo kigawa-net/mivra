@@ -15,6 +15,10 @@ migrations_dir = "../../migrations"
 binding = "MAIL_STORAGE"
 bucket_name = "mivra-mail-data"
 
+[[queues.producers]]
+binding = "SEND_QUEUE"
+queue = "mivra-send-queue"
+
 [[queues.consumers]]
 queue = "mivra-receive-queue"
 max_batch_size = 10
@@ -47,6 +51,10 @@ database_id = "3e7bc742-1231-4d46-88bc-c15d9cf37175"
 binding = "MAIL_STORAGE"
 bucket_name = "mivra-mail-data-staging"
 
+[[env.staging.queues.producers]]
+binding = "SEND_QUEUE"
+queue = "mivra-send-queue-staging"
+
 [[env.staging.queues.consumers]]
 queue = "mivra-receive-queue-staging"
 max_batch_size = 10
@@ -70,6 +78,10 @@ database_id = "4a8afcea-f849-43ed-a354-755c16310799"
 [[env.production.r2_buckets]]
 binding = "MAIL_STORAGE"
 bucket_name = "mivra-mail-data-prod"
+
+[[env.production.queues.producers]]
+binding = "SEND_QUEUE"
+queue = "mivra-send-queue-prod"
 
 [[env.production.queues.consumers]]
 queue = "mivra-receive-queue-prod"

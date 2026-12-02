@@ -148,6 +148,14 @@ export interface SendJobRow {
   updated_at: string;
 }
 
+export interface MailboxAutoReplyRow {
+  mailbox_id: string;
+  enabled: number;
+  subject: string | null;
+  body: string;
+  updated_at: string;
+}
+
 export interface DeliveryEventRow {
   id: string; // UUIDv7
   send_job_id: string;

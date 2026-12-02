@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import parser, { decodeMimeWords } from './index.js';
 import type { Env } from './index.js';
 import type { ReceiveQueueMessage } from '@mivra/domain';
+import { queries } from '@mivra/database';
 
 describe('mivra-parser Worker', () => {
   const mockCtx = { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext;
@@ -60,6 +61,85 @@ describe('mivra-parser Worker', () => {
     expect(mockPut).toHaveBeenCalledTimes(2); // body.txt and body.html
     expect(ack).toHaveBeenCalled();
     expect(retry).not.toHaveBeenCalled();
+  });
+});
+
+describe('vacation auto-reply', () => {
+  const mailboxId = '018f0000-0000-7000-8000-000000000003';
+  const tenantId = '018f0000-0000-7000-8000-000000000002';
+  const messageId = '018f0000-0000-7000-8000-000000000001';
+
+  function setup(rawEml: string) {
+    const mockRun = vi.fn().mockResolvedValue({ success: true });
+    const mockDb = {
+      prepare: vi.fn().mockReturnValue({ bind: vi.fn().mockReturnValue({ run: mockRun }) }),
+    } as unknown as D1Database;
+    const mockPut = vi.fn().mockResolvedValue({ key: 'sample' });
+    const mockGet = vi.fn().mockResolvedValue({ text: vi.fn().mockResolvedValue(rawEml) });
+    const send = vi.fn().mockResolvedValue(undefined);
+    const mockEnv: Env = {
+      DB: mockDb,
+      MAIL_STORAGE: { get: mockGet, put: mockPut } as unknown as R2Bucket,
+      SEND_QUEUE: { send } as unknown as Queue<never>,
+      ENVIRONMENT: 'test',
+    };
+    return { mockEnv, mockPut, send };
+  }
+
+  function batch() {
+    const ack = vi.fn();
+    return {
+      ack,
+      value: {
+        queue: 'mivra-receive-queue',
+        messages: [{
+          id: 'msg-1',
+          timestamp: new Date(),
+          body: { messageId, tenantId, mailboxIds: [mailboxId], r2RawKey: 'raw', receivedAt: new Date().toISOString() } as ReceiveQueueMessage,
+          ack,
+          retry: vi.fn(),
+        }],
+        ackAll: vi.fn(),
+        retryAll: vi.fn(),
+      } as unknown as MessageBatch<ReceiveQueueMessage>,
+    };
+  }
+
+  it('queues an auto-reply for an active mailbox and records the sender', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue({ id: mailboxId, tenant_id: tenantId, address: 'me@example.com', status: 'active' } as never);
+    vi.spyOn(queries, 'getMailboxAutoReply').mockResolvedValue({ mailbox_id: mailboxId, enabled: 1, subject: null, body: 'Out of office', updated_at: '' } as never);
+    vi.spyOn(queries, 'findTenantById').mockResolvedValue({ id: tenantId, status: 'active' } as never);
+    vi.spyOn(queries, 'hasRecentAutoReply').mockResolvedValue(false);
+    const insertJob = vi.spyOn(queries, 'insertSendJob').mockResolvedValue(undefined);
+    const record = vi.spyOn(queries, 'recordAutoReply').mockResolvedValue(undefined);
+
+    const { mockEnv, mockPut, send } = setup('From: Alice <alice@example.com>\r\nSubject: Hello\r\n\r\nbody');
+    const b = batch();
+    await parser.queue(b.value, mockEnv, { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext);
+
+    expect(insertJob).toHaveBeenCalled();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ tenantId, mailboxId }));
+    expect(mockPut).toHaveBeenCalledWith(expect.stringContaining('/outbound/'), expect.stringContaining('Auto-Submitted: auto-replied'), expect.anything());
+    expect(record).toHaveBeenCalledWith(expect.anything(), mailboxId, 'alice@example.com', expect.any(String));
+    expect(b.ack).toHaveBeenCalled();
+  });
+
+  it('does not answer automated mail or its own address', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue({ id: mailboxId, tenant_id: tenantId, address: 'me@example.com', status: 'active' } as never);
+    vi.spyOn(queries, 'getMailboxAutoReply').mockResolvedValue({ mailbox_id: mailboxId, enabled: 1, subject: null, body: 'Out of office', updated_at: '' } as never);
+    vi.spyOn(queries, 'findTenantById').mockResolvedValue({ id: tenantId, status: 'active' } as never);
+    vi.spyOn(queries, 'hasRecentAutoReply').mockResolvedValue(false);
+    vi.spyOn(queries, 'insertSendJob').mockResolvedValue(undefined);
+
+    const automated = setup('From: Alice <alice@example.com>\r\nAuto-Submitted: auto-replied\r\n\r\nbody');
+    const b1 = batch();
+    await parser.queue(b1.value, automated.mockEnv, { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext);
+    expect(automated.send).not.toHaveBeenCalled();
+
+    const self = setup('From: me@example.com\r\nSubject: hello\r\n\r\nbody');
+    const b2 = batch();
+    await parser.queue(b2.value, self.mockEnv, { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext);
+    expect(self.send).not.toHaveBeenCalled();
   });
 });
 

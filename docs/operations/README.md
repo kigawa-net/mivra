@@ -200,6 +200,26 @@ the free tier), and $0 for inbound.
   pnpm --filter mivra-sender exec wrangler tail
   ```
 
+## Vacation auto-replies
+
+A mailbox owner enables the responder from the mailbox sidebar (不在通知). The
+parser checks `mailbox_auto_replies` for every receiving mailbox and, when on,
+queues a normal send job through `SEND_QUEUE`:
+
+- one reply per sender per 24 hours (`auto_reply_log`), keyed by the lowercased
+  `From` address;
+- skipped for automated mail (`Auto-Submitted` other than `no`, `X-Autoreply`,
+  `Precedence: bulk|list|junk`, `List-Id`), the mailbox's own address, disabled
+  mailboxes and inactive tenants;
+- the subject falls back to `Re: <original subject>`, `In-Reply-To`/`References`
+  carry the original Message-ID, and `Auto-Submitted: auto-replied` is set;
+- the reply is **not** copied to Sent; it only appears in SES delivery events;
+- `mivra-parser` needs the `SEND_QUEUE` producer binding (already in
+  `apps/parser/wrangler.toml` for all environments).
+
+Auto-reply failures are logged (`auto_reply_failed`) and never fail the parse or
+the inbound delivery.
+
 ## Trash retention
 
 The admin Worker's daily cron also deletes messages that have been in the trash
