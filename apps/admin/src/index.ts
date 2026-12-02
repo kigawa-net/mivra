@@ -478,11 +478,13 @@ export default {
       if (request.method === 'POST' && pathname === '/maintenance/r2-sweep') {
         const result = await runR2Sweep(env);
         log('admin_r2_sweep', { ...result, trigger: 'manual' });
+        await audit(env, adminSession, 'maintenance.r2_sweep', null);
         return jsonResponse(result);
       }
       if (request.method === 'POST' && pathname === '/maintenance/trash-purge') {
         const result = await runTrashPurge(env);
         log('admin_trash_purged', { ...result, trigger: 'manual' });
+        await audit(env, adminSession, 'maintenance.trash_purge', null);
         return jsonResponse(result);
       }
       if (request.method === 'GET' && pathname === '/audit') {
