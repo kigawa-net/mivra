@@ -2,7 +2,7 @@ import {
   beginLogin, CALLBACK_PATH, canManagePlatform, completeLogin, LOGIN_PATH, loginUrl, parseSessionCookie,
   serializeSessionCookie, verifyGitHubOidc, verifySessionToken, type LoginFlowConfig, type SessionData,
 } from '@mivra/auth';
-import { decodeCursor, encodeCursor, jsonResponse } from '@mivra/api';
+import { contentSecurityPolicy, decodeCursor, encodeCursor, jsonResponse } from '@mivra/api';
 import { queries } from '@mivra/database';
 import { generateUuidV7, type ReceiveQueueMessage } from '@mivra/domain';
 import { StorageKeys, putR2Object } from '@mivra/storage';
@@ -74,7 +74,10 @@ async function serveUi(request: Request, assets: Fetcher, shell: boolean): Promi
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('Referrer-Policy', 'no-referrer');
   headers.set('X-Frame-Options', 'DENY');
-  if (shell) headers.set('Cache-Control', 'no-store');
+  if (shell) {
+    headers.set('Cache-Control', 'no-store');
+    headers.set('Content-Security-Policy-Report-Only', contentSecurityPolicy);
+  }
   return new Response(response.body, { status: response.status, headers });
 }
 

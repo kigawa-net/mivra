@@ -1,5 +1,5 @@
 import { handleApiRequest, handleStaticRequest, type Env } from './routes.js';
-import { corsHeaders, securityHeaders } from '@mivra/api';
+import { contentSecurityPolicy, corsHeaders, securityHeaders } from '@mivra/api';
 import { handleAuthRequest, isAuthPath } from './auth-routes.js';
 
 export default {
@@ -28,6 +28,11 @@ export default {
       if (!headers.has(key)) {
         headers.set(key, value);
       }
+    }
+
+    // Report-only for now: violations surface in the console without blocking the app.
+    if ((headers.get('Content-Type') ?? '').includes('text/html')) {
+      headers.set('Content-Security-Policy-Report-Only', contentSecurityPolicy);
     }
 
     return new Response(response.body, {
