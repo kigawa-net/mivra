@@ -306,6 +306,11 @@ code {
   border-radius: var(--radius-sm);
   color: var(--accent);
   font-size: 12px;
+  /* Keep the actions reachable while selecting rows further down a long list. */
+  position: sticky;
+  top: calc(var(--header-h) + 8px);
+  z-index: 20;
+  box-shadow: var(--shadow-sm);
 }
 .bulk-bar strong { font-weight: 700; }
 .bulk-bar button { padding: 4px 10px; font-size: 11.5px; background: var(--surface); }
