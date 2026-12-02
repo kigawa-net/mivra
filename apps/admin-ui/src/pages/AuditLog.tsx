@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { type AuditLogEntry } from '../api';
 import { EmptyState, LoadMore, Notice, PageHeader, TableWrap } from '../components';
+import { csvStamp, downloadCsv } from '../csv';
 import { formatDateTime } from '../format';
 import { usePagedList } from '../hooks';
 
@@ -40,6 +41,11 @@ export default function AuditLog() {
     to: isoValue(applied.to),
   });
 
+  const exportCsv = () => downloadCsv(
+    `audit-${csvStamp()}.csv`,
+    ['日時', '実行者', '操作', '対象 ID'],
+    list.items.map((entry) => [formatDateTime(entry.created_at), entry.actor_email, entry.action, entry.target_id ?? '']),
+  );
   const apply = (e: FormEvent) => {
     e.preventDefault();
     setApplied({ ...filters });
@@ -64,7 +70,10 @@ export default function AuditLog() {
       <PageHeader
         title="監査ログ"
         description="管理操作（作成・変更・削除）の履歴を新しい順に表示します。"
-        actions={<button onClick={() => void list.reload()} disabled={list.loading}>{list.loading ? '更新中…' : '更新'}</button>}
+        actions={<>
+          <button onClick={() => void list.reload()} disabled={list.loading}>{list.loading ? '更新中…' : '更新'}</button>
+          <button onClick={exportCsv} disabled={list.items.length === 0} title={`表示中の${list.items.length}件をCSVで保存`}>CSV</button>
+        </>}
       />
       <form className="inline-form" onSubmit={apply}>
         <label>操作（前方一致）<input value={filters.action} onChange={(e) => setFilters({ ...filters, action: e.target.value })} placeholder="例: user." /></label>

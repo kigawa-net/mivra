@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, type Domain } from '../api';
 import { EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
+import { csvStamp, downloadCsv } from '../csv';
 import { formatDateTime } from '../format';
 import { errorText, usePagedList, useTenantContext } from '../hooks';
 
@@ -33,6 +34,11 @@ export default function Domains() {
   const [showCreate, setShowCreate] = useState(false);
   const [error, setError] = useState('');
 
+  const exportCsv = () => downloadCsv(
+    `domains-${csvStamp()}.csv`,
+    ['ドメイン', '状態', '確認トークン', 'DKIM', 'DMARC', '作成日時'],
+    list.items.map((d) => [d.domain, d.status, d.verification_token ?? '', d.dkim_verified, d.dmarc_verified, formatDateTime(d.created_at)]),
+  );
   const run = async (action: () => Promise<unknown>) => {
     setError('');
     try { await action(); await list.reload(); } catch (err) { setError(errorText(err)); }
@@ -54,6 +60,7 @@ export default function Domains() {
         description="テナントが利用する独自ドメインと、検証状態を管理します。"
         actions={<>
           <button onClick={() => void list.reload()} disabled={list.loading}>{list.loading ? '更新中…' : '更新'}</button>
+          <button onClick={exportCsv} disabled={list.items.length === 0} title={`表示中の${list.items.length}件をCSVで保存`}>CSV</button>
           <button className="primary" onClick={() => setShowCreate((value) => !value)}>{showCreate ? '閉じる' : '＋ 新規作成'}</button>
         </>}
       />

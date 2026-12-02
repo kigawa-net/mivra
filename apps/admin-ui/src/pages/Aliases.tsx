@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, type Alias, type Mailbox } from '../api';
 import { BulkBar, EmptyState, LoadMore, Notice, PageHeader, SearchBox, TableWrap, TenantSelect } from '../components';
+import { csvStamp, downloadCsv } from '../csv';
 import { formatDateTime } from '../format';
 import { errorText, runBatched, usePagedList, useTenantContext } from '../hooks';
 
@@ -28,6 +29,11 @@ export default function Aliases() {
   const [showCreate, setShowCreate] = useState(false);
   const [error, setError] = useState('');
 
+  const exportCsv = () => downloadCsv(
+    `aliases-${csvStamp()}.csv`,
+    ['受け取るアドレス', '届け先', '作成日時'],
+    list.items.map((a) => [a.source_address, a.mailbox_address, formatDateTime(a.created_at)]),
+  );
   const run = async (action: () => Promise<unknown>) => {
     setError('');
     try { await action(); setChecked(new Set()); } catch (err) { setError(errorText(err)); }
@@ -83,6 +89,7 @@ export default function Aliases() {
         description="別アドレス宛のメールを、既存のメールボックスに届けます。"
         actions={<>
           <button onClick={() => void list.reload()} disabled={list.loading}>{list.loading ? '更新中…' : '更新'}</button>
+          <button onClick={exportCsv} disabled={list.items.length === 0} title={`表示中の${list.items.length}件をCSVで保存`}>CSV</button>
           <button className="primary" onClick={() => setShowCreate((value) => !value)}>{showCreate ? '閉じる' : '＋ 新規作成'}</button>
         </>}
       />
