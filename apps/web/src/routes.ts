@@ -954,6 +954,10 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       if (!tenant || tenant.status !== 'active') {
         throw new ForbiddenError('This tenant is not active.');
       }
+      // The Sent-folder copy counts toward the quota, so a full mailbox cannot send.
+      if (mailbox.quota_bytes > 0 && mailbox.used_bytes >= mailbox.quota_bytes) {
+        throw new ForbiddenError('Mailbox storage is full. Delete some mail before sending.');
+      }
 
       // Simple abuse guard: cap sends per mailbox per rolling hour.
       const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();

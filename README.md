@@ -126,7 +126,9 @@ mailbox in a rolling hour (`429` beyond that). A send is queued with a 10-second
 delay so the receipt screen can offer 送信取消 (`POST
 /api/v1/messages/send/:sendJobId/cancel`), which removes the Sent copy and the
 queued job before delivery. A disabled mailbox or a suspended
-tenant cannot send (403), and the receiver rejects inbound mail for them. A
+tenant cannot send (403), and the receiver rejects inbound mail for them; a
+mailbox at or over its quota also refuses to send (403). The sidebar turns the
+usage bar red and shows a warning from 90%, and an alert when it is full. A
 successful send also stores a copy in the mailbox's Sent folder (best effort; a
 copy failure never fails the send) and keeps its generated `Message-ID` for
 threading. `DELETE` on the same path permanently removes
