@@ -471,10 +471,39 @@ describe('drafts', () => {
 
     const response = await update('mm-1', { to: ['a@example.com'], cc: ['c@example.com'], bcc: ['d@example.com'], subject: 'edited', text: 'longer body' });
     expect(response.status).toBe(200);
-    expect(updateMessage).toHaveBeenCalledWith(expect.anything(), 'm-1', 'edited', 11);
+    expect(updateMessage).toHaveBeenCalledWith(expect.anything(), 'm-1', 'edited', 11, null);
     expect(clearAddresses).toHaveBeenCalledWith(expect.anything(), 'm-1');
     expect(spies.insertAddress.mock.calls.map((call) => call[1].type)).toEqual(['from', 'to', 'cc', 'bcc']);
     expect(spies.increment).toHaveBeenCalledWith(expect.anything(), 'box-1', 7);
+  });
+
+  it('stores the reply target on a draft and validates it', async () => {
+    const spies = allowDraftAccess();
+    session('mailbox_owner', 'tenant-b');
+
+    const response = await create({ to: ['a@example.com'], subject: 're', text: 'body', inReplyTo: '<parent@example.com>' });
+    expect(response.status).toBe(201);
+    expect(spies.insertMessage.mock.calls[0][1]).toMatchObject({ in_reply_to: '<parent@example.com>' });
+
+    const invalid = await create({ to: ['a@example.com'], subject: 're', text: 'body', inReplyTo: 'not-a-message-id' });
+    expect(invalid.status).toBe(400);
+  });
+
+  it('updates the reply target when a draft is edited', async () => {
+    const spies = allowDraftAccess();
+    vi.spyOn(queries, 'findMailboxMessage').mockResolvedValue({ id: 'mm-1', message_id: 'm-1', folder: 'drafts' } as never);
+    vi.spyOn(queries, 'findMessageById').mockResolvedValue({ id: 'm-1', tenant_id: 'tenant-b', size_bytes: 4 } as never);
+    vi.spyOn(queries, 'findMessageAttachments').mockResolvedValue([] as never);
+    const updateMessage = vi.spyOn(queries, 'updateMessageSubjectAndSize').mockResolvedValue(undefined);
+    vi.spyOn(queries, 'deleteMessageAddresses').mockResolvedValue(undefined);
+    session('mailbox_owner', 'tenant-b');
+
+    const response = await update('mm-1', {
+      to: ['a@example.com'], subject: 're', text: 'body', inReplyTo: '<parent@example.com>',
+    });
+    expect(response.status).toBe(200);
+    expect(updateMessage).toHaveBeenCalledWith(expect.anything(), 'm-1', 're', 4, '<parent@example.com>');
+    expect(spies.insertMessage).not.toHaveBeenCalled();
   });
 
   it('stores draft attachments and counts them toward the quota', async () => {

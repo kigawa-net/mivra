@@ -218,6 +218,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         subject: details.message.subject ?? '',
         text: body.content,
         attachments,
+        inReplyTo: details.message.in_reply_to ?? undefined,
       });
     } catch (err) { setPagingError(err instanceof Error ? err.message : '下書きを開けませんでした。'); }
   }

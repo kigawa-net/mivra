@@ -4,14 +4,14 @@ export interface Mail { id: string; message_id: string; subject: string | null; 
 export interface MailboxAlias { id: string; source_address: string; created_at: string }
 export interface Page<T> { items: T[]; hasMore: boolean; nextCursor: string | null }
 export interface MessageDetails {
-  message: { id: string; subject: string | null; created_at: string; message_id_header: string | null; thread_key?: string | null };
+  message: { id: string; subject: string | null; created_at: string; message_id_header: string | null; thread_key?: string | null; in_reply_to?: string | null };
   addresses: { id: string; type: string; address: string; display_name: string | null }[];
   attachments: { id: string; filename: string; size_bytes: number; content_type?: string; content_id: string | null; is_inline: number }[];
 }
 export interface Contact { id: string; email: string; name: string | null }
 export interface SendAttachment { filename: string; contentType: string; data: string }
 export interface SendMail { mailboxId: string; from?: string; to: string[]; cc: string[]; bcc?: string[]; subject: string; text: string; clientRequestId: string; draftMailboxMessageId?: string; inReplyTo?: string; attachments?: SendAttachment[] }
-export interface DraftMail { from?: string; to: string[]; cc: string[]; bcc?: string[]; subject: string; text: string; attachments?: SendAttachment[] }
+export interface DraftMail { from?: string; to: string[]; cc: string[]; bcc?: string[]; subject: string; text: string; attachments?: SendAttachment[]; inReplyTo?: string | null }
 export interface PushKeys { p256dh: string; auth: string }
 export interface LatestPushMessage {
   mailbox_id: string;

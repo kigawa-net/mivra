@@ -34,8 +34,11 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
 }) {
   const [sending, setSending] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [draftId, setDraftId] = useState<string | undefined>(draftMailboxMessageId);
+  const [saveNote, setSaveNote] = useState('');
+  const draftIdRef = useRef<string | undefined>(draftMailboxMessageId);
+  const autosaveTimer = useRef<number | undefined>(undefined);
+  const savingRef = useRef(false);
+  const savePromiseRef = useRef<Promise<void> | null>(null);
   const [from, setFrom] = useState(initial?.from ?? mailbox.address);
   const [files, setFiles] = useState<File[]>([]);
   const [suggestions, setSuggestions] = useState<{ address: string; display_name: string | null }[]>([]);
@@ -44,6 +47,7 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => () => window.clearTimeout(autosaveTimer.current), []);
   const loadAliases = useCallback((signal: AbortSignal): Promise<MailboxAlias[]> =>
     propFromOptions ? Promise.resolve([]) : api.aliases(mailbox.id, signal),
   [mailbox.id, propFromOptions]);
@@ -65,6 +69,12 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
       setError('添付ファイルは合計 10 MB までです。');
       return;
     }
+    clearAutosave();
+    // Let an in-flight autosave finish so the send deletes the right draft and no
+    // second draft is created behind the sent message.
+    if (savePromiseRef.current) {
+      try { await savePromiseRef.current; } catch { /* the autosave set its own error */ }
+    }
     setSending(true);
     setError('');
     try {
@@ -81,7 +91,7 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
         subject: String(form.get('subject')),
         text: String(form.get('text')),
         clientRequestId: crypto.randomUUID(),
-        draftMailboxMessageId: draftId,
+        draftMailboxMessageId: draftIdRef.current,
         inReplyTo: initial?.inReplyTo,
         ...(attachments.length ? { attachments } : {}),
       });
@@ -102,57 +112,101 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
     }, 250);
   }
 
-  async function saveDraft() {
+  function clearAutosave() {
+    window.clearTimeout(autosaveTimer.current);
+  }
+
+  function scheduleAutosave() {
+    clearAutosave();
+    autosaveTimer.current = window.setTimeout(() => { void saveDraft(true); }, 3000);
+  }
+
+  async function saveDraft(auto = false) {
     const form = formRef.current;
-    if (!form || saving) return;
-    if (attachmentBytes > MAX_ATTACHMENT_BYTES) {
-      setError('添付ファイルは合計 10 MB までです。');
+    if (!form || sent || sending) return;
+    if (savingRef.current) {
+      if (auto) scheduleAutosave();
       return;
     }
     const data = new FormData(form);
     const addresses = (name: string) => String(data.get(name) ?? '').split(',').map(value => value.trim()).filter(Boolean);
+    if (auto) {
+      // Don't create a draft from an untouched composer (the signature alone doesn't count).
+      const text = String(data.get('text'));
+      const trimmedSignature = signature?.trim();
+      const body = trimmedSignature && text.endsWith(trimmedSignature)
+        ? text.slice(0, text.length - trimmedSignature.length)
+        : text;
+      const meaningful = files.length > 0
+        || String(data.get('subject')).trim().length > 0
+        || body.trim().length > 0
+        || addresses('to').length > 0
+        || addresses('cc').length > 0
+        || addresses('bcc').length > 0;
+      if (!meaningful) return;
+    }
+    if (attachmentBytes > MAX_ATTACHMENT_BYTES) {
+      setError('添付ファイルは合計 10 MB までです。');
+      return;
+    }
+    savingRef.current = true;
     setSaving(true);
     setError('');
+    savePromiseRef.current = (async () => {
+      try {
+        const attachments = await Promise.all(files.map(async (file) => ({
+          filename: file.name,
+          contentType: file.type || 'application/octet-stream',
+          data: await fileToBase64(file),
+        })));
+        const payload = {
+          from,
+          to: addresses('to'),
+          cc: addresses('cc'),
+          bcc: addresses('bcc'),
+          subject: String(data.get('subject')),
+          text: String(data.get('text')),
+          inReplyTo: initial?.inReplyTo,
+          // Always send the array so removing the last attachment clears it server-side.
+          attachments,
+        };
+        const currentDraftId = draftIdRef.current;
+        const result = currentDraftId
+          ? await api.updateDraft(mailbox.id, currentDraftId, payload)
+          : await api.createDraft(mailbox.id, payload);
+        draftIdRef.current = result.mailboxMessageId;
+        setSaveNote(auto ? '自動保存しました' : '下書きを保存しました');
+        setDirty(false);
+        clearAutosave();
+      } catch (err) { setError(err instanceof Error ? err.message : '下書きの保存に失敗しました。'); }
+    })();
     try {
-      const attachments = await Promise.all(files.map(async (file) => ({
-        filename: file.name,
-        contentType: file.type || 'application/octet-stream',
-        data: await fileToBase64(file),
-      })));
-      const payload = {
-        from,
-        to: addresses('to'),
-        cc: addresses('cc'),
-        bcc: addresses('bcc'),
-        subject: String(data.get('subject')),
-        text: String(data.get('text')),
-        // Always send the array so removing the last attachment clears it server-side.
-        attachments,
-      };
-      const result = draftId
-        ? await api.updateDraft(mailbox.id, draftId, payload)
-        : await api.createDraft(mailbox.id, payload);
-      setDraftId(result.mailboxMessageId);
-      setSaved(true);
-      setDirty(false);
-    } catch (err) { setError(err instanceof Error ? err.message : '下書きの保存に失敗しました。'); }
-    finally { setSaving(false); }
+      await savePromiseRef.current;
+    } finally {
+      savingRef.current = false;
+      savePromiseRef.current = null;
+      setSaving(false);
+    }
   }
   function addFiles(selected: File[]) {
     setFiles(previous => [...previous, ...selected]);
-    setSaved(false);
-    setDirty(true);
+    markDirty();
   }
   function removeFile(index: number) {
     setFiles(previous => previous.filter((_, position) => position !== index));
-    setDirty(true);
+    markDirty();
   }
   function markDirty() {
-    setSaved(false);
+    setSaveNote('');
     setDirty(true);
+    scheduleAutosave();
   }
   function requestClose() {
-    if (!sent && dirty && !window.confirm('入力内容を破棄して閉じますか？')) return;
+    clearAutosave();
+    if (!sent && dirty && !window.confirm('入力内容を破棄して閉じますか？')) {
+      scheduleAutosave();
+      return;
+    }
     onClose();
   }
 
@@ -191,7 +245,7 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
           <div className="compose-actions">
             <button className="primary" type="submit">{sending ? '送信中…' : 'メールを送信'}</button>
             <button type="button" onClick={() => void saveDraft()} disabled={saving}>{saving ? '保存中…' : '下書き保存'}</button>
-            {saved && <span className="muted" role="status">下書きを保存しました</span>}
+            {saveNote && <span className="muted" role="status">{saveNote}</span>}
           </div>
         </fieldset>
       </form>}
