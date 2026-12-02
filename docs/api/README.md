@@ -62,7 +62,8 @@ tenants, every other role is confined to the tenant in its session.
 - `POST /api/v1/messages/send` — Queues an outbound mail for SES (202 Accepted).
   - Body: `{ mailboxId, from?, to[], cc[]?, bcc[]?, subject, text, clientRequestId?,
     attachments?, draftMailboxMessageId?, inReplyTo? }`.
-  - `from` must be the mailbox address or one of its aliases.
+  - `from` must be the mailbox address or one of its aliases. The `From` header
+    carries the authenticated user's display name when set (`"Name" <addr>`).
   - `attachments`: `[{ filename, contentType, data(base64) }]` (max 20, 10 MB total);
     sent as `multipart/mixed`.
   - `inReplyTo` adds `In-Reply-To` / `References` (threading).

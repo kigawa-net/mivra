@@ -106,8 +106,17 @@ function attachmentPart(attachment: OutboundAttachment): string {
     `Content-Transfer-Encoding: base64\r\n\r\n${wrapped}\r\n`;
 }
 
+/** `From` header: display name when known, encoded for non-ASCII per RFC 2047. */
+function fromHeader(from: string, displayName?: string | null): string {
+  const address = headerValue(from, 'from');
+  const name = displayName?.trim();
+  if (!name) return `From: ${address}`;
+  const safe = headerValue(name.replace(/["\\]/g, ''), 'fromName');
+  return `From: ${/^[\x20-\x7e]*$/.test(safe) ? `"${safe}"` : encodedHeader(safe)} <${address}>`;
+}
+
 /** Preserve caller-provided MIME or construct a UTF-8 message from compose fields. */
-export function buildOutboundMime(body: Record<string, unknown>, from: string): string {
+export function buildOutboundMime(body: Record<string, unknown>, from: string, fromName?: string | null): string {
   const raw = optionalString(body.raw, 'raw');
   if (raw !== undefined) {
     if (!raw.trim()) throw new ValidationError('raw', 'raw must not be empty');
@@ -127,7 +136,7 @@ export function buildOutboundMime(body: Record<string, unknown>, from: string): 
   const text = optionalString(body.text ?? recipients.text, 'text');
   const html = optionalString(body.html ?? body.content, 'html');
   const headers = [
-    `From: ${headerValue(from, 'from')}`,
+    fromHeader(from, fromName),
     `To: ${to.join(', ')}`,
     ...(cc.length ? [`Cc: ${cc.join(', ')}`] : []),
     ...(bcc.length ? [`Bcc: ${bcc.join(', ')}`] : []),
