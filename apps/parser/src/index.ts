@@ -335,6 +335,52 @@ function extractFilename(disposition: string): string | null {
   return extractParameter(disposition, 'filename');
 }
 
+/** Store the auto-reply in the mailbox's Sent folder (best effort). */
+async function storeAutoReplyCopy(
+  env: Env,
+  mailbox: { id: string; tenant_id: string; address: string },
+  input: { raw: string; subject: string; to: string; body: string; inReplyTo: string | null; now: string }
+): Promise<void> {
+  const id = generateUuidV7();
+  const rawKey = StorageKeys.rawMessage(mailbox.tenant_id, id);
+  const bytes = new TextEncoder().encode(input.raw);
+  await putR2Object(env.MAIL_STORAGE, rawKey, input.raw, { contentType: 'message/rfc822' });
+  await putR2Object(
+    env.MAIL_STORAGE,
+    StorageKeys.messageBodyText(mailbox.tenant_id, id),
+    input.body,
+    { contentType: 'text/plain; charset=utf-8' }
+  );
+  await queries.insertMessage(env.DB, {
+    id,
+    tenant_id: mailbox.tenant_id,
+    r2_raw_key: rawKey,
+    message_id_header: /^Message-ID:\s*(<[^>]+>)/mi.exec(input.raw)?.[1] ?? null,
+    in_reply_to: input.inReplyTo ?? null,
+    subject: input.subject,
+    size_bytes: bytes.length,
+    parse_status: 'ready',
+    created_at: input.now,
+  });
+  await queries.insertMessageAddress(env.DB, {
+    id: generateUuidV7(), message_id: id, type: 'from', address: mailbox.address, display_name: null,
+  });
+  await queries.insertMessageAddress(env.DB, {
+    id: generateUuidV7(), message_id: id, type: 'to', address: input.to, display_name: null,
+  });
+  await queries.insertMailboxMessage(env.DB, {
+    id: generateUuidV7(),
+    mailbox_id: mailbox.id,
+    message_id: id,
+    folder: 'sent',
+    is_read: 1,
+    is_starred: 0,
+    deleted_at: null,
+    created_at: input.now,
+  });
+  await queries.incrementMailboxUsedBytes(env.DB, mailbox.id, bytes.length);
+}
+
 /**
  * Queue one auto-reply per receiving mailbox when its vacation responder is on.
  * Skips automated mail, the mailbox's own address, inactive tenants/mailboxes and
@@ -399,6 +445,22 @@ async function sendAutoReplies(
         queuedAt: now,
       });
       await queries.recordAutoReply(env.DB, mailbox.id, senderKey, now);
+      try {
+        await storeAutoReplyCopy(env, mailbox, {
+          raw,
+          subject: autoReplySubject(settings.subject, parseResult.subject),
+          to: sender,
+          body: settings.body,
+          inReplyTo: parseResult.messageIdHeader,
+          now,
+        });
+      } catch (error) {
+        console.error(JSON.stringify({
+          event: 'auto_reply_sent_copy_failed',
+          mailboxId: mailbox.id,
+          error: error instanceof Error ? error.message : String(error),
+        }));
+      }
       console.log(JSON.stringify({ event: 'auto_reply_queued', mailboxId: mailbox.id, sendJobId }));
     } catch (error) {
       console.error(JSON.stringify({

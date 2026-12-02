@@ -85,7 +85,7 @@ tenants, every other role is confined to the tenant in its session.
   (mailbox owner, tenant admin or platform admin). Enabling requires a non-empty
   body; subject is at most 200 chars, body 5000.
 - The parser replies at most once per sender per 24 hours, skips automated
-  messages, and does not store the reply in Sent.
+  messages, and stores a copy of the reply in Sent.
 
 ## Drafts
 

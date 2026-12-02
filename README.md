@@ -109,7 +109,7 @@ short toast announces new mail.
 The mailbox owner can enable a vacation auto-reply (`GET/PATCH
 /api/v1/mailboxes/:id/auto-reply`): the parser queues one reply per sender per 24
 hours, skips automated mail (`Auto-Submitted`, `Precedence: bulk`, `List-Id`, …)
-and does not create a Sent copy.
+and keeps a copy in Sent.
 
 Message actions in the list (mark read/unread, star, move to trash) — also
 available as star and read/unread buttons in the reader header — call

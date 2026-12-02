@@ -213,7 +213,8 @@ queues a normal send job through `SEND_QUEUE`:
   mailboxes and inactive tenants;
 - the subject falls back to `Re: <original subject>`, `In-Reply-To`/`References`
   carry the original Message-ID, and `Auto-Submitted: auto-replied` is set;
-- the reply is **not** copied to Sent; it only appears in SES delivery events;
+- a copy is stored in the mailbox's Sent folder (best effort; failures are logged as
+  `auto_reply_sent_copy_failed`);
 - `mivra-parser` needs the `SEND_QUEUE` producer binding (already in
   `apps/parser/wrangler.toml` for all environments).
 
