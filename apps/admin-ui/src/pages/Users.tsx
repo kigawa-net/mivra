@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { api, ROLES, type Status, type User } from '../api';
-import { EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
-import { errorText, usePagedList, useTenantContext } from '../hooks';
+import { BulkBar, EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
+import { errorText, runBatched, usePagedList, useTenantContext } from '../hooks';
 
 const STATUSES: readonly Status[] = ['active', 'suspended', 'deleted'];
 const blank = { oidc_issuer: '', oidc_subject: '', email: '', name: '', role: 'viewer' as string, tenant_id: '' };
@@ -43,9 +43,7 @@ export default function Users() {
     setError('');
     try {
       const ids = [...checked];
-      for (let index = 0; index < ids.length; index += 10) {
-        await Promise.all(ids.slice(index, index + 10).map((id) => api('PATCH', `/users/${id}`, { status: next })));
-      }
+      await runBatched(ids, (id) => api('PATCH', `/users/${id}`, { status: next }));
       setChecked(new Set());
       await list.reload();
     } catch (err) {
@@ -110,12 +108,11 @@ export default function Users() {
         <button className="primary" type="submit">作成</button>
       </form>
       <Notice error={error || list.error} />
-      {checked.size > 0 && <div className="bulk-bar" role="status">
-        <strong>{checked.size}件選択中</strong>
+      {checked.size > 0 && <BulkBar count={checked.size}>
         <button type="button" onClick={() => void bulkStatus('active')} disabled={bulkBusy}>有効化</button>
         <button type="button" className="danger" onClick={() => void bulkStatus('suspended')} disabled={bulkBusy}>停止</button>
         <button type="button" onClick={() => setChecked(new Set())} disabled={bulkBusy}>解除</button>
-      </div>}
+      </BulkBar>}
       <TableWrap>
         <table>
           <thead><tr>

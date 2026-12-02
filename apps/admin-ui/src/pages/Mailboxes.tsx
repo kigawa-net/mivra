@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { api, type Mailbox, type MailboxMember, type User } from '../api';
-import { EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
-import { errorText, usePagedList, useTenantContext } from '../hooks';
+import { BulkBar, EmptyState, LoadMore, Notice, PageHeader, SearchBox, StatusFilter, StatusSelect, TableWrap, TenantSelect } from '../components';
+import { errorText, runBatched, usePagedList, useTenantContext } from '../hooks';
 
 const STATUSES = ['active', 'disabled'] as const;
 const MEMBER_ROLES = ['owner', 'member', 'viewer'] as const;
@@ -24,11 +24,43 @@ export default function Mailboxes() {
   const [editingQuota, setEditingQuota] = useState<string | null>(null);
   const [quotaDraft, setQuotaDraft] = useState('');
   const [error, setError] = useState('');
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const run = async (action: () => Promise<unknown>) => {
     setError('');
-    try { await action(); } catch (err) { setError(errorText(err)); }
+    try { await action(); setChecked(new Set()); } catch (err) { setError(errorText(err)); }
   };
+
+  function toggleCheck(id: string) {
+    setChecked((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  function toggleCheckAll() {
+    setChecked((previous) => list.items.length > 0 && list.items.every((mailbox) => previous.has(mailbox.id))
+      ? new Set()
+      : new Set(list.items.map((mailbox) => mailbox.id)));
+  }
+  async function bulkStatus(next: 'active' | 'disabled') {
+    if (checked.size === 0) return;
+    if (next === 'disabled' && !window.confirm(`${checked.size} 件のメールボックスを停止しますか？`)) return;
+    setBulkBusy(true);
+    setError('');
+    try {
+      await runBatched([...checked], (id) => api('PATCH', `/mailboxes/${id}`, { status: next }));
+      setChecked(new Set());
+      await list.reload();
+    } catch (err) {
+      setError(errorText(err));
+      await list.reload();
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   const create = (e: FormEvent) => {
     e.preventDefault();
@@ -96,9 +128,9 @@ export default function Mailboxes() {
     <section>
       <PageHeader title="メールボックス" description="メールボックスの容量・状態・メンバーを管理します。" />
       <div className="list-filters">
-        <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setSelected(null); }} />
-        <SearchBox value={query} onChange={setQuery} onSearch={setSearch} placeholder="アドレスで検索" busy={list.loading} />
-        <StatusFilter value={statusFilter} options={STATUSES} onChange={setStatusFilter} />
+        <TenantSelect tenants={tenants.items} value={tenantId} onChange={(id) => { setTenantId(id); setSelected(null); setChecked(new Set()); }} />
+        <SearchBox value={query} onChange={setQuery} onSearch={(value) => { setSearch(value); setChecked(new Set()); }} placeholder="アドレスで検索" busy={list.loading} />
+        <StatusFilter value={statusFilter} options={STATUSES} onChange={(value) => { setStatusFilter(value); setChecked(new Set()); }} />
       </div>
       {tenantId && (
         <form className="inline-form" onSubmit={create}>
@@ -108,13 +140,21 @@ export default function Mailboxes() {
         </form>
       )}
       <Notice error={error || list.error} />
+      {checked.size > 0 && <BulkBar count={checked.size}>
+        <button type="button" onClick={() => void bulkStatus('active')} disabled={bulkBusy}>有効化</button>
+        <button type="button" className="danger" onClick={() => void bulkStatus('disabled')} disabled={bulkBusy}>停止</button>
+        <button type="button" onClick={() => setChecked(new Set())} disabled={bulkBusy}>解除</button>
+      </BulkBar>}
       {tenantId ? (
         <TableWrap>
           <table>
-            <thead><tr><th>アドレス</th><th>状態</th><th>使用量</th><th /></tr></thead>
+            <thead><tr>
+              <th className="check-col"><input type="checkbox" checked={list.items.length > 0 && list.items.every((m) => checked.has(m.id))} onChange={toggleCheckAll} disabled={list.loading || list.items.length === 0} aria-label="表示中のメールボックスをすべて選択" /></th>
+              <th>アドレス</th><th>状態</th><th>使用量</th><th /></tr></thead>
             <tbody>
               {list.items.map((m) => (
                 <tr key={m.id}>
+                  <td className="check-col"><input type="checkbox" checked={checked.has(m.id)} onChange={() => toggleCheck(m.id)} aria-label={`${m.address}を選択`} /></td>
                   <td>{m.address}</td>
                   <td><StatusSelect value={m.status} options={STATUSES} onChange={(s) => void setStatus(m.id, s)} /></td>
                   <td>
