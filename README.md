@@ -210,7 +210,9 @@ require an authenticated `platform_admin` session:
   no other mailbox references. Runs daily with the same cron.
 
 The admin SPA has a メンテナンス page that runs both maintenance endpoints manually
-(with a confirmation dialog) and shows the result counts.
+(with a confirmation dialog) and shows the result counts. Manual runs are recorded
+in the audit log as `maintenance.r2_sweep` / `maintenance.trash_purge` with the
+platform admin as the actor.
 
 List endpoints use cursor pagination (`?limit=&before_cursor=`) and return
 `{ items, nextCursor, hasMore }`. `GET /health` is unauthenticated and probes D1 (`database: ok|error`,

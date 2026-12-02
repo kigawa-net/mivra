@@ -716,11 +716,13 @@ describe('mivra-admin Worker', () => {
       });
       (env.MAIL_STORAGE as unknown as { list: typeof list }).list = list;
       vi.spyOn(queries, 'messageExists').mockResolvedValue(false);
+      const auditLog = vi.spyOn(queries, 'insertAuditLog').mockResolvedValue(undefined);
 
       const response = await request('/maintenance/r2-sweep', env, { method: 'POST' });
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({ scanned: 1, deleted: 1, kept: 0, failed: 0 });
       expect(del).toHaveBeenCalledWith(['tenants/t1/messages/m1/raw.eml']);
+      expect(auditLog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'maintenance.r2_sweep' }));
     });
 
     it('runs the sweep from the daily cron', async () => {
@@ -763,10 +765,12 @@ describe('mivra-admin Worker', () => {
         { id: 'mm-1', mailbox_id: 'mb-1', message_id: 'm-1', tenant_id: 't1', size_bytes: 100 },
       ]);
 
+      const auditLog = vi.spyOn(queries, 'insertAuditLog').mockResolvedValue(undefined);
       const response = await request('/maintenance/trash-purge', env, { method: 'POST' });
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({ retentionDays: 30, deleted: 1, messagesDeleted: 1 });
       expect(decrement).toHaveBeenCalledWith(expect.anything(), 'mb-1', 100);
+      expect(auditLog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'maintenance.trash_purge' }));
       expect(deleteMessage).toHaveBeenCalledWith(expect.anything(), 't1', 'm-1');
       expect(del).toHaveBeenCalledWith([
         'tenants/t1/messages/m-1/raw.eml',
