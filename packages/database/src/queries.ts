@@ -16,6 +16,7 @@ import type {
   SendJobRow,
   DeliveryEventRow,
   PushSubscriptionRow,
+  MailboxAutoReplyRow,
 } from './schema.js';
 
 /**
@@ -52,6 +53,10 @@ export type Queries = {
   deleteDomain: (db: D1Database, id: string) => Promise<void>;
   findMailboxByAddress: (db: D1Database, address: string) => Promise<MailboxRow | null>;
   findMailboxById: (db: D1Database, id: string) => Promise<MailboxRow | null>;
+  getMailboxAutoReply: (db: D1Database, mailboxId: string) => Promise<MailboxAutoReplyRow | null>;
+  upsertMailboxAutoReply: (db: D1Database, row: MailboxAutoReplyRow) => Promise<void>;
+  hasRecentAutoReply: (db: D1Database, mailboxId: string, recipient: string, since: string) => Promise<boolean>;
+  recordAutoReply: (db: D1Database, mailboxId: string, recipient: string, sentAt: string) => Promise<void>;
   getMailboxesForUser: (db: D1Database, userId: string) => Promise<(MailboxRow & { member_role: MailboxMemberRow['role'] })[]>;
   getMailboxesForTenantUser: (
     db: D1Database,
@@ -389,6 +394,39 @@ export const queries: Queries = {
 
   async findMailboxById(db: D1Database, id: string): Promise<MailboxRow | null> {
     return await db.prepare('SELECT * FROM mailboxes WHERE id = ?').bind(id).first<MailboxRow>();
+  },
+
+  async getMailboxAutoReply(db: D1Database, mailboxId: string): Promise<MailboxAutoReplyRow | null> {
+    return await db.prepare('SELECT * FROM mailbox_auto_replies WHERE mailbox_id = ?')
+      .bind(mailboxId)
+      .first<MailboxAutoReplyRow>();
+  },
+
+  async upsertMailboxAutoReply(db: D1Database, row: MailboxAutoReplyRow): Promise<void> {
+    await db.prepare(
+      `INSERT INTO mailbox_auto_replies (mailbox_id, enabled, subject, body, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(mailbox_id) DO UPDATE SET
+         enabled = excluded.enabled,
+         subject = excluded.subject,
+         body = excluded.body,
+         updated_at = excluded.updated_at`
+    ).bind(row.mailbox_id, row.enabled, row.subject, row.body, row.updated_at).run();
+  },
+
+  async hasRecentAutoReply(db: D1Database, mailboxId: string, recipient: string, since: string): Promise<boolean> {
+    const row = await db.prepare(
+      'SELECT 1 AS present FROM auto_reply_log WHERE mailbox_id = ? AND recipient = ? AND last_sent_at >= ? LIMIT 1'
+    ).bind(mailboxId, recipient, since).first<{ present: number }>();
+    return Boolean(row);
+  },
+
+  async recordAutoReply(db: D1Database, mailboxId: string, recipient: string, sentAt: string): Promise<void> {
+    await db.prepare(
+      `INSERT INTO auto_reply_log (mailbox_id, recipient, last_sent_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(mailbox_id, recipient) DO UPDATE SET last_sent_at = excluded.last_sent_at`
+    ).bind(mailboxId, recipient, sentAt).run();
   },
 
   async getMailboxesForUser(

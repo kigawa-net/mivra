@@ -871,3 +871,61 @@ describe('signature', () => {
     expect(update).not.toHaveBeenCalled();
   });
 });
+
+describe('auto-reply settings', () => {
+  const mailbox = {
+    id: 'box-1', tenant_id: 'tenant-b', domain_id: 'domain', address: 'me@example.com',
+    quota_bytes: 1000, used_bytes: 0, status: 'active', created_at: '', updated_at: '',
+  };
+
+  function allow(memberRole: 'owner' | 'member' | null = 'owner') {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue(memberRole as never);
+    vi.spyOn(queries, 'getMailboxAutoReply').mockResolvedValue(null);
+  }
+
+  function getSettings() {
+    return handleApiRequest(new Request('https://mail.example.com/api/v1/mailboxes/box-1/auto-reply'), env);
+  }
+
+  function patchSettings(body: unknown) {
+    return handleApiRequest(new Request('https://mail.example.com/api/v1/mailboxes/box-1/auto-reply', {
+      method: 'PATCH', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
+    }), env);
+  }
+
+  it('returns defaults when nothing is configured', async () => {
+    allow();
+    vi.spyOn(queries, 'getMailboxAutoReply').mockResolvedValue(null);
+    session('mailbox_owner', 'tenant-b');
+    const response = await getSettings();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, data: { enabled: false, subject: '', body: '' } });
+  });
+
+  it('saves settings for the mailbox owner', async () => {
+    allow('owner');
+    vi.spyOn(queries, 'getMailboxAutoReply').mockResolvedValue(null);
+    const upsert = vi.spyOn(queries, 'upsertMailboxAutoReply').mockResolvedValue(undefined);
+    session('mailbox_owner', 'tenant-b');
+
+    const response = await patchSettings({ enabled: true, subject: 'Out of office', body: 'Back tomorrow.' });
+    expect(response.status).toBe(200);
+    expect(upsert).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      mailbox_id: 'box-1', enabled: 1, subject: 'Out of office', body: 'Back tomorrow.',
+    }));
+  });
+
+  it('rejects a member, an enabled empty body and another tenant', async () => {
+    allow('member');
+    session('mailbox_owner', 'tenant-b');
+    expect((await patchSettings({ enabled: true, body: 'x' })).status).toBe(403);
+
+    allow('owner');
+    session('mailbox_owner', 'tenant-b');
+    expect((await patchSettings({ enabled: true, body: '   ' })).status).toBe(400);
+
+    session('mailbox_member', 'tenant-a');
+    expect((await getSettings()).status).toBe(403);
+  });
+});

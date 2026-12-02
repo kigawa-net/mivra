@@ -1,7 +1,7 @@
 import { jsonResponse, successResponse, paginateResults, formatErrorResponse } from '@mivra/api';
 import { queries } from '@mivra/database';
 import { generateUuidV7, NotFoundError, ForbiddenError, ValidationError, RateLimitError } from '@mivra/domain';
-import { canReadMailbox, canSendMailbox, canAccessTenant, serializeSessionCookie } from '@mivra/auth';
+import { canReadMailbox, canSendMailbox, canManageMailbox, canAccessTenant, serializeSessionCookie } from '@mivra/auth';
 import { StorageKeys, getR2ObjectText, putR2Object } from '@mivra/storage';
 import { requireAuth } from './middleware/auth.js';
 import { buildOutboundMime, parseAttachments } from './send-mime.js';
@@ -694,6 +694,66 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       }
 
       return successResponse({ deleted: rows.length, remaining: await queries.countTrashMessages(env.DB, mailboxId) });
+    }
+
+    // 3d2. Vacation auto-reply settings: GET/PATCH /api/v1/mailboxes/:id/auto-reply
+    const autoReplyMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/auto-reply$/);
+    if (autoReplyMatch && (method === 'GET' || method === 'PATCH')) {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const mailboxId = autoReplyMatch[1];
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canReadMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+
+      const current = await queries.getMailboxAutoReply(env.DB, mailbox.id);
+      if (method === 'GET') {
+        return successResponse({
+          enabled: Boolean(current?.enabled),
+          subject: current?.subject ?? '',
+          body: current?.body ?? '',
+        });
+      }
+
+      if (!canManageMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have permission to change this setting.');
+      }
+      const payload: unknown = await request.json().catch(() => null);
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw new ValidationError('body', 'Request body must be a JSON object');
+      }
+      const body = payload as Record<string, unknown>;
+      if (typeof body.enabled !== 'boolean') {
+        throw new ValidationError('enabled', 'enabled must be a boolean');
+      }
+      const subject = body.subject === undefined || body.subject === null ? null : body.subject;
+      if (subject !== null && (typeof subject !== 'string' || subject.length > 200)) {
+        throw new ValidationError('subject', 'subject must be a string of at most 200 characters');
+      }
+      const text = body.body;
+      if (typeof text !== 'string' || text.length > 5000) {
+        throw new ValidationError('body', 'body must be a string of at most 5000 characters');
+      }
+      if (body.enabled && !text.trim()) {
+        throw new ValidationError('body', 'body must not be empty while auto-reply is enabled');
+      }
+
+      await queries.upsertMailboxAutoReply(env.DB, {
+        mailbox_id: mailbox.id,
+        enabled: body.enabled ? 1 : 0,
+        subject: typeof subject === 'string' && subject.trim() ? subject.trim() : null,
+        body: text,
+        updated_at: new Date().toISOString(),
+      });
+      return successResponse({ enabled: body.enabled, subject: subject ?? '', body: text });
     }
 
     // 3e. Drafts: POST /api/v1/mailboxes/:id/drafts (create), PATCH .../drafts/:mailboxMessageId (update)

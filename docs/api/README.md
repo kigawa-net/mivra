@@ -76,6 +76,15 @@ tenants, every other role is confined to the tenant in its session.
   `queued`, removes its Sent-folder copy and outbound R2 object. Returns 400 once
   delivery has started and 403 for another tenant.
 
+## Vacation auto-reply
+
+- `GET /api/v1/mailboxes/:id/auto-reply` — `{ enabled, subject, body }` (any reader).
+- `PATCH /api/v1/mailboxes/:id/auto-reply` — `{ enabled, subject?, body }`
+  (mailbox owner, tenant admin or platform admin). Enabling requires a non-empty
+  body; subject is at most 200 chars, body 5000.
+- The parser replies at most once per sender per 24 hours, skips automated
+  messages, and does not store the reply in Sent.
+
 ## Drafts
 
 - `POST /api/v1/mailboxes/:id/drafts` — Create:

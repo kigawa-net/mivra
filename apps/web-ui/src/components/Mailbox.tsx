@@ -4,6 +4,7 @@ import { api, type Mail, type Mailbox as MailboxInfo, type User } from '../api/c
 import { formatBytes, listDate, senderLabel } from '../format';
 import { useResource } from '../hooks/useResource';
 import { usePushSubscription } from '../hooks/usePushSubscription';
+import { AutoReply } from './AutoReply';
 import { Compose, type ComposeDraft } from './Compose';
 import { Icon, type IconName } from './Icon';
 import { MessageView } from './MessageView';
@@ -24,6 +25,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const currentFolder = FOLDERS.find(item => item.key === folder)!;
   const mailbox = mailboxes.find(item => item.id === mailboxId) ?? mailboxes[0];
   const [composing, setComposing] = useState(false);
+  const [autoReplyOpen, setAutoReplyOpen] = useState(false);
   const [reply, setReply] = useState<ComposeDraft | null>(null);
   const [draft, setDraft] = useState<(ComposeDraft & { mailboxMessageId: string }) | null>(null);
   const [revision, setRevision] = useState(0);
@@ -128,6 +130,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const selectedMails = items.filter(item => checked.has(item.id));
   const allSelectedStarred = selectedMails.length > 0 && selectedMails.every(item => item.is_starred);
   const canSend = user.role === 'platform_admin' || mailbox.member_role === 'owner' || mailbox.member_role === 'member';
+  const canManage = user.role === 'platform_admin' || user.role === 'tenant_admin' || mailbox.member_role === 'owner';
   const unreadTotal = counts ? Object.values(counts).reduce((total, count) => total + (count || 0), 0) : 0;
   const quotaPercent = mailbox.quota_bytes > 0
     ? Math.min(100, Math.round((mailbox.used_bytes / mailbox.quota_bytes) * 100))
@@ -286,6 +289,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         })));
       setComposing(false);
       setReply(null);
+      setAutoReplyOpen(false);
       setDraft({
         mailboxMessageId: mail.id,
         from: fromAddress ?? mailbox.address,
@@ -347,7 +351,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     } catch (err) { setPagingError(err instanceof Error ? err.message : '読み込みに失敗しました。'); }
     finally { setPaging(false); }
   }
-  const clearCompose = () => { setComposing(false); setReply(null); setDraft(null); };
+  const clearCompose = () => { setComposing(false); setReply(null); setDraft(null); setAutoReplyOpen(false); };
   const selectFolder = (key: string) => {
     clearCompose();
     setOlder([]);
@@ -362,8 +366,9 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     <aside className="sidebar">
       <p className="eyebrow">WORKSPACE</p><h2>メールボックス</h2>
       <nav aria-label="メールボックス">{mailboxes.map(item => <Link key={item.id} className={`mailbox-link ${item.id === mailbox.id ? 'selected' : ''}`} to={`/mailboxes/${encodeURIComponent(item.id)}`} aria-current={item.id === mailbox.id ? 'page' : undefined}><span className="at" aria-hidden="true">＠</span>{item.address}</Link>)}</nav>
-      <button className="primary compose-button" disabled={!canSend} onClick={() => { setReply(null); setDraft(null); setComposing(true); }}><Icon name="plus" size={16} />新しいメール</button>
+      <button className="primary compose-button" disabled={!canSend} onClick={() => { setAutoReplyOpen(false); setReply(null); setDraft(null); setComposing(true); }}><Icon name="plus" size={16} />新しいメール</button>
       {!canSend && <small className="muted">このメールボックスは閲覧専用です。</small>}
+      {canManage && <button type="button" className="auto-reply-button" onClick={() => { clearCompose(); setAutoReplyOpen(true); }}><Icon name="settings" size={14} />不在通知</button>}
       <nav className="folders" aria-label="フォルダー">{FOLDERS.map(item => <button
         key={item.key}
         type="button"
@@ -422,7 +427,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         <button type="button" onClick={applyAdvanced}>絞り込む</button>
         <button type="button" onClick={clearAdvanced}>条件をクリア</button>
       </div>}
-      {(composing || reply || draft) ? <Compose
+      {autoReplyOpen ? <AutoReply mailbox={mailbox} onClose={() => setAutoReplyOpen(false)} /> : (composing || reply || draft) ? <Compose
         mailbox={mailbox}
         fromOptions={fromOptions}
         aliasesError={aliasesError ?? null}
