@@ -18,6 +18,20 @@ describe('outbound MIME construction', () => {
     expect(Buffer.from(encoded.trim(), 'base64').toString('utf8')).toBe('本文\r\n二行目');
   });
 
+  it('adds the sender display name to the From header', () => {
+    const ascii = buildOutboundMime({ to: ['user@example.com'], subject: 'hi', text: 'body' }, 'sender@example.com', 'John Doe');
+    expect(ascii).toContain('From: "John Doe" <sender@example.com>');
+
+    const utf8 = buildOutboundMime({ to: ['user@example.com'], subject: 'hi', text: 'body' }, 'sender@example.com', '山田 太郎');
+    expect(utf8).toMatch(/From: =\?UTF-8\?B\?[^?]+\?= <sender@example\.com>/);
+    expect(utf8).not.toContain('From: 山田');
+  });
+
+  it('keeps a bare From when no display name is known', () => {
+    const mime = buildOutboundMime({ to: ['user@example.com'], subject: 'hi', text: 'body' }, 'sender@example.com', null);
+    expect(mime).toContain('From: sender@example.com\r\n');
+  });
+
   it('builds alternative parts with folded base64, optional recipients and custom headers', () => {
     const mime = buildOutboundMime({ to: ['user@example.com'], cc: ['cc@example.com'], bcc: ['bcc@example.com'],
       text: 'a'.repeat(150), html: '<p>HTML</p>', headers: { 'X-Tracking-ID': 'tracking-id' } }, 'sender@example.com');

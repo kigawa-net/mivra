@@ -999,7 +999,9 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         }
       }
 
-      const rawMime = buildOutboundMime(body, fromAddress);
+      // Use the sender's profile name in the From header; a lookup failure must not block mail.
+      const sender = await queries.findUserById(env.DB, session.userId).catch(() => null);
+      const rawMime = buildOutboundMime(body, fromAddress, sender?.name ?? null);
 
       // A queued job must always have its MIME available to the sender.
       await putR2Object(

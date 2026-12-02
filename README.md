@@ -118,7 +118,8 @@ suggests recipients from the tenant's mail history
 that history). The reader can add the sender to the address book with one click (the button is hidden when the address is already a contact). The address book is managed through
 `GET/POST /api/v1/contacts`, `PATCH/DELETE /api/v1/contacts/:id` (personal, per user). Aliases usable
 as the sender come from `GET /api/v1/mailboxes/:id/aliases`; the composer lets
-you pick the From (`mailbox.address` or one of its aliases) and `POST
+you pick the From (`mailbox.address` or one of its aliases), and the composed
+`From` header uses the sender's profile name when one is set. `POST
 /api/v1/messages/send` accepts the same `from` (drafts also store `from`, and a
 send from a draft without `from` keeps the draft's From). A raw MIME `send`
 must also carry a From that belongs to the mailbox. Sends are limited to 100 per

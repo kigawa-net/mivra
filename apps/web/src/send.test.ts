@@ -21,6 +21,7 @@ function setup() {
   const insert = vi.spyOn(queries, 'insertSendJob').mockResolvedValue(undefined);
   const countSends = vi.spyOn(queries, 'countSendJobsSince').mockResolvedValue(0);
   vi.spyOn(queries, 'findTenantById').mockResolvedValue({ id: 'tenant', status: 'active' } as never);
+  vi.spyOn(queries, 'findUserById').mockResolvedValue({ id: 'user', name: 'Sender Name' } as never);
   const insertMessage = vi.spyOn(queries, 'insertMessage').mockResolvedValue(undefined);
   const insertAddress = vi.spyOn(queries, 'insertMessageAddress').mockResolvedValue(undefined);
   const insertMailboxMessage = vi.spyOn(queries, 'insertMailboxMessage').mockResolvedValue(undefined);
@@ -52,6 +53,14 @@ describe('send endpoint MIME persistence', () => {
     expect(((await response.clone().json()) as { data: { undoSeconds: number } }).data.undoSeconds).toBe(10);
     expect(put.mock.invocationCallOrder[0]).toBeLessThan(insert.mock.invocationCallOrder[0]);
     expect(insert.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0]);
+  });
+
+  it('puts the sender profile name in the From header', async () => {
+    const { env, request, put } = setup();
+    const response = await handleApiRequest(request({ mailboxId: 'mailbox', to: ['user@example.com'], subject: 'hi', text: 'body' }), env);
+    expect(response.status).toBe(202);
+    const raw = put.mock.calls[0][1] as string;
+    expect(raw).toContain('From: "Sender Name" <sender@example.com>');
   });
 
   it('does not create or enqueue a job when R2 persistence fails', async () => {
@@ -174,7 +183,7 @@ describe('send as alias', () => {
       mailboxId: 'mailbox', from: 'sender@example.com', to: ['a@example.com'], subject: 'hi', text: 'hello',
     }), env);
     expect(response.status).toBe(202);
-    expect(String(put.mock.calls[0][1])).toContain('From: sender@example.com');
+    expect(String(put.mock.calls[0][1])).toContain('<sender@example.com>');
   });
 
   it('accepts an alias of the mailbox as from', async () => {
@@ -186,7 +195,7 @@ describe('send as alias', () => {
       mailboxId: 'mailbox', from: 'info@example.com', to: ['a@example.com'], subject: 'hi', text: 'hello',
     }), env);
     expect(response.status).toBe(202);
-    expect(String(put.mock.calls[0][1])).toContain('From: info@example.com');
+    expect(String(put.mock.calls[0][1])).toContain('<info@example.com>');
     expect(insertAddress.mock.calls[0][1]).toMatchObject({ type: 'from', address: 'info@example.com' });
   });
 
