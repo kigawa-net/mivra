@@ -78,7 +78,8 @@ keeps working); it can be enforced once the browser console shows no violations.
 
 The message list shows the From address; the search box (`?q=`) matches the
 subject or the From address/display name across every folder. Attachments are
-downloaded from `GET /api/v1/messages/:id/attachments/:attachmentId`. The reader
+downloaded from `GET /api/v1/messages/:id/attachments/:attachmentId`; image and
+text attachments can also be previewed in place. The reader
 has 返信 / 全員に返信 / 転送 buttons that open the composer prefilled (recipients,
 `Re:`/`Fwd:` subject and a quoted body); replies also send `In-Reply-To` and
 `References` so other clients can thread them; inbound mail keeps those headers in
