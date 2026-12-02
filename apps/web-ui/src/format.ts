@@ -33,3 +33,29 @@ export function formatBytes(bytes: number): string {
   if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${Math.round(bytes)} B`;
 }
+
+export interface HighlightPart {
+  text: string;
+  match: boolean;
+}
+
+/** Split text into alternating plain/matched parts for case-insensitive highlighting. */
+export function highlightParts(text: string, query: string): HighlightPart[] {
+  const needle = query.trim();
+  if (!needle) return [{ text, match: false }];
+  const lowered = text.toLowerCase();
+  const target = needle.toLowerCase();
+  const parts: HighlightPart[] = [];
+  let index = 0;
+  for (;;) {
+    const hit = lowered.indexOf(target, index);
+    if (hit === -1) {
+      if (index < text.length) parts.push({ text: text.slice(index), match: false });
+      break;
+    }
+    if (hit > index) parts.push({ text: text.slice(index, hit), match: false });
+    parts.push({ text: text.slice(hit, hit + target.length), match: true });
+    index = hit + target.length;
+  }
+  return parts.length ? parts : [{ text, match: false }];
+}
