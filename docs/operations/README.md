@@ -200,6 +200,29 @@ the free tier), and $0 for inbound.
   pnpm --filter mivra-sender exec wrangler tail
   ```
 
+## Trash retention
+
+The admin Worker's daily cron also deletes messages that have been in the trash
+longer than `TRASH_RETENTION_DAYS` (default 30, set to `0` to disable). The clock
+starts when a message is moved to the trash (`mailbox_messages.trashed_at`), not
+when it arrived; moving it out of the trash clears the stamp. Legacy rows that
+were already in the trash before migration 009 have `trashed_at = NULL` and are
+never purged automatically.
+
+- Up to 200 placements per run (oldest first). Placements are removed and the
+  mailbox's `used_bytes` is reduced; the message row and its R2 objects (raw,
+  text/HTML body, attachments) are only removed when no other mailbox still holds
+  it.
+- R2 failures are logged (`trash_retention_r2_failed`); the message rows are already
+  gone, so the daily R2 orphan sweep finishes the cleanup.
+- Manual run (platform_admin):
+
+```bash
+curl -X POST https://mivra-admin.kigawa.net/maintenance/trash-purge \
+  --cookie "mivra_session=<platform_admin session>"
+# => {"retentionDays":30,"deleted":2,"messagesDeleted":2}
+```
+
 ## Orphaned R2 object sweep
 
 Deleting a message removes its D1 rows first and then its R2 objects; a failed R2

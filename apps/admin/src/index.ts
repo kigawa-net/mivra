@@ -34,6 +34,8 @@ export interface Env {
   R2_SWEEP_MIN_AGE_HOURS?: string;
   /** R2 orphan sweep: list at most this many objects per run (default 500). */
   R2_SWEEP_MAX_OBJECTS?: string;
+  /** Days a message may stay in the trash before the daily purge deletes it (default 30, 0 disables). */
+  TRASH_RETENTION_DAYS?: string;
   KEYCLOAK_ISSUER_URL?: string;
   KEYCLOAK_CLIENT_ID?: string;
   KEYCLOAK_CLIENT_SECRET?: string;
@@ -182,6 +184,51 @@ async function runR2Sweep(env: Env) {
       error: error instanceof Error ? error.message : String(error),
     })),
   });
+}
+
+/** Deletes trash placements older than TRASH_RETENTION_DAYS and frees their messages/R2 objects. */
+async function runTrashPurge(env: Env) {
+  const days = Number.parseInt(env.TRASH_RETENTION_DAYS ?? '', 10);
+  const retentionDays = Number.isFinite(days) && days >= 0 ? days : 30;
+  if (retentionDays === 0) {
+    return { retentionDays, deleted: 0, messagesDeleted: 0 };
+  }
+
+  const cutoff = new Date(Date.now() - retentionDays * 86_400_000).toISOString();
+  const rows = await queries.listExpiredTrash(env.DB, cutoff, 200);
+  const objectKeys = new Set<string>();
+  let messagesDeleted = 0;
+
+  for (const row of rows) {
+    await queries.deleteMailboxMessage(env.DB, row.id);
+    await queries.decrementMailboxUsedBytes(env.DB, row.mailbox_id, row.size_bytes);
+
+    const remaining = await queries.countMailboxMessagesForMessage(env.DB, row.message_id);
+    if (remaining > 0) continue;
+    const message = await queries.findMessageById(env.DB, row.message_id, row.tenant_id);
+    if (!message) continue;
+    const attachments = await queries.findMessageAttachments(env.DB, message.id);
+    await queries.deleteMessage(env.DB, row.tenant_id, message.id);
+    objectKeys.add(StorageKeys.rawMessage(row.tenant_id, message.id));
+    objectKeys.add(StorageKeys.messageBodyText(row.tenant_id, message.id));
+    objectKeys.add(StorageKeys.messageBodyHtml(row.tenant_id, message.id));
+    for (const attachment of attachments) objectKeys.add(attachment.r2_key);
+    messagesDeleted += 1;
+  }
+
+  if (objectKeys.size > 0) {
+    try {
+      await env.MAIL_STORAGE.delete([...objectKeys]);
+    } catch (error) {
+      // Rows are gone; the daily R2 orphan sweep picks the objects up later.
+      console.error(JSON.stringify({
+        event: 'trash_retention_r2_failed',
+        error: error instanceof Error ? error.message : String(error),
+      }));
+    }
+  }
+
+  return { retentionDays, deleted: rows.length, messagesDeleted };
 }
 
 const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
@@ -347,6 +394,17 @@ export default {
           }));
         })
     );
+    // Trash retention: delete what has been in the trash longer than the configured window.
+    ctx.waitUntil(
+      runTrashPurge(env)
+        .then((result) => log('admin_trash_purged', { ...result }))
+        .catch((error: unknown) => {
+          console.error(JSON.stringify({
+            event: 'admin_trash_purge_failed',
+            error: error instanceof Error ? error.message : String(error),
+          }));
+        })
+    );
   },
 
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -420,6 +478,11 @@ export default {
       if (request.method === 'POST' && pathname === '/maintenance/r2-sweep') {
         const result = await runR2Sweep(env);
         log('admin_r2_sweep', { ...result, trigger: 'manual' });
+        return jsonResponse(result);
+      }
+      if (request.method === 'POST' && pathname === '/maintenance/trash-purge') {
+        const result = await runTrashPurge(env);
+        log('admin_trash_purged', { ...result, trigger: 'manual' });
         return jsonResponse(result);
       }
       if (request.method === 'GET' && pathname === '/audit') {

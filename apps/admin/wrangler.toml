@@ -41,6 +41,7 @@ KEYCLOAK_ISSUER_URL = "http://localhost:8080/realms/kigawa-net"
 KEYCLOAK_CLIENT_ID = "mivra-admin"
 COOKIE_NAME = "mivra_session"
 SESSION_SECRET = "dev-session-secret-change-me"
+TRASH_RETENTION_DAYS = "30"
 
 # Staging Environment
 [env.staging]
@@ -56,6 +57,7 @@ KEYCLOAK_ISSUER_URL = "https://user.kigawa.net/realms/kigawa-net"
 KEYCLOAK_CLIENT_ID = "mivra-admin"
 COOKIE_NAME = "mivra_session_staging"
 AUDIT_RETENTION_DAYS = "180"
+TRASH_RETENTION_DAYS = "30"
 # SESSION_SECRET is a Worker secret (wrangler secret put SESSION_SECRET --env staging).
 
 [[env.staging.d1_databases]]
@@ -88,6 +90,7 @@ COOKIE_NAME = "mivra_session"
 GITHUB_OIDC_REPOSITORY = "project-fusha/infra"
 GITHUB_OIDC_REF = "refs/heads/main"
 AUDIT_RETENTION_DAYS = "180"
+TRASH_RETENTION_DAYS = "30"
 # SESSION_SECRET is a Worker secret (wrangler secret put SESSION_SECRET --env production),
 # shared with the web Worker. Never commit its value.
 

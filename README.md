@@ -193,6 +193,9 @@ require an authenticated `platform_admin` session:
   whose message / send-job row no longer exists (bounded; objects newer than 24 h
   are never touched). The same sweep runs daily after the audit prune
   (`R2_SWEEP_MIN_AGE_HOURS`, `R2_SWEEP_MAX_OBJECTS` override the defaults).
+- Maintenance: `POST /maintenance/trash-purge` — deletes trash placements older
+  than `TRASH_RETENTION_DAYS` (default 30; 0 disables) and frees messages/R2 objects
+  no other mailbox references. Runs daily with the same cron.
 
 List endpoints use cursor pagination (`?limit=&before_cursor=`) and return
 `{ items, nextCursor, hasMore }`. `GET /health` is unauthenticated and probes D1 (`database: ok|error`,

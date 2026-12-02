@@ -722,6 +722,79 @@ describe('mivra-admin Worker', () => {
     });
   });
 
+  describe('trash retention', () => {
+    function mockExpired(rows: unknown[]) {
+      vi.spyOn(queries, 'listExpiredTrash').mockResolvedValue(rows as never);
+      vi.spyOn(queries, 'deleteMailboxMessage').mockResolvedValue(undefined);
+      const decrement = vi.spyOn(queries, 'decrementMailboxUsedBytes').mockResolvedValue(undefined);
+      vi.spyOn(queries, 'countMailboxMessagesForMessage').mockResolvedValue(0);
+      vi.spyOn(queries, 'findMessageById').mockResolvedValue({ id: 'm-1', tenant_id: 't1' } as never);
+      vi.spyOn(queries, 'findMessageAttachments').mockResolvedValue([
+        { id: 'att-1', r2_key: 'tenants/t1/messages/m-1/attachments/att-1' },
+      ] as never);
+      const deleteMessage = vi.spyOn(queries, 'deleteMessage').mockResolvedValue(undefined);
+      return { decrement, deleteMessage };
+    }
+
+    it('purges expired trash and its R2 objects', async () => {
+      const { env, del } = setup();
+      const { decrement, deleteMessage } = mockExpired([
+        { id: 'mm-1', mailbox_id: 'mb-1', message_id: 'm-1', tenant_id: 't1', size_bytes: 100 },
+      ]);
+
+      const response = await request('/maintenance/trash-purge', env, { method: 'POST' });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ retentionDays: 30, deleted: 1, messagesDeleted: 1 });
+      expect(decrement).toHaveBeenCalledWith(expect.anything(), 'mb-1', 100);
+      expect(deleteMessage).toHaveBeenCalledWith(expect.anything(), 't1', 'm-1');
+      expect(del).toHaveBeenCalledWith([
+        'tenants/t1/messages/m-1/raw.eml',
+        'tenants/t1/messages/m-1/body.txt',
+        'tenants/t1/messages/m-1/body.html',
+        'tenants/t1/messages/m-1/attachments/att-1',
+      ]);
+    });
+
+    it('keeps the message row while another mailbox still holds it', async () => {
+      const { env } = setup();
+      const { deleteMessage } = mockExpired([
+        { id: 'mm-1', mailbox_id: 'mb-1', message_id: 'm-1', tenant_id: 't1', size_bytes: 100 },
+      ]);
+      vi.spyOn(queries, 'countMailboxMessagesForMessage').mockResolvedValue(1);
+
+      const response = await request('/maintenance/trash-purge', env, { method: 'POST' });
+      expect(await response.json()).toMatchObject({ deleted: 1, messagesDeleted: 0 });
+      expect(deleteMessage).not.toHaveBeenCalled();
+    });
+
+    it('can be disabled with TRASH_RETENTION_DAYS=0', async () => {
+      const { env, del } = setup();
+      const list = vi.spyOn(queries, 'listExpiredTrash').mockResolvedValue([]);
+
+      const response = await request('/maintenance/trash-purge', { ...env, TRASH_RETENTION_DAYS: '0' }, { method: 'POST' });
+      expect(await response.json()).toMatchObject({ retentionDays: 0, deleted: 0 });
+      expect(list).not.toHaveBeenCalled();
+      expect(del).not.toHaveBeenCalled();
+    });
+
+    it('runs from the daily cron with the configured window', async () => {
+      const { env } = setup();
+      const list = vi.spyOn(queries, 'listExpiredTrash').mockResolvedValue([]);
+      vi.spyOn(queries, 'deleteAuditLogBefore').mockResolvedValue(undefined);
+      (env.MAIL_STORAGE as unknown as { list: ReturnType<typeof vi.fn> }).list = vi.fn().mockResolvedValue({ objects: [], truncated: false });
+      const waiting: Promise<unknown>[] = [];
+      await worker.scheduled({} as ScheduledController, { ...env, TRASH_RETENTION_DAYS: '7' }, {
+        waitUntil: (promise: Promise<unknown>) => { waiting.push(promise); },
+        passThroughOnException: () => undefined,
+      } as unknown as ExecutionContext);
+      await Promise.all(waiting);
+      const cutoff = list.mock.calls[0][1] as string;
+      const ageDays = (Date.now() - Date.parse(cutoff)) / 86_400_000;
+      expect(ageDays).toBeGreaterThan(6.9);
+      expect(ageDays).toBeLessThan(7.1);
+    });
+  });
+
   describe('dashboard stats', () => {
     it('returns platform-wide counts', async () => {
       const { env } = setup();
