@@ -41,7 +41,7 @@ export function MessageView({ id, mailboxId, selfAddress, aliasAddresses, isRead
     ]);
     return { details, body, thread };
   }, [id]);
-  const { data, loading, error } = useResource(load);
+  const { data, loading, error } = useResource(load, id);
   async function toggleHtml() {
     if (showHtml) {
       setShowHtml(false);

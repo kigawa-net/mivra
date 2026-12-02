@@ -45,7 +45,7 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
   const loadAliases = useCallback((signal: AbortSignal): Promise<MailboxAlias[]> =>
     propFromOptions ? Promise.resolve([]) : api.aliases(mailbox.id, signal),
   [mailbox.id, propFromOptions]);
-  const { data: aliases, error: ownAliasesError } = useResource(loadAliases);
+  const { data: aliases, error: ownAliasesError } = useResource(loadAliases, mailbox.id);
   useEffect(() => { setFrom(initial?.from ?? mailbox.address); }, [initial?.from, mailbox.address]);
   const fromOptions = propFromOptions ?? [mailbox.address, ...(aliases ?? []).map((a) => a.source_address)];
   const aliasesError = propAliasesError ?? ownAliasesError;
