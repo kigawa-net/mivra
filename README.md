@@ -244,3 +244,15 @@ The UI supports mailbox/folder browsing, older messages, plain-text message bodi
 attachment metadata, and sending email through the existing queue API. Attachments
 cannot be downloaded through the current API. A send confirmation means the job
 was queued, not that delivery has completed.
+
+## License
+
+Mivra is free software licensed under the **GNU Affero General Public License v3.0
+or later** (AGPL-3.0-or-later). See [LICENSE](./LICENSE) for the full text.
+
+Copyright (C) 2026 kigawa-net
+
+Because Mivra is offered as a network service, section 13 of the AGPL applies:
+if you run a modified version for remote users, you must offer them the
+Corresponding Source of your version. Running an unmodified copy requires no
+additional action.

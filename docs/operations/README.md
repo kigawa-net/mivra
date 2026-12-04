@@ -7,7 +7,7 @@ The deploy workflow sends every push to `main` and `develop` to the `staging` Gi
 | Secret | Meaning |
 | --- | --- |
 | `CLOUDFLARE_API_TOKEN` | Least-privilege Cloudflare API token (Workers Scripts:Edit, D1:Edit, and read access to the account) |
-| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID used by Wrangler (`e9f30fd43ef4cc3d46050e34dad5c811`) |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID used by Wrangler (from the Cloudflare dashboard) |
 
 ```bash
 # Rotate the token without echoing it into shell history
@@ -22,7 +22,7 @@ To deploy manually without GitHub Actions:
 
 ```bash
 export CLOUDFLARE_API_TOKEN=...
-export CLOUDFLARE_ACCOUNT_ID=e9f30fd43ef4cc3d46050e34dad5c811
+export CLOUDFLARE_ACCOUNT_ID=<your-account-id>
 pnpm --filter mivra-web exec wrangler deploy --env production
 pnpm --filter mivra-admin exec wrangler deploy --env production
 ```
