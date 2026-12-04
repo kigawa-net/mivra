@@ -117,7 +117,9 @@ to the trash, while vertical scrolling stays native. The app is installable as a
 PWA (manifest, icons, standalone display). Its service worker caches the app shell
 and static assets so a reload while offline still opens the UI; API responses are
 never cached because mail must not outlive the session, so actions show the normal
-network error instead.
+network error instead. Inter and Noto Sans JP are self-hosted as variable fonts
+(Fontsource, unicode-range subsets) so the typography no longer depends on the
+reader's OS and the UI still renders offline.
 
 Labels are per mailbox (`GET/POST /api/v1/mailboxes/:id/labels`,
 `DELETE .../labels/:labelId`; owners and tenant admins manage them). A message

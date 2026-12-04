@@ -1,6 +1,9 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
+// Self-hosted variable fonts so the UI looks the same on every OS and offline.
+import '@fontsource-variable/inter';
+import '@fontsource-variable/noto-sans-jp';
 import App from './App';
 import './style.css';
 

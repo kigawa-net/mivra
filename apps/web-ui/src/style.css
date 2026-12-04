@@ -58,7 +58,7 @@
 
   --ring: 0 0 0 3px rgba(21, 61, 54, .18);
 
-  font-family: Inter, "Noto Sans JP", system-ui, sans-serif;
+  font-family: "Inter Variable", "Noto Sans JP Variable", Inter, "Noto Sans JP", system-ui, sans-serif;
   color: var(--text);
   background: var(--bg);
   font-synthesis: none;
