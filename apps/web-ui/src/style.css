@@ -418,15 +418,32 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
 .list-toolbar button { padding: 4px 9px; font-size: 11px; border-radius: 7px; }
 .list-toolbar .bulk-move { width: auto; padding: 4px 8px; font-size: 11px; border-radius: 7px; background: var(--surface); color: var(--muted); }
 
+.swipe-row { position: relative; overflow: hidden; touch-action: pan-y; background: var(--surface-2); }
+.swipe-hint {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.swipe-hint-right { left: 18px; color: var(--accent); }
+.swipe-hint-left { right: 18px; color: var(--danger); }
+.swipe-content { position: relative; background: var(--surface); transition: transform .18s ease; }
+.swipe-row.dragging .swipe-content { transition: none; }
+
 .message-row {
   position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
+  background: var(--surface);
   border-bottom: 1px solid var(--row-border);
   transition: background .12s ease, box-shadow .12s ease;
 }
-.message-row:last-child { border-bottom: 0; }
+.swipe-row:last-child .message-row { border-bottom: 0; }
 .message-row:hover { background: var(--row-hover); }
 .message-row.unread { background: var(--row-unread); }
 .message-row.unread:hover { background: var(--row-unread-hover); }
@@ -863,6 +880,8 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }
 
+.mobile-nav { display: none; }
+
 /* ---------------------------------------------------------------------------
    Responsive
 --------------------------------------------------------------------------- */
@@ -904,6 +923,47 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   .account-name small { display: none; }
   .account .avatar { width: 30px; height: 30px; font-size: 11px; }
   .account button { padding: 6px 9px; font-size: 11px; }
+  .sidebar .compose-button { display: none; }
+  .workspace { padding-bottom: calc(70px + env(safe-area-inset-bottom)); }
+
+  .mobile-nav {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 45;
+    display: flex;
+    align-items: stretch;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    background: var(--header-bg);
+    border-top: 1px solid var(--border);
+    backdrop-filter: blur(10px);
+  }
+  .mobile-nav button {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    gap: 2px;
+    padding: 6px 2px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 600;
+  }
+  .mobile-nav button.active { color: var(--accent); }
+  .mobile-nav .mobile-compose:disabled { opacity: .4; }
+  .mobile-fab {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-top: -20px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--on-accent);
+    box-shadow: var(--shadow-pop);
+  }
 
   .workspace { display: block; }
   .sidebar {

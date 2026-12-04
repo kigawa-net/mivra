@@ -60,8 +60,92 @@ async function focusOrOpen(url) {
   }
 }
 
-/* PWA installability: browsers expect a fetch handler. We deliberately do not
- * cache the app shell yet, so every request simply goes to the network. */
-self.addEventListener('fetch', () => {
-  // No respondWith(): the browser falls back to its normal network handling.
+/* PWA: cache the app shell and static assets so the UI opens offline.
+ * API responses are never cached (they contain mail and are per-session). */
+const SHELL_CACHE = 'mivra-shell-v1';
+const SHELL_PRECACHE = [
+  '/',
+  '/manifest.webmanifest',
+  '/favicon.svg',
+  '/favicon.ico',
+  '/theme-init.js',
+  '/icon-192.png',
+  '/icon-512.png',
+];
+const SHELL_STATIC = new Set([
+  '/manifest.webmanifest',
+  '/favicon.svg',
+  '/favicon.ico',
+  '/favicon-16.png',
+  '/favicon-32.png',
+  '/favicon-48.png',
+  '/apple-touch-icon.png',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/icon-maskable-512.png',
+  '/og.png',
+  '/theme-init.js',
+]);
+
+self.addEventListener('install', (event) => {
+  event.waitUntil((async () => {
+    try {
+      const cache = await caches.open(SHELL_CACHE);
+      await cache.addAll(SHELL_PRECACHE);
+    } catch {
+      // A single missing asset must not block the worker install.
+    }
+    await self.skipWaiting();
+  })());
 });
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((key) => key !== SHELL_CACHE).map((key) => caches.delete(key)));
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return; // never cache mail
+
+  if (request.mode === 'navigate') {
+    event.respondWith(networkFirstShell(request));
+    return;
+  }
+  if (url.pathname.startsWith('/assets/') || SHELL_STATIC.has(url.pathname)) {
+    event.respondWith(staleWhileRevalidate(request));
+  }
+});
+
+async function networkFirstShell(request) {
+  const cache = await caches.open(SHELL_CACHE);
+  try {
+    const response = await fetch(request);
+    if (response.ok) await cache.put('/', response.clone());
+    return response;
+  } catch {
+    return (await cache.match('/'))
+      || (await cache.match(request))
+      || new Response('オフラインです', {
+        status: 503,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      });
+  }
+}
+
+async function staleWhileRevalidate(request) {
+  const cache = await caches.open(SHELL_CACHE);
+  const cached = await cache.match(request);
+  const network = fetch(request).then(async (response) => {
+    if (response.ok) await cache.put(request, response.clone());
+    return response;
+  }).catch(() => null);
+  return cached || (await network) || new Response('', { status: 504 });
+}
+

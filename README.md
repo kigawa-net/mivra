@@ -111,6 +111,14 @@ sent copy keeps them downloadable. While the tab is visible and no editor is ope
 the list refreshes every minute; the tab title shows the inbox unread count and a
 short toast announces new mail.
 
+On narrow screens the layout adds a fixed bottom bar (受信 / スター / 作成 / 検索 /
+予約) and message rows accept touch swipes: swipe right to star, swipe left to move
+to the trash, while vertical scrolling stays native. The app is installable as a
+PWA (manifest, icons, standalone display). Its service worker caches the app shell
+and static assets so a reload while offline still opens the UI; API responses are
+never cached because mail must not outlive the session, so actions show the normal
+network error instead.
+
 The mailbox owner can enable a vacation auto-reply (`GET/PATCH
 /api/v1/mailboxes/:id/auto-reply`): the parser queues one reply per sender per 24
 hours, skips automated mail (`Auto-Submitted`, `Precedence: bulk`, `List-Id`, …)

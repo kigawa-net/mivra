@@ -14,6 +14,7 @@ import { Icon } from './Icon';
 import { MessageView } from './MessageView';
 import { ScheduledSends } from './ScheduledSends';
 import { ShortcutsHelp } from './ShortcutsHelp';
+import { SwipeRow } from './SwipeRow';
 import { nextThemeMode, readThemeMode, setThemeMode } from '../theme';
 
 export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: User }) {
@@ -554,7 +555,12 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
           {!error && items.length === 0 && (!loading || data) && <div className="empty"><span className="empty-icon"><Icon name={search ? 'search' : starredOnly ? 'star' : currentFolder.icon} size={22} /></span><h3>{search ? '該当するメールがありません' : starredOnly ? 'スター付きのメールはありません' : unreadOnly ? '未読のメールはありません' : 'メールはありません'}</h3><p>{search ? '別のキーワードで検索してみてください。' : starredOnly ? 'メール一覧のスターを付けると、ここに表示されます。' : unreadOnly ? 'このフォルダーの未読はすべて既読になっています。' : currentFolder.empty}</p></div>}
           {items.map(mail => {
             const isSelected = mail.message_id === messageId;
-            return <div key={mail.id} className={`message-row ${isSelected ? 'selected' : ''} ${mail.is_read ? '' : 'unread'}`}>
+            return <SwipeRow
+              key={mail.id}
+              onSwipeLeft={folder === 'trash' ? undefined : () => void act(mail, { folder: 'trash' })}
+              onSwipeRight={() => void act(mail, { is_starred: mail.is_starred ? 0 : 1 }, false)}
+            >
+              <div className={`message-row ${isSelected ? 'selected' : ''} ${mail.is_read ? '' : 'unread'}`}>
               <input className="row-check" type="checkbox" checked={checked.has(mail.id)} onChange={() => toggleCheck(mail.id)} aria-label={`${mail.subject || '（件名なし）'}を選択`} />
               <Link className="message-link" aria-label={`${mail.subject || '（件名なし）'}（${mail.is_read ? '既読' : '未読'}）`} to={`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${folder}`} aria-current={isSelected ? 'page' : undefined} onClick={(event) => { if (folder === 'drafts') { event.preventDefault(); void openDraft(mail); } }}>
                 <span className="unread-dot" aria-hidden="true" />
@@ -576,13 +582,14 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
                       onChange={(event) => { if (event.target.value) void act(mail, { folder: event.target.value }); }}
                     >
                       <option value="">移動…</option>
-                      {FOLDERS.filter((item) => item.key !== folder).map((item) => (
+                      {FOLDERS.filter((item) => item.key !== folder && !item.virtual).map((item) => (
                         <option key={item.key} value={item.key}>{item.label}</option>
                       ))}
                     </select>
                   </span>}
               </div>
-            </div>;
+              </div>
+            </SwipeRow>;
           })}
           {data && (hasMore ?? data.hasMore) && <div className="list-footer"><button className="load-more" disabled={paging} onClick={() => void more()}>{paging ? '読み込み中…' : '以前のメールを読み込む'}</button></div>}
           {pagingError && <p className="error" role="alert">{pagingError}</p>}
@@ -613,6 +620,23 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         </section>
       </div>}
     </main>
+    <nav className="mobile-nav" aria-label="クイック操作">
+      <button type="button" className={folder === 'inbox' && !starredOnly && !scheduledOpen && !composerOpen ? 'active' : ''} onClick={() => { setStarredOnly(false); selectFolder('inbox'); }}>
+        <Icon name="inbox" size={19} /><span>受信</span>
+      </button>
+      <button type="button" className={starredOnly ? 'active' : ''} onClick={() => { selectFolder('inbox'); setStarredOnly(true); }}>
+        <Icon name="star" size={19} /><span>スター</span>
+      </button>
+      <button type="button" className="mobile-compose" onClick={openCompose} disabled={!canSend}>
+        <span className="mobile-fab"><Icon name="plus" size={22} /></span><span>作成</span>
+      </button>
+      <button type="button" onClick={() => { window.scrollTo({ top: 0, behavior: 'smooth' }); searchRef.current?.focus(); }}>
+        <Icon name="search" size={19} /><span>検索</span>
+      </button>
+      <button type="button" className={scheduledOpen ? 'active' : ''} onClick={() => { clearCompose(); setScheduledOpen(true); }}>
+        <Icon name="clock" size={19} /><span>予約</span>
+      </button>
+    </nav>
     <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} actions={paletteActions} />
     <ShortcutsHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
   </>;
