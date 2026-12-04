@@ -58,7 +58,7 @@ describe('Database Queries', () => {
     const results = await queries.listMailboxMessages(mockDb, 'mbx-1', { folder: 'inbox', limit: 10, beforeCreatedAt: '2026-01-01T00:00:00.000Z' });
 
     expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('AND mm.created_at < ?'));
-    expect(mockBind).toHaveBeenCalledWith('mbx-1', 'inbox', '2026-01-01T00:00:00.000Z', 10);
+    expect(mockBind).toHaveBeenCalledWith('mbx-1', 'inbox', expect.any(String), '2026-01-01T00:00:00.000Z', 10);
     expect(results).toHaveLength(1);
     expect(results[0].subject).toBe('Test Subject');
   });
@@ -72,7 +72,7 @@ describe('Database Queries', () => {
     await queries.listMailboxMessages(mockDb, 'mbx-1', { folder: 'inbox', limit: 10, unreadOnly: true });
 
     expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('mm.is_read = 0'));
-    expect(mockBind).toHaveBeenCalledWith('mbx-1', 'inbox', 10);
+    expect(mockBind).toHaveBeenCalledWith('mbx-1', 'inbox', expect.any(String), 10);
   });
 
   it('filters starred-only mailbox messages and counts attachments', async () => {
@@ -85,7 +85,31 @@ describe('Database Queries', () => {
 
     expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('mm.is_starred = 1'));
     expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('AS attachment_count'));
-    expect(mockBind).toHaveBeenCalledWith('mbx-1', 'inbox', 10);
+    expect(mockBind).toHaveBeenCalledWith('mbx-1', 'inbox', expect.any(String), 10);
+  });
+
+  it('lists only active snoozes in the virtual snoozed folder', async () => {
+    const mockAll = vi.fn().mockResolvedValue({ results: [] });
+    const mockBind = vi.fn().mockReturnValue({ all: mockAll });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    await queries.listMailboxMessages(mockDb, 'mbx-1', { folder: 'snoozed', limit: 10 });
+
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('mm.snoozed_until IS NOT NULL'));
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('mm.snoozed_until > ?'));
+    expect(mockBind).toHaveBeenCalledWith('mbx-1', expect.any(String), 10);
+  });
+
+  it('sets a snooze timestamp', async () => {
+    const mockRun = vi.fn().mockResolvedValue({ success: true });
+    const mockBind = vi.fn().mockReturnValue({ run: mockRun });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    await queries.updateMailboxMessage(mockDb, 'mm-1', { snoozed_until: '2026-12-05T00:00:00.000Z' });
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('snoozed_until = ?'));
+    expect(mockBind).toHaveBeenCalledWith('2026-12-05T00:00:00.000Z', 'mm-1');
   });
 
   it('stamps trashed_at when a message enters the trash and clears it when it leaves', async () => {
@@ -134,7 +158,7 @@ describe('Database Queries', () => {
     expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('mm.created_at >= ?'));
     expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('mm.created_at < ?'));
     expect(mockBind).toHaveBeenCalledWith(
-      'mbx-1', 'inbox', '2026-11-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z', 10,
+      'mbx-1', 'inbox', expect.any(String), '2026-11-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z', 10,
     );
   });
 

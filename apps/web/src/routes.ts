@@ -598,7 +598,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         throw new ValidationError('body', 'Request body must be a JSON object');
       }
       const body = payload as Record<string, unknown>;
-      const updates: { is_read?: boolean; is_starred?: boolean; folder?: string } = {};
+      const updates: { is_read?: boolean; is_starred?: boolean; folder?: string; snoozed_until?: string | null } = {};
       for (const flag of ['is_read', 'is_starred'] as const) {
         if (body[flag] === undefined) continue;
         if (body[flag] === true || body[flag] === 1) updates[flag] = true;
@@ -611,6 +611,29 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
           throw new ValidationError('folder', 'Unknown folder');
         }
         updates.folder = body.folder;
+      }
+      if (body.snoozed_until !== undefined) {
+        if (body.snoozed_until === null) {
+          updates.snoozed_until = null;
+        } else {
+          if (typeof body.snoozed_until !== 'string') {
+            throw new ValidationError('snoozed_until', 'snoozed_until must be an ISO date-time or null');
+          }
+          const until = new Date(body.snoozed_until);
+          if (Number.isNaN(until.getTime())) {
+            throw new ValidationError('snoozed_until', 'snoozed_until must be an ISO date-time');
+          }
+          if (until.getTime() <= Date.now()) {
+            throw new ValidationError('snoozed_until', 'snoozed_until must be in the future');
+          }
+          if (until.getTime() > Date.now() + 365 * 24 * 60 * 60 * 1000) {
+            throw new ValidationError('snoozed_until', 'snoozed_until is too far in the future');
+          }
+          if (row.folder === 'drafts' || row.folder === 'trash') {
+            throw new ValidationError('snoozed_until', 'Drafts and trashed messages cannot be snoozed');
+          }
+          updates.snoozed_until = until.toISOString();
+        }
       }
       if (Object.keys(updates).length === 0) {
         throw new ValidationError('body', 'No updatable fields');

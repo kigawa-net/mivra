@@ -152,6 +152,10 @@ a message that is already in the trash: when no other mailbox references it, the
 R2 objects (raw, body text/HTML, attachments) are deleted too. `POST
 /api/v1/mailboxes/:id/trash/empty` purges up to 100 trashed messages per call and
 returns `{ deleted, remaining }` (the UI repeats the call until the trash is empty).
+Snoozing (`PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` with
+`snoozed_until`) hides a message from its folder until that time; the virtual
+`folder=snoozed` lists the upcoming snoozes, and the per-folder counts include a
+`snoozed` entry. Moving a message cancels its snooze.
 
 ```bash
 # Generate apps/web/public/index.html and hashed assets

@@ -150,6 +150,24 @@ describe('message actions', () => {
     expect(update).toHaveBeenCalledWith(expect.anything(), 'mm-1', { folder: 'trash' });
   });
 
+  it('snoozes a message and clears the snooze', async () => {
+    const update = allowMember();
+    session('mailbox_member', 'tenant-b');
+    const until = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    expect((await patch({ snoozed_until: until })).status).toBe(200);
+    expect(update).toHaveBeenCalledWith(expect.anything(), 'mm-1', { snoozed_until: until });
+    expect((await patch({ snoozed_until: null })).status).toBe(200);
+    expect(update).toHaveBeenCalledWith(expect.anything(), 'mm-1', { snoozed_until: null });
+  });
+
+  it('rejects past, malformed and over-long snoozes', async () => {
+    allowMember();
+    session('mailbox_member', 'tenant-b');
+    expect((await patch({ snoozed_until: '2020-01-01T00:00:00.000Z' })).status).toBe(400);
+    expect((await patch({ snoozed_until: 'not-a-date' })).status).toBe(400);
+    expect((await patch({ snoozed_until: new Date(Date.now() + 400 * 24 * 3600 * 1000).toISOString() })).status).toBe(400);
+  });
+
   it('rejects another tenant, a missing row, an unknown folder and an empty patch', async () => {
     allowMember();
     session('mailbox_member', 'tenant-a');

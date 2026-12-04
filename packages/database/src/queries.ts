@@ -126,7 +126,7 @@ export type Queries = {
   updateSendJobStatus: (db: D1Database, jobId: string, status: SendJobRow['status'], sesMessageId?: string | null, errorMessage?: string | null) => Promise<void>;
   insertDeliveryEvent: (db: D1Database, event: DeliveryEventRow) => Promise<void>;
   countMailboxMessages: (db: D1Database, mailboxId: string, folder: string) => Promise<number>;
-  updateMailboxMessage: (db: D1Database, mailboxMessageId: string, updates: { is_read?: boolean; is_starred?: boolean; folder?: string; deleted_at?: string | null }) => Promise<void>;
+  updateMailboxMessage: (db: D1Database, mailboxMessageId: string, updates: { is_read?: boolean; is_starred?: boolean; folder?: string; deleted_at?: string | null; snoozed_until?: string | null }) => Promise<void>;
   findMailboxMessage: (db: D1Database, mailboxId: string, id: string) => Promise<MailboxMessageRow | null>;
   findMailboxMessageByMessage: (db: D1Database, mailboxId: string, messageId: string) => Promise<MailboxMessageRow | null>;
   deleteMailboxMessage: (db: D1Database, id: string) => Promise<void>;
@@ -785,6 +785,7 @@ export const queries: Queries = {
       after,
       until,
     } = options;
+    const now = new Date().toISOString();
     // A search spans every folder of the mailbox; otherwise the folder narrows the list.
     const conditions = ['mm.mailbox_id = ?', 'mm.deleted_at IS NULL'];
     const params: (string | number)[] = [mailboxId];
@@ -799,9 +800,20 @@ export const queries: Queries = {
         )
       )`);
       params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+    } else if (folder === 'snoozed') {
+      // Virtual folder: messages whose snooze has not expired yet, whatever their folder.
+      conditions.push("mm.folder != 'trash'");
     } else {
       conditions.push('mm.folder = ?');
       params.push(folder);
+    }
+    // Snoozed messages stay hidden from their folder until the timestamp passes.
+    if (folder === 'snoozed' && !search) {
+      conditions.push('mm.snoozed_until IS NOT NULL', 'mm.snoozed_until > ?');
+      params.push(now);
+    } else {
+      conditions.push('(mm.snoozed_until IS NULL OR mm.snoozed_until <= ?)');
+      params.push(now);
     }
     if (unreadOnly) {
       conditions.push('mm.is_read = 0');
@@ -1150,16 +1162,29 @@ export const queries: Queries = {
   },
 
   async countUnreadByFolder(db: D1Database, mailboxId: string): Promise<{ folder: string; count: number }[]> {
+    const now = new Date().toISOString();
     const res = await db
       .prepare(
         `SELECT folder, COUNT(*) as count
          FROM mailbox_messages
          WHERE mailbox_id = ? AND is_read = 0 AND deleted_at IS NULL
+           AND (snoozed_until IS NULL OR snoozed_until <= ?)
          GROUP BY folder`
       )
-      .bind(mailboxId)
+      .bind(mailboxId, now)
       .all<{ folder: string; count: number }>();
-    return res.results;
+    const snoozed = await db
+      .prepare(
+        `SELECT COUNT(*) as count
+         FROM mailbox_messages
+         WHERE mailbox_id = ? AND deleted_at IS NULL AND folder != 'trash'
+           AND snoozed_until IS NOT NULL AND snoozed_until > ?`
+      )
+      .bind(mailboxId, now)
+      .first<{ count: number }>();
+    const rows = res.results.slice();
+    if (snoozed?.count) rows.push({ folder: 'snoozed', count: snoozed.count });
+    return rows;
   },
 
   async countTrashMessages(db: D1Database, mailboxId: string): Promise<number> {
@@ -1194,6 +1219,7 @@ export const queries: Queries = {
       is_starred?: boolean;
       folder?: string;
       deleted_at?: string | null;
+      snoozed_until?: string | null;
     }
   ): Promise<void> {
     const updatesClause: string[] = [];
@@ -1210,6 +1236,8 @@ export const queries: Queries = {
     if (updates.folder !== undefined) {
       updatesClause.push('folder = ?');
       bindParams.push(updates.folder);
+      // A move cancels any snooze.
+      updatesClause.push('snoozed_until = NULL');
       // Retention starts when a message enters the trash; leaving it clears the stamp.
       if (updates.folder === 'trash') {
         updatesClause.push('trashed_at = COALESCE(trashed_at, ?)');
@@ -1217,6 +1245,10 @@ export const queries: Queries = {
       } else {
         updatesClause.push('trashed_at = NULL');
       }
+    }
+    if (updates.snoozed_until !== undefined) {
+      updatesClause.push('snoozed_until = ?');
+      bindParams.push(updates.snoozed_until);
     }
     if (updates.deleted_at !== undefined) {
       updatesClause.push('deleted_at = ?');

@@ -1,6 +1,6 @@
 export interface User { id: string; email: string; name: string | null; role: string; signature?: string | null }
 export interface Mailbox { id: string; address: string; member_role: 'owner' | 'member' | 'viewer' | null; used_bytes: number; quota_bytes: number }
-export interface Mail { id: string; message_id: string; subject: string | null; is_read: number; is_starred: number; from_address: string | null; created_at: string; attachment_count?: number }
+export interface Mail { id: string; message_id: string; subject: string | null; is_read: number; is_starred: number; from_address: string | null; created_at: string; attachment_count?: number; snoozed_until?: string | null }
 export interface MailboxAlias { id: string; source_address: string; created_at: string }
 export interface Page<T> { items: T[]; hasMore: boolean; nextCursor: string | null }
 export interface MessageDetails {
@@ -97,7 +97,7 @@ export const api = {
     request<{ deleted: number; remaining: number }>(`/mailboxes/${encodeURIComponent(mailboxId)}/trash/empty`, { method: 'POST' }),
   deleteMessage: (mailboxId: string, id: string) =>
     request<{ id: string }>(`/mailboxes/${encodeURIComponent(mailboxId)}/messages/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  updateMessage: (mailboxId: string, id: string, patch: { is_read?: number; is_starred?: number; folder?: string }) =>
+  updateMessage: (mailboxId: string, id: string, patch: { is_read?: number; is_starred?: number; folder?: string; snoozed_until?: string | null }) =>
     request<{ id: string }>(`/mailboxes/${encodeURIComponent(mailboxId)}/messages/${encodeURIComponent(id)}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
     }),

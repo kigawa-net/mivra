@@ -111,6 +111,8 @@ export interface MailboxMessageRow {
   created_at: string;
   /** When the message last moved into the trash (NULL outside the trash / legacy rows). */
   trashed_at?: string | null;
+  /** Future timestamp while the message is snoozed (hidden from its folder). */
+  snoozed_until?: string | null;
 }
 
 export interface MessageAddressRow {

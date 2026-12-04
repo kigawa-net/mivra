@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, type Mail, type Mailbox as MailboxInfo, type User } from '../api/client';
 import { formatBytes, listDate, senderLabel } from '../format';
+import { formatSnooze } from '../snooze';
 import { useResource } from '../hooks/useResource';
 import { usePushSubscription } from '../hooks/usePushSubscription';
 import { AutoReply } from './AutoReply';
@@ -103,7 +104,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     if (lastTopIdRef.current && lastTopIdRef.current !== topId && folder === 'inbox' && !search && !unreadOnly) {
       const newest = data?.items?.[0];
       const subject = newest?.subject || '新着メール';
-      setToast(subject);
+      setToast(`新着: ${subject}`);
       const timer = window.setTimeout(() => setToast(null), 6000);
       lastTopIdRef.current = topId;
       if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && newest) {
@@ -310,7 +311,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   }
   // resetPaging=false for read/star updates: they don't change the list order, so keep
   // the pages already loaded instead of collapsing the list back to the first page.
-  async function act(mail: Mail, patch: { is_read?: number; is_starred?: number; folder?: string }, resetPaging = true) {
+  async function act(mail: Mail, patch: { is_read?: number; is_starred?: number; folder?: string; snoozed_until?: string | null }, resetPaging = true) {
     try {
       await api.updateMessage(mailbox.id, mail.id, patch);
       if (resetPaging) {
@@ -436,7 +437,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   }, [paletteOpen, helpOpen, composerOpen, autoReplyOpen, items, messageId, folder, mailbox.id, navigate]);
 
   return <>
-    {toast && <div className="toast" role="status">新着: {toast}</div>}
+    {toast && <div className="toast" role="status">{toast}</div>}
     <aside className="sidebar">
       <p className="eyebrow">WORKSPACE</p><h2>メールボックス</h2>
       <nav aria-label="メールボックス">{mailboxes.map(item => <Link key={item.id} className={`mailbox-link ${item.id === mailbox.id ? 'selected' : ''}`} to={`/mailboxes/${encodeURIComponent(item.id)}`} aria-current={item.id === mailbox.id ? 'page' : undefined}><span className="at" aria-hidden="true">＠</span>{item.address}</Link>)}</nav>
@@ -479,7 +480,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
           </form>
           <button type="button" onClick={() => setShowAdvanced(value => !value)} aria-expanded={showAdvanced} title="日付や添付の有無で絞り込む">詳細検索</button>
           <div className="toolbar-actions">
-            {!search && !starredOnly && <button onClick={() => void markAllRead()} disabled={loading || paging || !counts?.[folder]} title="このフォルダーをすべて既読にする"><Icon name="check" size={15} />すべて既読</button>}
+            {!search && !starredOnly && !currentFolder.virtual && <button onClick={() => void markAllRead()} disabled={loading || paging || !counts?.[folder]} title="このフォルダーをすべて既読にする"><Icon name="check" size={15} />すべて既読</button>}
             {folder === 'trash' && <button onClick={() => void emptyTrash()} disabled={loading || paging}><Icon name="trash" size={15} />ゴミ箱を空にする</button>}
             <button disabled={loading || paging} onClick={() => { setOlder([]); setHasMore(null); setRevision(value => value + 1); }} title="最新の状態に更新"><Icon name="refresh" size={15} />更新</button>
             {push.supported && push.vapidKey && (push.subscribed
@@ -532,7 +533,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
                 onChange={(event) => { if (event.target.value) void bulkMove(event.target.value); }}
               >
                 <option value="">移動…</option>
-                {FOLDERS.filter(item => item.key !== folder).map(item => (
+                {FOLDERS.filter(item => item.key !== folder && !item.virtual).map(item => (
                   <option key={item.key} value={item.key}>{item.label}</option>
                 ))}
               </select>
@@ -551,7 +552,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
               <Link className="message-link" aria-label={`${mail.subject || '（件名なし）'}（${mail.is_read ? '既読' : '未読'}）`} to={`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${folder}`} aria-current={isSelected ? 'page' : undefined} onClick={(event) => { if (folder === 'drafts') { event.preventDefault(); void openDraft(mail); } }}>
                 <span className="unread-dot" aria-hidden="true" />
                 <span className="message-main">
-                  <span className="message-top"><span className="subject-line"><span className="subject"><Highlight text={mail.subject || '（件名なし）'} query={search} /></span>{mail.attachment_count ? <span className="attachment-flag" title={`添付 ${mail.attachment_count} 件`} aria-label={`添付 ${mail.attachment_count} 件`}><Icon name="paperclip" size={11} />{mail.attachment_count}</span> : null}</span><time dateTime={mail.created_at}>{listDate(mail.created_at)}</time></span>
+                  <span className="message-top"><span className="subject-line"><span className="subject"><Highlight text={mail.subject || '（件名なし）'} query={search} /></span>{mail.attachment_count ? <span className="attachment-flag" title={`添付 ${mail.attachment_count} 件`} aria-label={`添付 ${mail.attachment_count} 件`}><Icon name="paperclip" size={11} />{mail.attachment_count}</span> : null}</span>{mail.snoozed_until ? <span className="snooze-label" title="スヌーズ中"><Icon name="clock" size={10} />{formatSnooze(mail.snoozed_until)}</span> : null}<time dateTime={mail.created_at}>{listDate(mail.created_at)}</time></span>
                   <span className="sender"><Highlight text={senderLabel(mail.from_address)} query={search} /></span>
                 </span>
               </Link>
@@ -593,6 +594,13 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
             onToggleRead={() => { if (selected) void act(selected, { is_read: selected.is_read ? 0 : 1 }, false); }}
             onToggleStar={() => { if (selected) void act(selected, { is_starred: selected.is_starred ? 0 : 1 }, false); }}
             onMove={(target) => void moveSelected(target)}
+            snoozedUntil={selected?.snoozed_until ?? null}
+            onSnooze={(until) => {
+              if (!selected) return;
+              void act(selected, { snoozed_until: until }, true);
+              setToast(until ? `スヌーズしました（${formatSnooze(until)}）` : 'スヌーズを解除しました');
+              window.setTimeout(() => setToast(null), 4000);
+            }}
             onReply={(draft) => { setComposing(false); setReply(draft); }}
           /> : <div className="empty reader-placeholder"><span className="empty-icon"><Icon name="mailOpen" size={24} /></span><h2>メールを選択</h2><p>一覧からメールを選んで、内容を確認できます。</p></div>}
         </section>
