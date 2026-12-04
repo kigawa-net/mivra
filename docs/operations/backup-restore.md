@@ -63,6 +63,19 @@ keys stops sending until they are reissued.
 Run once a day (cron, systemd timer, or a manual step after the morning check).
 The commands are safe to re-run.
 
+The checked-in [`tools/backup/backup.sh`](../../tools/backup/README.md) implements
+sections 3.1–3.2 with dry-run, idempotent daily exports, retention, optional age
+encryption, and an additive R2 copy:
+
+```bash
+cd /path/to/mivra
+./tools/backup/backup.sh --dry-run --r2-dest backup:mivra-mail-data-prod   # preview
+R2_DEST=backup:mivra-mail-data-prod ./tools/backup/backup.sh               # real run
+```
+
+The manual commands below are the equivalent, for understanding or for repairing
+a run by hand.
+
 ### 3.1 D1 export
 
 ```bash

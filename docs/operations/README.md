@@ -3,6 +3,7 @@
 Related docs:
 
 - [Backup & restore runbook](./backup-restore.md) — D1 Time Travel/export, R2 mirror, restore and drill.
+- [Backup CLI](../../tools/backup/README.md) — the checked-in daily backup script.
 - [External-domain ingest](./external-domain-ingest.md) — relaying mail from another Cloudflare account.
 - [Sakura migration](./sakura-migration.md) / [cutover](./sakura-cutover.md) — a concrete migration.
 

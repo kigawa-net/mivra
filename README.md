@@ -286,6 +286,7 @@ confirmation means the job was queued, not that delivery has completed.
 - [API specification](./docs/api/README.md)
 - [Operations & runbook](./docs/operations/README.md)
 - [Backup & restore](./docs/operations/backup-restore.md)
+- [Backup CLI](./tools/backup/README.md)
 - [Hosting one-pager (customer-facing)](./docs/business/hosting-onepager.md)
 - [Low-effort hosting plan](./docs/business/low-effort-plan.md)
 - [Modern positioning & roadmap](./docs/business/modern-positioning.md)
