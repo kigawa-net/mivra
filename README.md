@@ -119,6 +119,16 @@ and static assets so a reload while offline still opens the UI; API responses ar
 never cached because mail must not outlive the session, so actions show the normal
 network error instead.
 
+Labels are per mailbox (`GET/POST /api/v1/mailboxes/:id/labels`,
+`DELETE .../labels/:labelId`; owners and tenant admins manage them). A message
+carries any number of labels through `PUT .../messages/:messageId/labels` with
+`{ labelIds }`, and the message list accepts `?label=<id>` to show one label across
+folders. Filters are simple inbound rules (`GET/POST .../filters`, `DELETE
+.../filters/:id`): a `from` / `to` / `subject` value containing a string adds a
+label, moves the message to `inbox` / `archive` / `junk`, marks it starred and/or
+read when it arrives. They are evaluated by the parser once the MIME metadata is
+stored and do not apply retroactively.
+
 The mailbox owner can enable a vacation auto-reply (`GET/PATCH
 /api/v1/mailboxes/:id/auto-reply`): the parser queues one reply per sender per 24
 hours, skips automated mail (`Auto-Submitted`, `Precedence: bulk`, `List-Id`, …)

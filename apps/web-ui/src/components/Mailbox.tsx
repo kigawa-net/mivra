@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { api, type Mail, type Mailbox as MailboxInfo, type User } from '../api/client';
+import { api, type Label, type Mail, type Mailbox as MailboxInfo, type User } from '../api/client';
 import { formatBytes, listDate, senderLabel } from '../format';
 import { formatSnooze } from '../snooze';
 import { useResource } from '../hooks/useResource';
@@ -10,6 +10,7 @@ import { CommandPalette, type PaletteAction } from './CommandPalette';
 import { Compose, type ComposeDraft } from './Compose';
 import { Highlight } from './Highlight';
 import { FOLDERS } from '../folders';
+import { FilterSettings } from './FilterSettings';
 import { Icon } from './Icon';
 import { MessageView } from './MessageView';
 import { ScheduledSends } from './ScheduledSends';
@@ -23,6 +24,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const [params, setParams] = useSearchParams();
   const folder = FOLDERS.some(item => item.key === params.get('folder')) ? params.get('folder')! : 'inbox';
   const currentFolder = FOLDERS.find(item => item.key === folder)!;
+  const labelId = params.get('label') || undefined;
   const mailbox = mailboxes.find(item => item.id === mailboxId) ?? mailboxes[0];
   const [composing, setComposing] = useState(false);
   const [autoReplyOpen, setAutoReplyOpen] = useState(false);
@@ -50,6 +52,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [scheduledOpen, setScheduledOpen] = useState(false);
+  const [filterSettingsOpen, setFilterSettingsOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const push = usePushSubscription();
   const [notifyPerm, setNotifyPerm] = useState(() =>
@@ -82,15 +85,20 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const load = useCallback((signal: AbortSignal) => api.messages(mailbox.id, folder, {
     signal,
     q: search || undefined,
+    label: labelId,
     unreadOnly,
     starredOnly,
     hasAttachmentOnly: appliedFilters.attachment,
     after: dayBoundaryIso(appliedFilters.after),
     until: dayBoundaryIso(appliedFilters.until, true),
-  }), [mailbox.id, folder, revision, search, unreadOnly, starredOnly, appliedFilters]);
-  const { data, loading, error } = useResource(load, `${mailbox.id}:${folder}:${search}:${unreadOnly}:${starredOnly}:${appliedFilters.after}:${appliedFilters.until}:${appliedFilters.attachment}`);
+  }), [mailbox.id, folder, revision, search, labelId, unreadOnly, starredOnly, appliedFilters]);
+  const { data, loading, error } = useResource(load, `${mailbox.id}:${folder}:${labelId ?? ''}:${search}:${unreadOnly}:${starredOnly}:${appliedFilters.after}:${appliedFilters.until}:${appliedFilters.attachment}`);
   const loadCounts = useCallback((signal: AbortSignal) => api.counts(mailbox.id, signal), [mailbox.id, revision]);
   const { data: counts } = useResource(loadCounts, mailbox.id);
+  const loadLabels = useCallback((signal: AbortSignal) => api.labels(mailbox.id, signal), [mailbox.id, revision]);
+  const { data: labelsData } = useResource(loadLabels, mailbox.id);
+  const labels = labelsData?.items ?? [];
+  const activeLabel = labelId ? labels.find(label => label.id === labelId) : undefined;
 
   // Show the inbox unread count in the tab title.
   const inboxUnread = counts?.inbox ?? 0;
@@ -131,6 +139,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const fromOptions = useMemo(() => [mailbox.address, ...aliasAddresses], [mailbox.address, aliasAddresses]);
   const items = [...(data?.items ?? []), ...older];
   const selected = messageId ? items.find(item => item.message_id === messageId) : undefined;
+  const selectedLabelIds = selected?.label_ids ? selected.label_ids.split(',').filter(Boolean) : [];
   const selectedMails = items.filter(item => checked.has(item.id));
   const allSelectedStarred = selectedMails.length > 0 && selectedMails.every(item => item.is_starred);
   const canSend = user.role === 'platform_admin' || mailbox.member_role === 'owner' || mailbox.member_role === 'member';
@@ -365,7 +374,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     } catch (err) { setPagingError(err instanceof Error ? err.message : '読み込みに失敗しました。'); }
     finally { setPaging(false); }
   }
-  const clearCompose = () => { setComposing(false); setReply(null); setDraft(null); setAutoReplyOpen(false); setScheduledOpen(false); };
+  const clearCompose = () => { setComposing(false); setReply(null); setDraft(null); setAutoReplyOpen(false); setScheduledOpen(false); setFilterSettingsOpen(false); };
   const selectFolder = (key: string) => {
     clearCompose();
     setOlder([]);
@@ -375,6 +384,30 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     clearSelection();
     setParams({ folder: key });
   };
+  const selectLabel = (id: string) => {
+    clearCompose();
+    setOlder([]);
+    setHasMore(null);
+    setSearch('');
+    setSearchInput('');
+    setStarredOnly(false);
+    setUnreadOnly(false);
+    clearSelection();
+    setParams(id === labelId ? { folder } : { folder, label: id });
+  };
+  async function toggleSelectedLabel(label: Label) {
+    if (!selected) return;
+    const next = new Set(selectedLabelIds);
+    if (next.has(label.id)) next.delete(label.id);
+    else next.add(label.id);
+    try {
+      await api.setMessageLabels(mailbox.id, selected.id, [...next]);
+      setRevision(value => value + 1);
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : 'ラベルを更新できませんでした。');
+      window.setTimeout(() => setToast(null), 4000);
+    }
+  }
   const openCompose = () => { clearCompose(); setComposing(true); };
   const paletteActions: PaletteAction[] = [
     { id: 'compose', label: '新しいメール', hint: 'c', keywords: 'compose new 作成', run: openCompose },
@@ -448,6 +481,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       {!canSend && <small className="muted">このメールボックスは閲覧専用です。</small>}
       {canManage && <button type="button" className="auto-reply-button" onClick={() => { clearCompose(); setAutoReplyOpen(true); }}><Icon name="settings" size={14} />不在通知</button>}
       {canSend && <button type="button" className="auto-reply-button" onClick={() => { clearCompose(); setScheduledOpen(true); }}><Icon name="clock" size={14} />送信予約{counts?.scheduled ? ` (${counts.scheduled})` : ''}</button>}
+      {canManage && <button type="button" className="auto-reply-button" onClick={() => { clearCompose(); setFilterSettingsOpen(true); }}><Icon name="tag" size={14} />ラベルとフィルタ</button>}
       <nav className="folders" aria-label="フォルダー">{FOLDERS.map(item => <button
         key={item.key}
         type="button"
@@ -455,6 +489,13 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         className={item.key === folder && !search ? 'active' : ''}
         onClick={() => selectFolder(item.key)}
       ><Icon name={item.icon} size={16} /><span className="folder-label">{item.label}</span>{counts?.[item.key] ? <span className="badge" aria-label={`未読 ${counts[item.key]} 件`}>{counts[item.key]}</span> : null}</button>)}</nav>
+      {labels.length > 0 && <nav className="folders labels-nav" aria-label="ラベル">{labels.map(label => <button
+        key={label.id}
+        type="button"
+        aria-current={label.id === labelId ? 'page' : undefined}
+        className={label.id === labelId ? 'active' : ''}
+        onClick={() => selectLabel(label.id)}
+      ><span className="label-dot" style={{ background: label.color }} aria-hidden="true" /><span className="folder-label">{label.name}</span>{label.message_count ? <span className="badge">{label.message_count}</span> : null}</button>)}</nav>}
       <div className="quota">
         <div className="quota-row"><span>ストレージ</span><span>{quotaPercent}%</span></div>
         <progress className={quotaWarning || quotaFull ? 'quota-danger' : undefined} value={mailbox.used_bytes} max={mailbox.quota_bytes || 1} aria-label="ストレージ使用量" />
@@ -465,7 +506,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       <div className="section-heading">
         <div>
           <p className="eyebrow">YOUR MAIL</p>
-          <h1>{search ? `検索: ${search}` : starredOnly ? `${currentFolder.label}・スターのみ` : currentFolder.label}</h1>
+          <h1>{search ? `検索: ${search}` : activeLabel ? activeLabel.name : starredOnly ? `${currentFolder.label}・スターのみ` : currentFolder.label}</h1>
           <p className="muted">{mailbox.address}{!search && unreadTotal > 0 ? ` ・ 未読 ${unreadTotal} 件` : ''}{filterSummary ? ` ・ ${filterSummary}` : ''}</p>
           {quotaFull
             ? <p className="quota-alert danger" role="alert">メールボックスがいっぱいです（{quotaPercent}%）。送信するには不要なメールを削除してください。</p>
@@ -474,7 +515,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
               : null}
         </div>
         <div className="toolbar">
-          <form className="search-form" role="search" onSubmit={(e) => { e.preventDefault(); setOlder([]); setHasMore(null); clearSelection(); setSearch(searchInput.trim()); }}>
+          <form className="search-form" role="search" onSubmit={(e) => { e.preventDefault(); setOlder([]); setHasMore(null); clearSelection(); setSearch(searchInput.trim()); if (labelId) setParams({ folder }); }}>
             <span className="search-field">
               <Icon name="search" size={15} />
               <input ref={searchRef} value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="件名・送信者を検索" aria-label="件名を検索" />
@@ -506,7 +547,12 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         <button type="button" onClick={applyAdvanced}>絞り込む</button>
         <button type="button" onClick={clearAdvanced}>条件をクリア</button>
       </div>}
-      {scheduledOpen ? <ScheduledSends
+      {filterSettingsOpen ? <FilterSettings
+        mailboxId={mailbox.id}
+        labels={labels}
+        onClose={() => setFilterSettingsOpen(false)}
+        onChanged={() => setRevision(value => value + 1)}
+      /> : scheduledOpen ? <ScheduledSends
         mailboxId={mailbox.id}
         onClose={() => setScheduledOpen(false)}
         onChanged={() => setRevision(value => value + 1)}
@@ -605,6 +651,9 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
             aliasAddresses={aliasAddresses}
             isRead={selected?.is_read}
             isStarred={selected?.is_starred}
+            labels={labels}
+            assignedLabelIds={selectedLabelIds}
+            onToggleLabel={(label) => void toggleSelectedLabel(label)}
             onToggleRead={() => { if (selected) void act(selected, { is_read: selected.is_read ? 0 : 1 }, false); }}
             onToggleStar={() => { if (selected) void act(selected, { is_starred: selected.is_starred ? 0 : 1 }, false); }}
             onMove={(target) => void moveSelected(target)}

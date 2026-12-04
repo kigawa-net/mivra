@@ -332,6 +332,13 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       const before = url.searchParams.get('before') ?? undefined;
       // Trim and cap so a pathological query cannot blow up the LIKE pattern.
       const search = (url.searchParams.get('q') ?? '').trim().slice(0, 100) || undefined;
+      const requestedLabel = (url.searchParams.get('label') ?? '').trim() || undefined;
+      const labelId = requestedLabel
+        ? (await queries.findLabel(env.DB, mailboxId, requestedLabel, mailbox.tenant_id))?.id
+        : undefined;
+      if (requestedLabel && !labelId) {
+        throw new ValidationError('label', 'Unknown label');
+      }
       const unreadOnly = url.searchParams.get('unread') === '1';
       const starredOnly = url.searchParams.get('starred') === '1';
       const hasAttachmentOnly = url.searchParams.get('has_attachment') === '1';
@@ -353,6 +360,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         limit: limit + 1,
         beforeCreatedAt: before,
         search,
+        labelId,
         unreadOnly,
         starredOnly,
         hasAttachmentOnly,
@@ -446,6 +454,205 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
 
       const items = await queries.listScheduledSendJobs(env.DB, mailboxId, mailbox.tenant_id);
       return successResponse({ items });
+    }
+
+    // 3a2. Labels: GET/POST /api/v1/mailboxes/:id/labels
+    const labelsMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/labels$/);
+    if (labelsMatch && (method === 'GET' || method === 'POST')) {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const mailboxId = labelsMatch[1];
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canReadMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+
+      if (method === 'GET') {
+        return successResponse({ items: await queries.listLabels(env.DB, mailboxId, mailbox.tenant_id) });
+      }
+
+      if (!canManageMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have permission to manage labels.');
+      }
+      const payload: unknown = await request.json().catch(() => null);
+      const body = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? payload as Record<string, unknown>
+        : {};
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      if (!name || name.length > 50) {
+        throw new ValidationError('name', 'name must be 1-50 characters');
+      }
+      const color = typeof body.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.color)
+        ? body.color
+        : '#4f7cff';
+      const existing = await queries.listLabels(env.DB, mailboxId, mailbox.tenant_id);
+      if (existing.some((label) => label.name.toLowerCase() === name.toLowerCase())) {
+        throw new ValidationError('name', 'This label already exists');
+      }
+      const id = generateUuidV7();
+      const now = new Date().toISOString();
+      await queries.insertLabel(env.DB, {
+        id, tenant_id: mailbox.tenant_id, mailbox_id: mailboxId, name, color, created_at: now,
+      });
+      return successResponse({ id, name, color, message_count: 0 }, 201);
+    }
+
+    // 3a3. Delete a label: DELETE /api/v1/mailboxes/:id/labels/:labelId
+    const labelMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/labels\/([^/]+)$/);
+    if (labelMatch && method === 'DELETE') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const [, mailboxId, labelId] = labelMatch;
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canManageMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have permission to manage labels.');
+      }
+      if (!await queries.findLabel(env.DB, mailboxId, labelId, mailbox.tenant_id)) {
+        throw new NotFoundError('Label', labelId);
+      }
+      await queries.deleteLabel(env.DB, mailboxId, labelId, mailbox.tenant_id);
+      return successResponse({ id: labelId });
+    }
+
+    // 3a4. Replace the labels of one message: PUT /api/v1/mailboxes/:id/messages/:messageId/labels
+    const messageLabelsMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/messages\/([^/]+)\/labels$/);
+    if (messageLabelsMatch && method === 'PUT') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const [, mailboxId, messageRowId] = messageLabelsMatch;
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canReadMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const row = await queries.findMailboxMessage(env.DB, mailboxId, messageRowId);
+      if (!row) {
+        throw new NotFoundError('Message', messageRowId);
+      }
+
+      const payload: unknown = await request.json().catch(() => null);
+      const body = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? payload as Record<string, unknown>
+        : {};
+      if (!Array.isArray(body.labelIds) || body.labelIds.length > 50) {
+        throw new ValidationError('labelIds', 'labelIds must be an array of at most 50 ids');
+      }
+      const labelIds = Array.from(new Set(body.labelIds.filter((value): value is string => typeof value === 'string')));
+      for (const labelId of labelIds) {
+        if (!await queries.findLabel(env.DB, mailboxId, labelId, mailbox.tenant_id)) {
+          throw new ValidationError('labelIds', 'Unknown label');
+        }
+      }
+      await queries.setMessageLabels(env.DB, row.id, labelIds, new Date().toISOString());
+      return successResponse({ id: row.id, labelIds });
+    }
+
+    // 3a5. Simple inbound filters: GET/POST /api/v1/mailboxes/:id/filters
+    const filtersMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/filters$/);
+    if (filtersMatch && (method === 'GET' || method === 'POST')) {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const mailboxId = filtersMatch[1];
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canManageMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have permission to manage filters.');
+      }
+
+      if (method === 'GET') {
+        return successResponse({ items: await queries.listMailFilters(env.DB, mailboxId, mailbox.tenant_id) });
+      }
+
+      const payload: unknown = await request.json().catch(() => null);
+      const body = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? payload as Record<string, unknown>
+        : {};
+      const field = body.field;
+      if (field !== 'from' && field !== 'to' && field !== 'subject') {
+        throw new ValidationError('field', 'field must be from, to or subject');
+      }
+      const value = typeof body.value === 'string' ? body.value.trim() : '';
+      if (!value || value.length > 200) {
+        throw new ValidationError('value', 'value must be 1-200 characters');
+      }
+      let labelId: string | null = null;
+      if (body.labelId !== undefined && body.labelId !== null) {
+        if (typeof body.labelId !== 'string' || !await queries.findLabel(env.DB, mailboxId, body.labelId, mailbox.tenant_id)) {
+          throw new ValidationError('labelId', 'Unknown label');
+        }
+        labelId = body.labelId;
+      }
+      let moveTo: 'inbox' | 'archive' | 'junk' | null = null;
+      if (body.moveTo !== undefined && body.moveTo !== null) {
+        if (body.moveTo !== 'inbox' && body.moveTo !== 'archive' && body.moveTo !== 'junk') {
+          throw new ValidationError('moveTo', 'moveTo must be inbox, archive or junk');
+        }
+        moveTo = body.moveTo;
+      }
+      const isStarred = body.isStarred === true || body.isStarred === 1 ? 1 : 0;
+      const isRead = body.isRead === true || body.isRead === 1 ? 1 : 0;
+      if (!labelId && !moveTo && !isStarred && !isRead) {
+        throw new ValidationError('body', 'A filter needs at least one action');
+      }
+      const id = generateUuidV7();
+      const createdAt = new Date().toISOString();
+      await queries.insertMailFilter(env.DB, {
+        id, tenant_id: mailbox.tenant_id, mailbox_id: mailboxId, field, value,
+        label_id: labelId, move_to: moveTo, is_starred: isStarred, is_read: isRead,
+        enabled: 1, created_at: createdAt,
+      });
+      return successResponse({ id }, 201);
+    }
+
+    // 3a6. Delete a filter: DELETE /api/v1/mailboxes/:id/filters/:filterId
+    const filterMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/filters\/([^/]+)$/);
+    if (filterMatch && method === 'DELETE') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const [, mailboxId, filterId] = filterMatch;
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canManageMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have permission to manage filters.');
+      }
+      const existing = await queries.listMailFilters(env.DB, mailboxId, mailbox.tenant_id);
+      if (!existing.some((filter) => filter.id === filterId)) {
+        throw new NotFoundError('Filter', filterId);
+      }
+      await queries.deleteMailFilter(env.DB, mailboxId, filterId, mailbox.tenant_id);
+      return successResponse({ id: filterId });
     }
 
     // 3a1. Aliases usable as From: GET /api/v1/mailboxes/:id/aliases

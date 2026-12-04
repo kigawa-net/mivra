@@ -1,6 +1,8 @@
 import { Fragment, useCallback, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
+import type { Label } from '../api/client';
 import { FOLDERS } from '../folders';
 import { formatBytes, initialOf, senderLabel } from '../format';
 import { useResource } from '../hooks/useResource';
@@ -30,7 +32,7 @@ export function resolveReplyFrom(
   return mailboxAddress;
 }
 
-export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses, isRead, isStarred, snoozedUntil, onToggleRead, onToggleStar, onMove, onSnooze, onReply }: {
+export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses, isRead, isStarred, snoozedUntil, labels, assignedLabelIds, onToggleLabel, onToggleRead, onToggleStar, onMove, onSnooze, onReply }: {
   id: string;
   mailboxId: string;
   folder?: string;
@@ -39,6 +41,9 @@ export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses
   isRead?: number | boolean | null;
   isStarred?: number | boolean | null;
   snoozedUntil?: string | null;
+  labels?: Label[];
+  assignedLabelIds?: string[];
+  onToggleLabel?: (label: Label) => void;
   onToggleRead?: () => void;
   onToggleStar?: () => void;
   onMove?: (folder: string) => void;
@@ -194,6 +199,21 @@ export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses
     {(to || cc) && <div className="reader-recipients">
       {to && <div><span>宛先</span>{to}</div>}
       {cc && <div><span>Cc</span>{cc}</div>}
+    </div>}
+    {labels && labels.length > 0 && <div className="reader-labels" aria-label="ラベル">
+      <span>ラベル</span>
+      {labels.map((label) => {
+        const assigned = assignedLabelIds?.includes(label.id) ?? false;
+        return <button
+          key={label.id}
+          type="button"
+          className={`label-chip ${assigned ? 'on' : ''}`}
+          style={{ '--label-color': label.color } as CSSProperties}
+          aria-pressed={assigned}
+          onClick={() => onToggleLabel?.(label)}
+          disabled={!onToggleLabel}
+        >{assigned && <Icon name="check" size={11} />}{label.name}</button>;
+      })}
     </div>}
     {thread.length > 1 && <section className="thread-list">
       <h3>スレッド ({thread.length})</h3>

@@ -17,6 +17,8 @@ import type {
   DeliveryEventRow,
   PushSubscriptionRow,
   MailboxAutoReplyRow,
+  LabelRow,
+  MailFilterRow,
 } from './schema.js';
 
 /**
@@ -98,6 +100,17 @@ export type Queries = {
   insertContact: (db: D1Database, contact: ContactRow) => Promise<void>;
   updateContact: (db: D1Database, id: string, ownerUserId: string, updates: { email?: string; name?: string | null }) => Promise<void>;
   deleteContact: (db: D1Database, id: string, ownerUserId: string) => Promise<void>;
+  listLabels: (db: D1Database, mailboxId: string, tenantId: string) => Promise<(LabelRow & { message_count: number })[]>;
+  findLabel: (db: D1Database, mailboxId: string, id: string, tenantId: string) => Promise<LabelRow | null>;
+  insertLabel: (db: D1Database, label: LabelRow) => Promise<void>;
+  deleteLabel: (db: D1Database, mailboxId: string, id: string, tenantId: string) => Promise<void>;
+  listMessageLabels: (db: D1Database, mailboxMessageId: string) => Promise<LabelRow[]>;
+  setMessageLabels: (db: D1Database, mailboxMessageId: string, labelIds: string[], now: string) => Promise<void>;
+  addMessageLabel: (db: D1Database, mailboxMessageId: string, labelId: string, now: string) => Promise<void>;
+  listMailFilters: (db: D1Database, mailboxId: string, tenantId: string) => Promise<MailFilterRow[]>;
+  listEnabledMailFilters: (db: D1Database, mailboxId: string) => Promise<MailFilterRow[]>;
+  insertMailFilter: (db: D1Database, filter: MailFilterRow) => Promise<void>;
+  deleteMailFilter: (db: D1Database, mailboxId: string, id: string, tenantId: string) => Promise<void>;
   insertAuditLog: (db: D1Database, entry: AuditLogRow) => Promise<void>;
   deleteAuditLogBefore: (db: D1Database, cutoff: string) => Promise<void>;
   listAuditLog: (
@@ -106,7 +119,7 @@ export type Queries = {
     beforeCreatedAt?: string,
     filters?: { action?: string; actor?: string; targetId?: string; from?: string; to?: string }
   ) => Promise<AuditLogRow[]>;
-  listMailboxMessages: (db: D1Database, mailboxId: string, options: ListMailboxMessagesOptions) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status']; from_address: string | null; attachment_count: number })[]>;
+  listMailboxMessages: (db: D1Database, mailboxId: string, options: ListMailboxMessagesOptions) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status']; from_address: string | null; attachment_count: number; label_ids: string | null })[]>;
   getMessageDetails: (db: D1Database, messageId: string) => Promise<{ message: MessageRow; addresses: MessageAddressRow[]; attachments: AttachmentRow[] } | null>;
   insertMessage: (db: D1Database, message: MessageRow) => Promise<void>;
   listThreadMessages: (
@@ -290,6 +303,8 @@ export interface ListMailboxMessagesOptions {
   /** Pagination cursor: return placements older than this timestamp. */
   beforeCreatedAt?: string;
   search?: string;
+  /** Only messages carrying this label (spans folders like a search). */
+  labelId?: string;
   unreadOnly?: boolean;
   starredOnly?: boolean;
   /** Only messages that have at least one non-inline attachment. */
@@ -715,6 +730,128 @@ export const queries: Queries = {
     await db.prepare('DELETE FROM contacts WHERE id = ? AND owner_user_id = ?').bind(id, ownerUserId).run();
   },
 
+  // Labels & simple inbound filters
+  async listLabels(db: D1Database, mailboxId: string, tenantId: string) {
+    const res = await db
+      .prepare(
+        `SELECT l.*,
+           (SELECT COUNT(*) FROM mailbox_message_labels ml
+            INNER JOIN mailbox_messages mm ON mm.id = ml.mailbox_message_id
+            WHERE ml.label_id = l.id AND mm.deleted_at IS NULL AND mm.folder != 'trash') AS message_count
+         FROM labels l
+         WHERE l.mailbox_id = ? AND l.tenant_id = ?
+         ORDER BY l.name COLLATE NOCASE ASC`
+      )
+      .bind(mailboxId, tenantId)
+      .all<LabelRow & { message_count: number }>();
+    return res.results;
+  },
+
+  async findLabel(db: D1Database, mailboxId: string, id: string, tenantId: string): Promise<LabelRow | null> {
+    return await db
+      .prepare('SELECT * FROM labels WHERE id = ? AND mailbox_id = ? AND tenant_id = ?')
+      .bind(id, mailboxId, tenantId)
+      .first<LabelRow>();
+  },
+
+  async insertLabel(db: D1Database, label: LabelRow): Promise<void> {
+    await db
+      .prepare(
+        'INSERT INTO labels (id, tenant_id, mailbox_id, name, color, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+      )
+      .bind(label.id, label.tenant_id, label.mailbox_id, label.name, label.color, label.created_at)
+      .run();
+  },
+
+  async deleteLabel(db: D1Database, mailboxId: string, id: string, tenantId: string): Promise<void> {
+    await db
+      .prepare('DELETE FROM labels WHERE id = ? AND mailbox_id = ? AND tenant_id = ?')
+      .bind(id, mailboxId, tenantId)
+      .run();
+  },
+
+  async listMessageLabels(db: D1Database, mailboxMessageId: string): Promise<LabelRow[]> {
+    const res = await db
+      .prepare(
+        `SELECT l.* FROM labels l
+         INNER JOIN mailbox_message_labels ml ON ml.label_id = l.id
+         WHERE ml.mailbox_message_id = ?
+         ORDER BY l.name COLLATE NOCASE ASC`
+      )
+      .bind(mailboxMessageId)
+      .all<LabelRow>();
+    return res.results;
+  },
+
+  async setMessageLabels(db: D1Database, mailboxMessageId: string, labelIds: string[], now: string): Promise<void> {
+    // Replace the set atomically enough for a single user action. Labels are
+    // validated by the caller against the mailbox before reaching here.
+    await db.prepare('DELETE FROM mailbox_message_labels WHERE mailbox_message_id = ?').bind(mailboxMessageId).run();
+    for (const labelId of labelIds) {
+      await db
+        .prepare(
+          'INSERT OR IGNORE INTO mailbox_message_labels (mailbox_message_id, label_id, created_at) VALUES (?, ?, ?)'
+        )
+        .bind(mailboxMessageId, labelId, now)
+        .run();
+    }
+  },
+
+  async addMessageLabel(db: D1Database, mailboxMessageId: string, labelId: string, now: string): Promise<void> {
+    await db
+      .prepare(
+        'INSERT OR IGNORE INTO mailbox_message_labels (mailbox_message_id, label_id, created_at) VALUES (?, ?, ?)'
+      )
+      .bind(mailboxMessageId, labelId, now)
+      .run();
+  },
+
+  async listMailFilters(db: D1Database, mailboxId: string, tenantId: string): Promise<MailFilterRow[]> {
+    const res = await db
+      .prepare('SELECT * FROM mail_filters WHERE mailbox_id = ? AND tenant_id = ? ORDER BY created_at ASC')
+      .bind(mailboxId, tenantId)
+      .all<MailFilterRow>();
+    return res.results;
+  },
+
+  async listEnabledMailFilters(db: D1Database, mailboxId: string): Promise<MailFilterRow[]> {
+    const res = await db
+      .prepare('SELECT * FROM mail_filters WHERE mailbox_id = ? AND enabled = 1 ORDER BY created_at ASC')
+      .bind(mailboxId)
+      .all<MailFilterRow>();
+    return res.results;
+  },
+
+  async insertMailFilter(db: D1Database, filter: MailFilterRow): Promise<void> {
+    await db
+      .prepare(
+        `INSERT INTO mail_filters
+         (id, tenant_id, mailbox_id, field, value, label_id, move_to, is_starred, is_read, enabled, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        filter.id,
+        filter.tenant_id,
+        filter.mailbox_id,
+        filter.field,
+        filter.value,
+        filter.label_id,
+        filter.move_to,
+        filter.is_starred,
+        filter.is_read,
+        filter.enabled,
+        filter.created_at
+      )
+      .run();
+  },
+
+  async deleteMailFilter(db: D1Database, mailboxId: string, id: string, tenantId: string): Promise<void> {
+    await db
+      .prepare('DELETE FROM mail_filters WHERE id = ? AND mailbox_id = ? AND tenant_id = ?')
+      .bind(id, mailboxId, tenantId)
+      .run();
+  },
+
   // Admin audit log
   async insertAuditLog(db: D1Database, entry: AuditLogRow): Promise<void> {
     await db
@@ -782,6 +919,7 @@ export const queries: Queries = {
       parse_status: MessageRow['parse_status'];
       from_address: string | null;
       attachment_count: number;
+      label_ids: string | null;
     })[]
   > {
     const {
@@ -789,6 +927,7 @@ export const queries: Queries = {
       limit = 50,
       beforeCreatedAt,
       search,
+      labelId,
       unreadOnly = false,
       starredOnly = false,
       hasAttachmentOnly = false,
@@ -810,12 +949,23 @@ export const queries: Queries = {
         )
       )`);
       params.push(`%${search}%`, `%${search}%`, `%${search}%`);
-    } else if (folder === 'snoozed') {
-      // Virtual folder: messages whose snooze has not expired yet, whatever their folder.
-      conditions.push("mm.folder != 'trash'");
-    } else {
-      conditions.push('mm.folder = ?');
-      params.push(folder);
+    }
+    if (labelId) {
+      // A label is a cross-folder view, so it does not narrow by folder.
+      conditions.push(`EXISTS (
+        SELECT 1 FROM mailbox_message_labels ml
+        WHERE ml.mailbox_message_id = mm.id AND ml.label_id = ?
+      )`);
+      params.push(labelId);
+    }
+    if (!search && !labelId) {
+      if (folder === 'snoozed') {
+        // Virtual folder: messages whose snooze has not expired yet, whatever their folder.
+        conditions.push("mm.folder != 'trash'");
+      } else {
+        conditions.push('mm.folder = ?');
+        params.push(folder);
+      }
     }
     // Snoozed messages stay hidden from their folder until the timestamp passes.
     if (folder === 'snoozed' && !search) {
@@ -852,7 +1002,9 @@ export const queries: Queries = {
          WHERE ma.message_id = m.id AND ma.type = 'from'
          LIMIT 1) AS from_address,
         (SELECT COUNT(*) FROM attachments att
-         WHERE att.message_id = m.id AND att.is_inline = 0) AS attachment_count
+         WHERE att.message_id = m.id AND att.is_inline = 0) AS attachment_count,
+        (SELECT GROUP_CONCAT(ml.label_id) FROM mailbox_message_labels ml
+         WHERE ml.mailbox_message_id = mm.id) AS label_ids
       FROM mailbox_messages mm
       INNER JOIN messages m ON m.id = mm.message_id
       WHERE ${conditions.join(' AND ')}
@@ -876,6 +1028,7 @@ export const queries: Queries = {
           parse_status: MessageRow['parse_status'];
           from_address: string | null;
           attachment_count: number;
+          label_ids: string | null;
         }
       >();
 

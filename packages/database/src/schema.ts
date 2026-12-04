@@ -199,3 +199,28 @@ export interface ContactRow {
   created_at: string;
   updated_at: string;
 }
+
+/** A per-mailbox label (Gmail-like tag). */
+export interface LabelRow {
+  id: string; // UUIDv7
+  tenant_id: string;
+  mailbox_id: string;
+  name: string;
+  color: string;
+  created_at: string;
+}
+
+/** A simple inbound rule: one "contains" condition plus optional actions. */
+export interface MailFilterRow {
+  id: string; // UUIDv7
+  tenant_id: string;
+  mailbox_id: string;
+  field: 'from' | 'to' | 'subject';
+  value: string;
+  label_id: string | null;
+  move_to: 'inbox' | 'archive' | 'junk' | null;
+  is_starred: number;
+  is_read: number;
+  enabled: number;
+  created_at: string;
+}

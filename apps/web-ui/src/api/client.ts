@@ -1,7 +1,9 @@
 export interface User { id: string; email: string; name: string | null; role: string; signature?: string | null }
 export interface Mailbox { id: string; address: string; member_role: 'owner' | 'member' | 'viewer' | null; used_bytes: number; quota_bytes: number }
-export interface Mail { id: string; message_id: string; subject: string | null; is_read: number; is_starred: number; from_address: string | null; created_at: string; attachment_count?: number; snoozed_until?: string | null }
+export interface Mail { id: string; message_id: string; subject: string | null; is_read: number; is_starred: number; from_address: string | null; created_at: string; attachment_count?: number; snoozed_until?: string | null; label_ids?: string | null }
 export interface MailboxAlias { id: string; source_address: string; created_at: string }
+export interface Label { id: string; name: string; color: string; message_count?: number }
+export interface MailFilter { id: string; field: 'from' | 'to' | 'subject'; value: string; label_id: string | null; move_to: 'inbox' | 'archive' | 'junk' | null; is_starred: number; is_read: number; enabled: number; created_at: string }
 export interface ScheduledSend { id: string; scheduled_at: string; subject: string | null; recipients: string | null }
 export interface Page<T> { items: T[]; hasMore: boolean; nextCursor: string | null }
 export interface MessageDetails {
@@ -57,6 +59,23 @@ export const api = {
     request<{ address: string; display_name: string | null }[]>(`/mailboxes/${encodeURIComponent(id)}/contacts?q=${encodeURIComponent(q)}`, { signal }),
   counts: (id: string, signal?: AbortSignal) => request<Record<string, number>>(`/mailboxes/${encodeURIComponent(id)}/counts`, { signal }),
   scheduled: (id: string, signal?: AbortSignal) => request<{ items: ScheduledSend[] }>(`/mailboxes/${encodeURIComponent(id)}/scheduled`, { signal }),
+  labels: (id: string, signal?: AbortSignal) => request<{ items: Label[] }>(`/mailboxes/${encodeURIComponent(id)}/labels`, { signal }),
+  createLabel: (id: string, name: string, color: string) => request<Label>(`/mailboxes/${encodeURIComponent(id)}/labels`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, color }),
+  }),
+  deleteLabel: (id: string, labelId: string) =>
+    request<{ id: string }>(`/mailboxes/${encodeURIComponent(id)}/labels/${encodeURIComponent(labelId)}`, { method: 'DELETE' }),
+  setMessageLabels: (id: string, messageRowId: string, labelIds: string[]) =>
+    request<{ id: string; labelIds: string[] }>(`/mailboxes/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageRowId)}/labels`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ labelIds }),
+    }),
+  filters: (id: string, signal?: AbortSignal) => request<{ items: MailFilter[] }>(`/mailboxes/${encodeURIComponent(id)}/filters`, { signal }),
+  createFilter: (id: string, filter: Pick<MailFilter, 'field' | 'value' | 'label_id' | 'move_to' | 'is_starred' | 'is_read'>) =>
+    request<{ id: string }>(`/mailboxes/${encodeURIComponent(id)}/filters`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(filter),
+    }),
+  deleteFilter: (id: string, filterId: string) =>
+    request<{ id: string }>(`/mailboxes/${encodeURIComponent(id)}/filters/${encodeURIComponent(filterId)}`, { method: 'DELETE' }),
   readAll: (id: string, folder: string) => request<{ folder: string }>(`/mailboxes/${encodeURIComponent(id)}/read-all`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder }),
   }),
@@ -64,6 +83,7 @@ export const api = {
     before?: string;
     signal?: AbortSignal;
     q?: string;
+    label?: string;
     unreadOnly?: boolean;
     starredOnly?: boolean;
     hasAttachmentOnly?: boolean;
@@ -75,6 +95,7 @@ export const api = {
     if (options.before) params.set('before', options.before);
     // A non-empty q searches every folder by subject.
     if (options.q) params.set('q', options.q);
+    if (options.label) params.set('label', options.label);
     if (options.unreadOnly) params.set('unread', '1');
     if (options.starredOnly) params.set('starred', '1');
     if (options.hasAttachmentOnly) params.set('has_attachment', '1');

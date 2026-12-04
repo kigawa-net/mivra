@@ -1017,3 +1017,101 @@ describe('message headers', () => {
     expect((await headersRequest(vi.fn())).status).toBe(403);
   });
 });
+
+describe('labels and filters', () => {
+  function call(path: string, method: string, body?: unknown) {
+    return handleApiRequest(new Request(`https://mail.example.com${path}`, {
+      method,
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }), env);
+  }
+
+  it('lists labels for a readable mailbox', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    vi.spyOn(queries, 'listLabels').mockResolvedValue([
+      { id: 'label-1', tenant_id: 'tenant-b', mailbox_id: 'box-1', name: '顧客', color: '#4f7cff', created_at: '', message_count: 2 },
+    ] as never);
+    session('mailbox_member', 'tenant-b');
+    const response = await call('/api/v1/mailboxes/box-1/labels', 'GET');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ data: { items: [{ id: 'label-1', name: '顧客', message_count: 2 }] } });
+  });
+
+  it('lets an owner create and delete a label', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('owner');
+    vi.spyOn(queries, 'listLabels').mockResolvedValue([] as never);
+    const insert = vi.spyOn(queries, 'insertLabel').mockResolvedValue(undefined);
+    const remove = vi.spyOn(queries, 'deleteLabel').mockResolvedValue(undefined);
+    vi.spyOn(queries, 'findLabel').mockResolvedValue({ id: 'label-1' } as never);
+    session('mailbox_member', 'tenant-b');
+
+    const created = await call('/api/v1/mailboxes/box-1/labels', 'POST', { name: ' 顧客 ', color: '#2fa36b' });
+    expect(created.status).toBe(201);
+    expect(insert).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ name: '顧客', color: '#2fa36b', mailbox_id: 'box-1' }));
+
+    expect((await call('/api/v1/mailboxes/box-1/labels/label-1', 'DELETE')).status).toBe(200);
+    expect(remove).toHaveBeenCalledWith(expect.anything(), 'box-1', 'label-1', 'tenant-b');
+  });
+
+  it('does not let a plain member manage labels', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    session('mailbox_member', 'tenant-b');
+    expect((await call('/api/v1/mailboxes/box-1/labels', 'POST', { name: 'x' })).status).toBe(403);
+  });
+
+  it('replaces the labels of one message after checking the mailbox', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    vi.spyOn(queries, 'findMailboxMessage').mockResolvedValue({ id: 'row-1', mailbox_id: 'box-1' } as never);
+    vi.spyOn(queries, 'findLabel').mockImplementation(async (_db, _mailboxId, id) => ({ id } as never));
+    const set = vi.spyOn(queries, 'setMessageLabels').mockResolvedValue(undefined);
+    session('mailbox_member', 'tenant-b');
+
+    const response = await call('/api/v1/mailboxes/box-1/messages/row-1/labels', 'PUT', { labelIds: ['label-1', 'label-1', 'label-2'] });
+    expect(response.status).toBe(200);
+    expect(set).toHaveBeenCalledWith(expect.anything(), 'row-1', ['label-1', 'label-2'], expect.any(String));
+  });
+
+  it('filters the message list by label', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    vi.spyOn(queries, 'findLabel').mockResolvedValue({ id: 'label-1' } as never);
+    const list = vi.spyOn(queries, 'listMailboxMessages').mockResolvedValue([] as never);
+    session('mailbox_member', 'tenant-b');
+
+    expect((await call('/api/v1/mailboxes/box-1/messages?label=label-1', 'GET')).status).toBe(200);
+    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', expect.objectContaining({ labelId: 'label-1' }));
+  });
+
+  it('creates and deletes an inbound filter for an owner', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('owner');
+    vi.spyOn(queries, 'findLabel').mockResolvedValue({ id: 'label-1' } as never);
+    const insert = vi.spyOn(queries, 'insertMailFilter').mockResolvedValue(undefined);
+    vi.spyOn(queries, 'listMailFilters').mockResolvedValue([{ id: 'filter-1' }] as never);
+    const remove = vi.spyOn(queries, 'deleteMailFilter').mockResolvedValue(undefined);
+    session('mailbox_member', 'tenant-b');
+
+    const created = await call('/api/v1/mailboxes/box-1/filters', 'POST', {
+      field: 'from', value: '@example.com', labelId: 'label-1', moveTo: 'archive', isStarred: true,
+    });
+    expect(created.status).toBe(201);
+    expect(insert).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      field: 'from', value: '@example.com', label_id: 'label-1', move_to: 'archive', is_starred: 1,
+    }));
+
+    expect((await call('/api/v1/mailboxes/box-1/filters/filter-1', 'DELETE')).status).toBe(200);
+    expect(remove).toHaveBeenCalledWith(expect.anything(), 'box-1', 'filter-1', 'tenant-b');
+  });
+
+  it('rejects a filter without any action', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('owner');
+    session('mailbox_member', 'tenant-b');
+    expect((await call('/api/v1/mailboxes/box-1/filters', 'POST', { field: 'subject', value: 'hi' })).status).toBe(400);
+  });
+});

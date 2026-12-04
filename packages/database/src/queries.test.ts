@@ -397,3 +397,33 @@ describe('Admin list without tenant', () => {
   });
 });
 
+
+describe('Labels and filters', () => {
+  it('lists labels with counts and replaces a message label set', async () => {
+    const labels = [{ id: 'label-1', name: '顧客', color: '#4f7cff', message_count: 2 }];
+    const mockAll = vi.fn().mockResolvedValue({ results: labels });
+    const mockRun = vi.fn().mockResolvedValue({ success: true });
+    const mockBind = vi.fn().mockReturnValue({ all: mockAll, run: mockRun, first: vi.fn() });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    expect(await queries.listLabels(mockDb, 'box-1', 'tenant-1')).toEqual(labels);
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('FROM labels l'));
+
+    await queries.setMessageLabels(mockDb, 'row-1', ['label-1', 'label-2'], 'now');
+    expect(mockPrepare).toHaveBeenCalledWith('DELETE FROM mailbox_message_labels WHERE mailbox_message_id = ?');
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('INSERT OR IGNORE INTO mailbox_message_labels'));
+    expect(mockRun).toHaveBeenCalledTimes(3);
+  });
+
+  it('lists enabled filters for the parser', async () => {
+    const filters = [{ id: 'f1', field: 'from', value: '@example.com' }];
+    const mockAll = vi.fn().mockResolvedValue({ results: filters });
+    const mockDb = {
+      prepare: vi.fn().mockReturnValue({ bind: vi.fn().mockReturnValue({ all: mockAll }) }),
+    } as unknown as D1Database;
+
+    expect(await queries.listEnabledMailFilters(mockDb, 'box-1')).toEqual(filters);
+    expect(mockAll).toHaveBeenCalled();
+  });
+});

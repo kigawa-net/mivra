@@ -5,7 +5,7 @@ export type IconName =
   | 'search' | 'refresh' | 'check' | 'mail' | 'mailOpen'
   | 'star' | 'starFilled' | 'close' | 'paperclip' | 'bell'
   | 'reply' | 'replyAll' | 'forward' | 'logout' | 'plus' | 'user' | 'back' | 'move' | 'settings' | 'print'
-  | 'sun' | 'moon' | 'monitor' | 'clock';
+  | 'sun' | 'moon' | 'monitor' | 'clock' | 'tag';
 
 const paths: Record<IconName, ReactNode> = {
   sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>,
@@ -38,6 +38,7 @@ const paths: Record<IconName, ReactNode> = {
   back: <path d="m15 5-7 7 7 7" />,
   move: <><path d="M3 7a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" /><path d="M9 13h6" /><path d="m12 10 3 3-3 3" /></>,
   bell: <><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6" /><path d="M10 20a2 2 0 0 0 4 0" /></>,
+  tag: <><path d="M20 13 11 22l-9-9V3h10z" /><circle cx="7.5" cy="7.5" r="1.2" /></>,
 };
 
 export function Icon({ name, size = 18, ...props }: { name: IconName; size?: number } & Omit<SVGProps<SVGSVGElement>, 'name'>) {
