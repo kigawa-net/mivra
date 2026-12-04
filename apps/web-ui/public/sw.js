@@ -59,3 +59,9 @@ async function focusOrOpen(url) {
     await self.clients.openWindow(url);
   }
 }
+
+/* PWA installability: browsers expect a fetch handler. We deliberately do not
+ * cache the app shell yet, so every request simply goes to the network. */
+self.addEventListener('fetch', () => {
+  // No respondWith(): the browser falls back to its normal network handling.
+});

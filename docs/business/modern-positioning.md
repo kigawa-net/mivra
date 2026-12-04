@@ -119,11 +119,11 @@
 
 ## 7. 90 日ロードマップ（見える順・低手間順）
 
-### Phase 1（1〜2 週間）: 「素人っぽさ」を消す
-- favicon / apple-touch-icon / OGP 画像
-- PWA manifest + アイコン + インストール導線
-- フォントを同梱（Inter / Noto Sans JP のサブセット）
-- ダークモード（`prefers-color-scheme` + 手動切替）
+### Phase 1（1〜2 週間）: 「素人っぽさ」を消す — **実装済み**
+- ~~favicon / apple-touch-icon / OGP 画像~~ — 完了
+- ~~PWA manifest + アイコン + インストール導線~~ — 完了（fetch ハンドラ追加、SW 登録は既存）
+- フォントを同梱（Inter / Noto Sans JP のサブセット）— 未着手（システムフォントで代替）
+- ~~ダークモード（`prefers-color-scheme` + 手動切替）~~ — 完了（システム / ライト / ダークの 3 状態）
 
 ### Phase 2（2〜4 週間）: 「モダン」の核
 - **リッチテキスト作成**（太字・リスト・リンク・引用。HTML はサニタイズ）
