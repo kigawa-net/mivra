@@ -5,12 +5,14 @@ import { canReadMailbox, canSendMailbox, canManageMailbox, canAccessTenant, seri
 import { StorageKeys, getR2ObjectText, putR2Object } from '@mivra/storage';
 import { requireAuth } from './middleware/auth.js';
 import { buildOutboundMime, parseAttachments } from './send-mime.js';
+import { parseEmailAddress, sanitizeEmailHtml } from '@mivra/mail';
 
 /** Sends allowed per mailbox in a rolling hour. */
 const SEND_RATE_LIMIT_PER_HOUR = 100;
 /** Queue delay that gives the sender an undo window. */
 const SEND_UNDO_SECONDS = 10;
-import { parseEmailAddress } from '@mivra/mail';
+/** Largest accepted draft body (plain text and HTML are each capped by this). */
+const MAX_DRAFT_BODY_LENGTH = 512 * 1024;
 
 /** Resolve the From address for a send/draft: mailbox address or one of its aliases. */
 async function resolveFromAddress(
@@ -101,7 +103,7 @@ async function purgePlacement(
 }
 
 /** Validates the shape of a draft payload. Recipients may be empty for a draft. */
-function draftFields(body: Record<string, unknown>): { to: string[]; cc: string[]; bcc: string[]; subject: string; text: string } {
+function draftFields(body: Record<string, unknown>): { to: string[]; cc: string[]; bcc: string[]; subject: string; text: string; html?: string } {
   const list = (value: unknown, field: string): string[] => {
     if (value === undefined) return [];
     if (!Array.isArray(value) || value.some((item) => typeof item !== 'string' || !item.trim())) {
@@ -117,7 +119,19 @@ function draftFields(body: Record<string, unknown>): { to: string[]; cc: string[
   if (typeof text !== 'string') {
     throw new ValidationError('text', 'text must be a string');
   }
-  return { to: list(body.to, 'to'), cc: list(body.cc, 'cc'), bcc: list(body.bcc, 'bcc'), subject, text };
+  if (text.length > MAX_DRAFT_BODY_LENGTH) {
+    throw new ValidationError('text', 'text is too large');
+  }
+  const rawHtml = body.html;
+  if (rawHtml !== undefined && typeof rawHtml !== 'string') {
+    throw new ValidationError('html', 'html must be a string');
+  }
+  if (typeof rawHtml === 'string' && rawHtml.length > MAX_DRAFT_BODY_LENGTH) {
+    throw new ValidationError('html', 'html is too large');
+  }
+  const sanitized = rawHtml === undefined ? undefined : sanitizeEmailHtml(rawHtml);
+  const html = sanitized && sanitized.trim() ? sanitized : undefined;
+  return { to: list(body.to, 'to'), cc: list(body.cc, 'cc'), bcc: list(body.bcc, 'bcc'), subject, text, html };
 }
 
 /** Draft threading: keep the Message-ID a reply targets, when the composer sends one. */
@@ -786,7 +800,9 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       const id = generateUuidV7();
       const mailboxMessageId = generateUuidV7();
       const now = new Date().toISOString();
-      const size = new TextEncoder().encode(fields.text).length + attachmentBytes;
+      const size = new TextEncoder().encode(fields.text).length
+        + new TextEncoder().encode(fields.html ?? '').length
+        + attachmentBytes;
 
       await putR2Object(
         env.MAIL_STORAGE,
@@ -794,6 +810,14 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         fields.text,
         { contentType: 'text/plain; charset=utf-8' }
       );
+      if (fields.html) {
+        await putR2Object(
+          env.MAIL_STORAGE,
+          StorageKeys.messageBodyHtml(mailbox.tenant_id, id),
+          fields.html,
+          { contentType: 'text/html; charset=utf-8' }
+        );
+      }
       await queries.insertMessage(env.DB, {
         id,
         tenant_id: mailbox.tenant_id,
@@ -856,7 +880,9 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       const inReplyTo = draftInReplyTo(payload as Record<string, unknown>);
       const draftAttachments = decodeAttachments((payload as Record<string, unknown>).attachments);
       const attachmentBytes = draftAttachments.reduce((total, attachment) => total + attachment.bytes.length, 0);
-      const size = new TextEncoder().encode(fields.text).length + attachmentBytes;
+      const size = new TextEncoder().encode(fields.text).length
+        + new TextEncoder().encode(fields.html ?? '').length
+        + attachmentBytes;
 
       await putR2Object(
         env.MAIL_STORAGE,
@@ -864,6 +890,17 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         fields.text,
         { contentType: 'text/plain; charset=utf-8' }
       );
+      const draftHtmlKey = StorageKeys.messageBodyHtml(mailbox.tenant_id, message.id);
+      if (fields.html) {
+        await putR2Object(
+          env.MAIL_STORAGE,
+          draftHtmlKey,
+          fields.html,
+          { contentType: 'text/html; charset=utf-8' }
+        );
+      } else {
+        await env.MAIL_STORAGE.delete(draftHtmlKey);
+      }
       await queries.updateMessageSubjectAndSize(env.DB, message.id, fields.subject || null, size, inReplyTo);
       await clearDraftAttachments(env, mailbox.tenant_id, message.id);
       await storeDraftAttachments(env, mailbox.tenant_id, message.id, draftAttachments, new Date().toISOString());

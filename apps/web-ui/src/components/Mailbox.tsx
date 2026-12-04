@@ -271,7 +271,11 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   }
   async function openDraft(mail: Mail) {
     try {
-      const [details, body] = await Promise.all([api.details(mail.message_id), api.body(mail.message_id, 'text')]);
+      const [details, body, htmlBody] = await Promise.all([
+        api.details(mail.message_id),
+        api.body(mail.message_id, 'text'),
+        api.body(mail.message_id, 'html'),
+      ]);
       const addressesOf = (type: string) => details.addresses.filter(a => a.type === type).map(a => a.address).join(', ');
       const fromAddress = details.addresses.find(a => a.type === 'from')?.address;
       const attachments = await Promise.all(details.attachments
@@ -292,6 +296,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         bcc: addressesOf('bcc'),
         subject: details.message.subject ?? '',
         text: body.content,
+        html: htmlBody.content || undefined,
         attachments,
         inReplyTo: details.message.in_reply_to ?? undefined,
       });

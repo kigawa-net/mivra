@@ -451,10 +451,10 @@ describe('drafts', () => {
     } as unknown as Env;
   }
 
-  function create(body: unknown) {
+  function create(body: unknown, requestEnv: Env = draftEnv()) {
     return handleApiRequest(new Request('https://mail.example.com/api/v1/mailboxes/box-1/drafts', {
       method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
-    }), draftEnv());
+    }), requestEnv);
   }
 
   function update(id: string, body: unknown) {
@@ -488,6 +488,24 @@ describe('drafts', () => {
     expect(spies.insertPlacement.mock.calls[0][1]).toMatchObject({ folder: 'drafts', is_read: 1 });
     expect(spies.insertAddress.mock.calls.map((call) => call[1].type)).toEqual(['from', 'to', 'cc', 'bcc']);
     expect(spies.increment).toHaveBeenCalledWith(expect.anything(), 'box-1', 4);
+  });
+
+  it('stores sanitized HTML on a draft and counts it toward the quota', async () => {
+    const spies = allowDraftAccess();
+    const requestEnv = draftEnv();
+    const storage = requestEnv.MAIL_STORAGE as unknown as { put: ReturnType<typeof vi.fn> };
+    session('mailbox_owner', 'tenant-b');
+
+    const response = await create({
+      to: ['a@example.com'], subject: 'rich', text: 'hi',
+      html: '<p onclick="alert(1)">hi</p><script>alert(2)</script>',
+    }, requestEnv);
+    expect(response.status).toBe(201);
+    // Sanitized HTML is <p>hi</p> (9 bytes); the text part is 2 bytes.
+    expect(spies.insertMessage.mock.calls[0][1]).toMatchObject({ size_bytes: 2 + 9 });
+    expect(spies.increment).toHaveBeenCalledWith(expect.anything(), 'box-1', 2 + 9);
+    const htmlPut = storage.put.mock.calls.find((call) => String(call[0]).endsWith('body.html'));
+    expect(htmlPut?.[1]).toBe('<p>hi</p>');
   });
 
   it('updates a draft and adjusts the used bytes', async () => {

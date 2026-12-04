@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, type Mailbox, type MailboxAlias, type SendAttachment } from '../api/client';
 import { formatBytes } from '../format';
+import { textToHtml } from '../html';
 import { useResource } from '../hooks/useResource';
 import { Icon } from './Icon';
+import { RichEditor, type RichEditorHandle } from './RichEditor';
 
 export interface ComposeDraft {
   from?: string;
@@ -13,6 +15,8 @@ export interface ComposeDraft {
   bcc?: string;
   subject?: string;
   text?: string;
+  /** Rich body saved with a draft (already sanitized by the server). */
+  html?: string;
   /** Attachments stored with the draft; loaded into the file picker when the draft is reopened. */
   attachments?: SendAttachment[];
 }
@@ -51,6 +55,16 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [cancelState, setCancelState] = useState<'idle' | 'busy' | 'done'>('idle');
   const formRef = useRef<HTMLFormElement>(null);
+  const editorRef = useRef<RichEditorHandle>(null);
+  const initialHtml = useMemo(() => {
+    if (initial?.html) return initial.html;
+    // A stored draft already contains the signature it was saved with.
+    const bodyText = initial?.text ?? '';
+    const text = withSignature(bodyText, draftMailboxMessageId ? null : signature);
+    const html = textToHtml(text);
+    // Keep a signature-only body on its own block, with room to type above it.
+    return !bodyText && signature && !draftMailboxMessageId ? `<p><br></p>${html}` : html;
+  }, [initial?.html, initial?.text, draftMailboxMessageId, signature]);
   useEffect(() => () => window.clearTimeout(autosaveTimer.current), []);
   // Undo countdown while the send job still sits in the queue.
   useEffect(() => {
@@ -87,6 +101,13 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
       setError('添付ファイルは合計 10 MB までです。');
       return;
     }
+    const text = editorRef.current?.getText() ?? '';
+    const html = editorRef.current?.getHtml() ?? '';
+    if (!text.trim()) {
+      setError('本文を入力してください。');
+      editorRef.current?.focus();
+      return;
+    }
     clearAutosave();
     // Let an in-flight autosave finish so the send deletes the right draft and no
     // second draft is created behind the sent message.
@@ -108,7 +129,8 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
         cc: addresses('cc'),
         bcc: addresses('bcc'),
         subject: String(form.get('subject')),
-        text: String(form.get('text')),
+        text,
+        ...(html.trim() ? { html } : {}),
         clientRequestId: crypto.randomUUID(),
         draftMailboxMessageId: draftIdRef.current,
         inReplyTo: initial?.inReplyTo,
@@ -153,13 +175,15 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
     }
     const data = new FormData(form);
     const addresses = (name: string) => String(data.get(name) ?? '').split(',').map(value => value.trim()).filter(Boolean);
+    const text = editorRef.current?.getText() ?? '';
+    const html = editorRef.current?.getHtml() ?? '';
     if (auto) {
       // Don't create a draft from an untouched composer (the signature alone doesn't count).
-      const text = String(data.get('text'));
       const trimmedSignature = signature?.trim();
-      const body = trimmedSignature && text.endsWith(trimmedSignature)
-        ? text.slice(0, text.length - trimmedSignature.length)
-        : text;
+      const trimmedText = text.trimEnd();
+      const body = trimmedSignature && trimmedText.endsWith(trimmedSignature)
+        ? trimmedText.slice(0, trimmedText.length - trimmedSignature.length)
+        : trimmedText;
       const meaningful = files.length > 0
         || String(data.get('subject')).trim().length > 0
         || body.trim().length > 0
@@ -188,7 +212,8 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
           cc: addresses('cc'),
           bcc: addresses('bcc'),
           subject: String(data.get('subject')),
-          text: String(data.get('text')),
+          text,
+          ...(html.trim() ? { html } : {}),
           inReplyTo: initial?.inReplyTo,
           // Always send the array so removing the last attachment clears it server-side.
           attachments,
@@ -273,7 +298,10 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
             <label>Bcc<input name="bcc" type="email" multiple defaultValue={initial?.bcc ?? ''} list="compose-contacts" onChange={(event) => suggest(event.target.value)} /></label>
           </div>
           <label>件名<input name="subject" required maxLength={998} defaultValue={initial?.subject ?? ''} /></label>
-          <label>本文<textarea name="text" rows={6} required defaultValue={withSignature(initial?.text ?? '', signature)} /></label>
+          <div className="compose-field">
+            <span className="compose-label">本文</span>
+            <RichEditor ref={editorRef} initialHtml={initialHtml} onChange={markDirty} autoFocus />
+          </div>
           <label>添付ファイル
             <input type="file" multiple onChange={(event) => { addFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
             <small>合計 10 MB まで。選択すると下に追加されます。</small>
