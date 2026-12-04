@@ -421,7 +421,31 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       for (const row of await queries.countUnreadByFolder(env.DB, mailboxId)) {
         counts[row.folder] = row.count;
       }
+      const scheduled = await queries.countScheduledSendJobs(env.DB, mailboxId, mailbox.tenant_id);
+      if (scheduled > 0) counts.scheduled = scheduled;
       return successResponse(counts);
+    }
+
+    // 3a1. Scheduled sends: GET /api/v1/mailboxes/:id/scheduled
+    const scheduledMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/scheduled$/);
+    if (scheduledMatch && method === 'GET') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const mailboxId = scheduledMatch[1];
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canReadMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+
+      const items = await queries.listScheduledSendJobs(env.DB, mailboxId, mailbox.tenant_id);
+      return successResponse({ items });
     }
 
     // 3a1. Aliases usable as From: GET /api/v1/mailboxes/:id/aliases

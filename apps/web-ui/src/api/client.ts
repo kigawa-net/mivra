@@ -2,6 +2,7 @@ export interface User { id: string; email: string; name: string | null; role: st
 export interface Mailbox { id: string; address: string; member_role: 'owner' | 'member' | 'viewer' | null; used_bytes: number; quota_bytes: number }
 export interface Mail { id: string; message_id: string; subject: string | null; is_read: number; is_starred: number; from_address: string | null; created_at: string; attachment_count?: number; snoozed_until?: string | null }
 export interface MailboxAlias { id: string; source_address: string; created_at: string }
+export interface ScheduledSend { id: string; scheduled_at: string; subject: string | null; recipients: string | null }
 export interface Page<T> { items: T[]; hasMore: boolean; nextCursor: string | null }
 export interface MessageDetails {
   message: { id: string; subject: string | null; created_at: string; message_id_header: string | null; thread_key?: string | null; in_reply_to?: string | null };
@@ -55,6 +56,7 @@ export const api = {
   suggestContacts: (id: string, q: string, signal?: AbortSignal) =>
     request<{ address: string; display_name: string | null }[]>(`/mailboxes/${encodeURIComponent(id)}/contacts?q=${encodeURIComponent(q)}`, { signal }),
   counts: (id: string, signal?: AbortSignal) => request<Record<string, number>>(`/mailboxes/${encodeURIComponent(id)}/counts`, { signal }),
+  scheduled: (id: string, signal?: AbortSignal) => request<{ items: ScheduledSend[] }>(`/mailboxes/${encodeURIComponent(id)}/scheduled`, { signal }),
   readAll: (id: string, folder: string) => request<{ folder: string }>(`/mailboxes/${encodeURIComponent(id)}/read-all`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder }),
   }),

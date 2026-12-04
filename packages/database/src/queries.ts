@@ -126,6 +126,13 @@ export type Queries = {
   listDueScheduledSendJobs: (db: D1Database, now: string, limit?: number) => Promise<SendJobRow[]>;
   claimScheduledSendJob: (db: D1Database, jobId: string, now: string) => Promise<boolean>;
   releaseScheduledSendJob: (db: D1Database, jobId: string) => Promise<void>;
+  listScheduledSendJobs: (
+    db: D1Database,
+    mailboxId: string,
+    tenantId: string,
+    limit?: number
+  ) => Promise<{ id: string; scheduled_at: string; subject: string | null; recipients: string | null }[]>;
+  countScheduledSendJobs: (db: D1Database, mailboxId: string, tenantId: string) => Promise<number>;
   updateSendJobStatus: (db: D1Database, jobId: string, status: SendJobRow['status'], sesMessageId?: string | null, errorMessage?: string | null) => Promise<void>;
   insertDeliveryEvent: (db: D1Database, event: DeliveryEventRow) => Promise<void>;
   countMailboxMessages: (db: D1Database, mailboxId: string, folder: string) => Promise<number>;
@@ -1075,6 +1082,36 @@ export const queries: Queries = {
       .prepare('UPDATE send_jobs SET enqueued_at = NULL WHERE id = ?')
       .bind(jobId)
       .run();
+  },
+
+  async listScheduledSendJobs(db: D1Database, mailboxId: string, tenantId: string, limit = 50) {
+    const res = await db
+      .prepare(
+        `SELECT sj.id, sj.scheduled_at, m.subject,
+           (SELECT GROUP_CONCAT(ma.address, ', ') FROM message_addresses ma
+            WHERE ma.message_id = sj.sent_message_id AND ma.type = 'to') AS recipients
+         FROM send_jobs sj
+         LEFT JOIN messages m ON m.id = sj.sent_message_id
+         WHERE sj.mailbox_id = ? AND sj.tenant_id = ? AND sj.status = 'queued'
+           AND sj.scheduled_at IS NOT NULL AND sj.enqueued_at IS NULL
+         ORDER BY sj.scheduled_at ASC
+         LIMIT ?`
+      )
+      .bind(mailboxId, tenantId, limit)
+      .all<{ id: string; scheduled_at: string; subject: string | null; recipients: string | null }>();
+    return res.results;
+  },
+
+  async countScheduledSendJobs(db: D1Database, mailboxId: string, tenantId: string): Promise<number> {
+    const row = await db
+      .prepare(
+        `SELECT COUNT(*) as count FROM send_jobs
+         WHERE mailbox_id = ? AND tenant_id = ? AND status = 'queued'
+           AND scheduled_at IS NOT NULL AND enqueued_at IS NULL`
+      )
+      .bind(mailboxId, tenantId)
+      .first<{ count: number }>();
+    return row?.count ?? 0;
   },
 
   async updateSendJobStatus(

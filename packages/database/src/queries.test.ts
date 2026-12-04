@@ -128,6 +128,20 @@ describe('Database Queries', () => {
     expect(prepare).toHaveBeenCalledWith(expect.stringContaining('enqueued_at = ?'));
   });
 
+  it('lists scheduled sends with their subject and recipients', async () => {
+    const results = [{ id: 'job-1', scheduled_at: '2026-12-05T00:00:00.000Z', subject: 'later', recipients: 'a@example.com' }];
+    const all = vi.fn().mockResolvedValue({ results });
+    const first = vi.fn().mockResolvedValue({ count: 1 });
+    const bind = vi.fn().mockReturnValue({ all, first });
+    const prepare = vi.fn().mockReturnValue({ bind });
+    const mockDb = { prepare } as unknown as D1Database;
+
+    expect(await queries.listScheduledSendJobs(mockDb, 'mbx-1', 'tenant', 10)).toEqual(results);
+    expect(prepare).toHaveBeenCalledWith(expect.stringContaining('GROUP_CONCAT'));
+    expect(await queries.countScheduledSendJobs(mockDb, 'mbx-1', 'tenant')).toBe(1);
+    expect(prepare).toHaveBeenCalledWith(expect.stringContaining('COUNT(*)'));
+  });
+
   it('stamps trashed_at when a message enters the trash and clears it when it leaves', async () => {
     const mockRun = vi.fn().mockResolvedValue({ success: true });
     const mockBind = vi.fn().mockReturnValue({ run: mockRun });

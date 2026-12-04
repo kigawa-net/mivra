@@ -440,10 +440,31 @@ describe('unread counts', () => {
       { folder: 'inbox', count: 3 },
       { folder: 'junk', count: 1 },
     ] as never);
+    vi.spyOn(queries, 'countScheduledSendJobs').mockResolvedValue(2);
     session('mailbox_member', 'tenant-b');
     const response = await getCounts();
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ success: true, data: { inbox: 3, junk: 1 } });
+    expect(await response.json()).toMatchObject({ success: true, data: { inbox: 3, junk: 1, scheduled: 2 } });
+  });
+
+  it('lists scheduled sends and keeps them tenant-scoped', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    const list = vi.spyOn(queries, 'listScheduledSendJobs').mockResolvedValue([
+      { id: 'job-1', scheduled_at: '2026-12-05T00:00:00.000Z', subject: 'later', recipients: 'a@example.com' },
+    ] as never);
+    session('mailbox_member', 'tenant-b');
+
+    const response = await handleApiRequest(new Request('https://mail.example.com/api/v1/mailboxes/box-1/scheduled'), env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      success: true,
+      data: { items: [{ id: 'job-1', subject: 'later', recipients: 'a@example.com' }] },
+    });
+    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', 'tenant-b');
+
+    session('mailbox_member', 'tenant-a');
+    expect((await handleApiRequest(new Request('https://mail.example.com/api/v1/mailboxes/box-1/scheduled'), env)).status).toBe(403);
   });
 
   it('rejects another tenant', async () => {

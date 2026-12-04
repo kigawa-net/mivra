@@ -143,7 +143,9 @@ mailbox in a rolling hour (`429` beyond that). A send may carry `scheduledAt`
 stored with `scheduled_at` and the sender Worker's per-minute cron enqueues it
 when due; the Sent copy is created when the send is scheduled. A scheduled send
 can be cancelled with the same `POST /api/v1/messages/send/:sendJobId/cancel`
-endpoint until it is delivered. An immediate send is queued with a 10-second
+endpoint until it is delivered. `GET /api/v1/mailboxes/:id/scheduled` lists the
+upcoming sends (subject, recipients, time) and the sidebar's 送信予約 panel
+cancels them. An immediate send is queued with a 10-second
 delay so the receipt screen can offer 送信取消 (`POST
 /api/v1/messages/send/:sendJobId/cancel`), which removes the Sent copy and the
 queued job before delivery. A disabled mailbox or a suspended
