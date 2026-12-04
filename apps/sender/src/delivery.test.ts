@@ -14,6 +14,7 @@ function setup(raw: string | null = rawMime) {
   const get = vi.fn().mockResolvedValue(raw === null ? null : { text: async () => raw });
   const env: Env = {
     DB: {} as D1Database, MAIL_STORAGE: { get } as unknown as R2Bucket,
+    SEND_QUEUE: { send: vi.fn() } as never,
     ENVIRONMENT: 'test', AWS_REGION: 'us-east-1',
     AWS_ACCESS_KEY_ID: 'test-access', AWS_SECRET_ACCESS_KEY: 'test-secret',
     SES_CONFIGURATION_SET: 'outbound',

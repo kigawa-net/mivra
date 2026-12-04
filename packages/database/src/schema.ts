@@ -146,6 +146,10 @@ export interface SendJobRow {
   error_message: string | null;
   /** Message row of the Sent-folder copy (used to undo a queued send). */
   sent_message_id?: string | null;
+  /** When a scheduled job should be delivered (NULL for normal sends). */
+  scheduled_at?: string | null;
+  /** Set by the sender cron once the job has been placed on the queue. */
+  enqueued_at?: string | null;
   created_at: string;
   updated_at: string;
 }

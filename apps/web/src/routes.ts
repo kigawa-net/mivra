@@ -13,6 +13,27 @@ const SEND_RATE_LIMIT_PER_HOUR = 100;
 const SEND_UNDO_SECONDS = 10;
 /** Largest accepted draft body (plain text and HTML are each capped by this). */
 const MAX_DRAFT_BODY_LENGTH = 512 * 1024;
+/** How far ahead a message may be scheduled. */
+const MAX_SCHEDULE_DAYS = 365;
+
+/** Validate an optional `scheduledAt` and normalize it to ISO. */
+function parseScheduledAt(value: unknown): string | null {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string') {
+    throw new ValidationError('scheduledAt', 'scheduledAt must be an ISO date-time');
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    throw new ValidationError('scheduledAt', 'scheduledAt must be an ISO date-time');
+  }
+  if (date.getTime() <= Date.now() + 30_000) {
+    throw new ValidationError('scheduledAt', 'scheduledAt must be at least 30 seconds in the future');
+  }
+  if (date.getTime() > Date.now() + MAX_SCHEDULE_DAYS * 24 * 60 * 60 * 1000) {
+    throw new ValidationError('scheduledAt', 'scheduledAt is too far in the future');
+  }
+  return date.toISOString();
+}
 
 /** Resolve the From address for a send/draft: mailbox address or one of its aliases. */
 async function resolveFromAddress(
@@ -1114,6 +1135,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       }
       const clientRequestId = body.clientRequestId ?? null;
       const now = new Date().toISOString();
+      const scheduledAt = parseScheduledAt(body.scheduledAt);
       let fromAddress = await resolveFromAddress(env.DB, mailbox, body.from);
 
       // When sending from a draft without an explicit `from`, keep the draft's From.
@@ -1162,23 +1184,27 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         ses_message_id: null,
         retry_count: 0,
         error_message: null,
+        scheduled_at: scheduledAt,
+        enqueued_at: scheduledAt ? null : now,
         created_at: now,
         updated_at: now,
       });
 
-      try {
-        await env.SEND_QUEUE.send({
-          sendJobId,
-          tenantId: mailbox.tenant_id,
-          mailboxId: mailbox.id,
-          clientRequestId,
-          queuedAt: now,
-        }, { delaySeconds: SEND_UNDO_SECONDS });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown queue error';
-        console.error({ event: 'send_enqueue_failed', sendJobId, error: message });
-        await queries.updateSendJobStatus(env.DB, sendJobId, 'failed', null, message);
-        throw error;
+      if (!scheduledAt) {
+        try {
+          await env.SEND_QUEUE.send({
+            sendJobId,
+            tenantId: mailbox.tenant_id,
+            mailboxId: mailbox.id,
+            clientRequestId,
+            queuedAt: now,
+          }, { delaySeconds: SEND_UNDO_SECONDS });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Unknown queue error';
+          console.error({ event: 'send_enqueue_failed', sendJobId, error: message });
+          await queries.updateSendJobStatus(env.DB, sendJobId, 'failed', null, message);
+          throw error;
+        }
       }
 
       // Keep a copy in this mailbox's Sent folder. The message is already queued, so a
@@ -1283,8 +1309,9 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
           success: true,
           data: {
             sendJobId,
-            status: 'queued',
-            undoSeconds: SEND_UNDO_SECONDS,
+            status: scheduledAt ? 'scheduled' : 'queued',
+            undoSeconds: scheduledAt ? undefined : SEND_UNDO_SECONDS,
+            scheduledAt: scheduledAt ?? undefined,
           },
         },
         202

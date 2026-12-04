@@ -138,7 +138,12 @@ you pick the From (`mailbox.address` or one of its aliases), and the composed
 /api/v1/messages/send` accepts the same `from` (drafts also store `from`, and a
 send from a draft without `from` keeps the draft's From). A raw MIME `send`
 must also carry a From that belongs to the mailbox. Sends are limited to 100 per
-mailbox in a rolling hour (`429` beyond that). A send is queued with a 10-second
+mailbox in a rolling hour (`429` beyond that). A send may carry `scheduledAt`
+(ISO date-time, at least 30 seconds and at most one year ahead): the job is
+stored with `scheduled_at` and the sender Worker's per-minute cron enqueues it
+when due; the Sent copy is created when the send is scheduled. A scheduled send
+can be cancelled with the same `POST /api/v1/messages/send/:sendJobId/cancel`
+endpoint until it is delivered. An immediate send is queued with a 10-second
 delay so the receipt screen can offer 送信取消 (`POST
 /api/v1/messages/send/:sendJobId/cancel`), which removes the Sent copy and the
 queued job before delivery. A disabled mailbox or a suspended

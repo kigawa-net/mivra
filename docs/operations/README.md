@@ -40,6 +40,19 @@ pnpm wrangler d1 migrations apply mivra-db-staging --remote
 pnpm wrangler d1 migrations apply mivra-db-production --remote
 ```
 
+## Scheduled send
+
+`POST /api/v1/messages/send` accepts `scheduledAt`. The job is stored with
+`scheduled_at` and `enqueued_at = NULL`, and the **sender Worker's per-minute
+cron** enqueues it when due. This requires:
+
+- migrations `012_snooze.sql` and `013_scheduled_send.sql` applied
+- the `SEND_QUEUE` producer binding on `mivra-sender` (present in `wrangler.toml`)
+- the `[triggers] crons = ["* * * * *"]` entry on each environment
+
+A scheduled send can be cancelled with the normal cancel endpoint until the
+sender picks it up. The Sent-folder copy is created at scheduling time.
+
 ## Secret Management
 
 Secrets must never be committed to git. Configure them with the Wrangler CLI:

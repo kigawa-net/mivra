@@ -123,6 +123,9 @@ export type Queries = {
   findSendJobByClientRequestId: (db: D1Database, mailboxId: string, clientRequestId: string) => Promise<SendJobRow | null>;
   insertSendJob: (db: D1Database, job: SendJobRow) => Promise<void>;
   countSendJobsSince: (db: D1Database, mailboxId: string, since: string) => Promise<number>;
+  listDueScheduledSendJobs: (db: D1Database, now: string, limit?: number) => Promise<SendJobRow[]>;
+  claimScheduledSendJob: (db: D1Database, jobId: string, now: string) => Promise<boolean>;
+  releaseScheduledSendJob: (db: D1Database, jobId: string) => Promise<void>;
   updateSendJobStatus: (db: D1Database, jobId: string, status: SendJobRow['status'], sesMessageId?: string | null, errorMessage?: string | null) => Promise<void>;
   insertDeliveryEvent: (db: D1Database, event: DeliveryEventRow) => Promise<void>;
   countMailboxMessages: (db: D1Database, mailboxId: string, folder: string) => Promise<number>;
@@ -1024,7 +1027,7 @@ export const queries: Queries = {
   async insertSendJob(db: D1Database, job: SendJobRow): Promise<void> {
     await db
       .prepare(
-        'INSERT INTO send_jobs (id, tenant_id, mailbox_id, client_request_id, status, ses_message_id, retry_count, error_message, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO send_jobs (id, tenant_id, mailbox_id, client_request_id, status, ses_message_id, retry_count, error_message, scheduled_at, enqueued_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       )
       .bind(
         job.id,
@@ -1035,9 +1038,42 @@ export const queries: Queries = {
         job.ses_message_id,
         job.retry_count,
         job.error_message,
+        job.scheduled_at ?? null,
+        job.enqueued_at ?? null,
         job.created_at,
         job.updated_at
       )
+      .run();
+  },
+
+  async listDueScheduledSendJobs(db: D1Database, now: string, limit = 50): Promise<SendJobRow[]> {
+    const res = await db
+      .prepare(
+        `SELECT * FROM send_jobs
+         WHERE status = 'queued' AND scheduled_at IS NOT NULL AND scheduled_at <= ? AND enqueued_at IS NULL
+         ORDER BY scheduled_at ASC
+         LIMIT ?`
+      )
+      .bind(now, limit)
+      .all<SendJobRow>();
+    return res.results;
+  },
+
+  /** Atomically claim a due job so overlapping cron runs enqueue it once. */
+  async claimScheduledSendJob(db: D1Database, jobId: string, now: string): Promise<boolean> {
+    const result = await db
+      .prepare(
+        "UPDATE send_jobs SET enqueued_at = ?, updated_at = ? WHERE id = ? AND status = 'queued' AND enqueued_at IS NULL"
+      )
+      .bind(now, now, jobId)
+      .run();
+    return (result.meta?.changes ?? 0) > 0;
+  },
+
+  async releaseScheduledSendJob(db: D1Database, jobId: string): Promise<void> {
+    await db
+      .prepare('UPDATE send_jobs SET enqueued_at = NULL WHERE id = ?')
+      .bind(jobId)
       .run();
   },
 

@@ -10,7 +10,7 @@ export interface MessageDetails {
 }
 export interface Contact { id: string; email: string; name: string | null }
 export interface SendAttachment { filename: string; contentType: string; data: string }
-export interface SendMail { mailboxId: string; from?: string; to: string[]; cc: string[]; bcc?: string[]; subject: string; text: string; html?: string; clientRequestId: string; draftMailboxMessageId?: string; inReplyTo?: string; attachments?: SendAttachment[] }
+export interface SendMail { mailboxId: string; from?: string; to: string[]; cc: string[]; bcc?: string[]; subject: string; text: string; html?: string; scheduledAt?: string; clientRequestId: string; draftMailboxMessageId?: string; inReplyTo?: string; attachments?: SendAttachment[] }
 export interface AutoReplySettings { enabled: boolean; subject: string; body: string }
 export interface DraftMail { from?: string; to: string[]; cc: string[]; bcc?: string[]; subject: string; text: string; html?: string; attachments?: SendAttachment[]; inReplyTo?: string | null }
 export interface PushKeys { p256dh: string; auth: string }
@@ -119,7 +119,7 @@ export const api = {
     request<{ id: string; mailboxMessageId: string }>(`/mailboxes/${encodeURIComponent(mailboxId)}/drafts/${encodeURIComponent(mailboxMessageId)}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft),
     }),
-  send: (mail: SendMail) => request<{ sendJobId: string; status: string; undoSeconds?: number }>('/messages/send', {
+  send: (mail: SendMail) => request<{ sendJobId: string; status: string; undoSeconds?: number; scheduledAt?: string }>('/messages/send', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mail),
   }),
   cancelSend: (sendJobId: string) => request<{ sendJobId: string; cancelled: boolean }>(`/messages/send/${encodeURIComponent(sendJobId)}/cancel`, {

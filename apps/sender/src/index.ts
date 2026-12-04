@@ -10,6 +10,8 @@ import { sendViaSesApiV2 } from './ses.js';
 export interface Env {
   DB: D1Database;
   MAIL_STORAGE: R2Bucket;
+  /** Producer used by the cron to enqueue due scheduled sends. */
+  SEND_QUEUE: Queue<SendQueueMessage>;
   ENVIRONMENT: string;
   AWS_REGION: string;
   AWS_ACCESS_KEY_ID?: string;
@@ -18,6 +20,36 @@ export interface Env {
 }
 
 export default {
+  /** Every minute: enqueue send jobs whose scheduled time has arrived. */
+  async scheduled(
+    _controller: ScheduledController,
+    env: Env,
+    _ctx: ExecutionContext
+  ): Promise<void> {
+    const now = new Date().toISOString();
+    const due = await queries.listDueScheduledSendJobs(env.DB, now, 50);
+    for (const job of due) {
+      const claimed = await queries.claimScheduledSendJob(env.DB, job.id, now);
+      if (!claimed) continue;
+      try {
+        await env.SEND_QUEUE.send({
+          sendJobId: job.id,
+          tenantId: job.tenant_id,
+          mailboxId: job.mailbox_id,
+          clientRequestId: job.client_request_id,
+          queuedAt: job.scheduled_at ?? now,
+        });
+      } catch (error) {
+        console.error(JSON.stringify({
+          event: 'scheduled_enqueue_failed',
+          sendJobId: job.id,
+          error: error instanceof Error ? error.message : String(error),
+        }));
+        await queries.releaseScheduledSendJob(env.DB, job.id).catch(() => {});
+      }
+    }
+  },
+
   async queue(
     batch: MessageBatch<SendQueueMessage>,
     env: Env,
@@ -36,6 +68,14 @@ export default {
 
         // Prevent duplicate execution if already delivered or accepted
         if (job.status === 'accepted_by_ses') {
+          msg.ack();
+          continue;
+        }
+
+        // A scheduled job should not be delivered before its time. If it was
+        // enqueued early (or duplicated), release it for the cron to retry.
+        if (job.scheduled_at && job.scheduled_at > new Date().toISOString()) {
+          await queries.releaseScheduledSendJob(env.DB, job.id);
           msg.ack();
           continue;
         }
