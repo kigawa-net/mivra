@@ -277,9 +277,18 @@ invocations from `apps/web`. Generated `apps/web/public` files are ignored by Gi
 The Worker serves the shell at `/` and `/mailboxes/*`, static files at `/assets/*`,
 and preserves JSON responses for `/health` and `/api/*` (including API 404s).
 The UI supports mailbox/folder browsing, older messages, plain-text message bodies,
-attachment metadata, and sending email through the existing queue API. Attachments
-cannot be downloaded through the current API. A send confirmation means the job
-was queued, not that delivery has completed.
+attachment metadata, and sending email through the existing queue API. Attachment
+downloads use `GET /api/v1/messages/:id/attachments/:attachmentId`. A send
+confirmation means the job was queued, not that delivery has completed.
+
+## Documentation
+
+- [API specification](./docs/api/README.md)
+- [Operations & runbook](./docs/operations/README.md)
+- [Backup & restore](./docs/operations/backup-restore.md)
+- [Hosting one-pager (customer-facing)](./docs/business/hosting-onepager.md)
+- [Low-effort hosting plan](./docs/business/low-effort-plan.md)
+- [Modern positioning & roadmap](./docs/business/modern-positioning.md)
 
 ## License
 
