@@ -283,7 +283,12 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
         <button className="primary" onClick={onClose}>メールボックスに戻る</button>
       </div>
     </div> :
-      <form ref={formRef} onSubmit={event => void submit(event)} onChange={markDirty}>
+      <form ref={formRef} onSubmit={event => void submit(event)} onChange={markDirty} onKeyDown={event => {
+        if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+          event.preventDefault();
+          formRef.current?.requestSubmit();
+        }
+      }}>
         <fieldset disabled={sending}>
           <label>差出人
             {fromOptions.length > 1

@@ -60,6 +60,22 @@ export function applyTheme(mode: ThemeMode): ResolvedTheme {
   return theme;
 }
 
+type ThemeListener = (mode: ThemeMode) => void;
+const listeners = new Set<ThemeListener>();
+
+/** Notify in-app theme controls (header toggle, command palette) of a change. */
+export function subscribeThemeMode(listener: ThemeListener): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+/** Persist, apply and broadcast an explicit theme choice. */
+export function setThemeMode(mode: ThemeMode): void {
+  saveThemeMode(mode);
+  applyTheme(mode);
+  for (const listener of listeners) listener(mode);
+}
+
 function safeStorage(): Storage | null {
   try {
     return typeof window === 'undefined' ? null : window.localStorage;

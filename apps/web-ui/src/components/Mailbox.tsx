@@ -5,11 +5,14 @@ import { formatBytes, listDate, senderLabel } from '../format';
 import { useResource } from '../hooks/useResource';
 import { usePushSubscription } from '../hooks/usePushSubscription';
 import { AutoReply } from './AutoReply';
+import { CommandPalette, type PaletteAction } from './CommandPalette';
 import { Compose, type ComposeDraft } from './Compose';
 import { Highlight } from './Highlight';
 import { FOLDERS } from '../folders';
 import { Icon } from './Icon';
 import { MessageView } from './MessageView';
+import { ShortcutsHelp } from './ShortcutsHelp';
+import { nextThemeMode, readThemeMode, setThemeMode } from '../theme';
 
 export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: User }) {
   const { mailboxId, messageId } = useParams();
@@ -41,6 +44,9 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const markedRef = useRef<string | null>(null);
   const lastTopIdRef = useRef<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
   const push = usePushSubscription();
   const [notifyPerm, setNotifyPerm] = useState(() =>
     typeof Notification !== 'undefined' && 'permission' in Notification ? Notification.permission : 'unsupported',
@@ -365,6 +371,70 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     clearSelection();
     setParams({ folder: key });
   };
+  const openCompose = () => { clearCompose(); setComposing(true); };
+  const paletteActions: PaletteAction[] = [
+    { id: 'compose', label: '新しいメール', hint: 'c', keywords: 'compose new 作成', run: openCompose },
+    { id: 'search', label: 'メールを検索', hint: '/', keywords: 'search find', run: () => searchRef.current?.focus() },
+    ...FOLDERS.map((item) => ({
+      id: `folder-${item.key}`,
+      label: `${item.label}へ移動`,
+      keywords: `folder ${item.key}`,
+      run: () => selectFolder(item.key),
+    })),
+    ...(canManage ? [{
+      id: 'auto-reply',
+      label: '不在通知を設定',
+      keywords: 'vacation autoresponder',
+      run: () => { clearCompose(); setAutoReplyOpen(true); },
+    }] : []),
+    {
+      id: 'refresh',
+      label: '受信トレイを更新',
+      keywords: 'refresh reload',
+      run: () => { setOlder([]); setHasMore(null); setRevision(value => value + 1); },
+    },
+    {
+      id: 'theme',
+      label: 'テーマを切り替える',
+      keywords: 'theme dark light ダーク ライト',
+      run: () => setThemeMode(nextThemeMode(readThemeMode())),
+    },
+    { id: 'shortcuts', label: 'キーボードショートカット', hint: '?', keywords: 'keys help', run: () => setHelpOpen(true) },
+  ];
+
+  useEffect(() => {
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      const typing = !!target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+      if (event.key === 'Escape') {
+        if (paletteOpen) setPaletteOpen(false);
+        else if (helpOpen) setHelpOpen(false);
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setPaletteOpen(value => !value);
+        return;
+      }
+      if (typing || composerOpen || autoReplyOpen) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key === 'c') { event.preventDefault(); openCompose(); }
+      else if (event.key === '/') { event.preventDefault(); searchRef.current?.focus(); }
+      else if (event.key === '?') { event.preventDefault(); setHelpOpen(true); }
+      else if (event.key === 'j' || event.key === 'k') {
+        if (folder === 'drafts' || items.length === 0) return;
+        event.preventDefault();
+        const current = items.findIndex(item => item.message_id === messageId);
+        const delta = event.key === 'j' ? 1 : -1;
+        const next = current < 0 ? 0 : Math.max(0, Math.min(items.length - 1, current + delta));
+        const targetMail = items[next];
+        if (targetMail) navigate(`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(targetMail.message_id)}?folder=${encodeURIComponent(folder)}`);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [paletteOpen, helpOpen, composerOpen, autoReplyOpen, items, messageId, folder, mailbox.id, navigate]);
+
   return <>
     {toast && <div className="toast" role="status">新着: {toast}</div>}
     <aside className="sidebar">
@@ -402,7 +472,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
           <form className="search-form" role="search" onSubmit={(e) => { e.preventDefault(); setOlder([]); setHasMore(null); clearSelection(); setSearch(searchInput.trim()); }}>
             <span className="search-field">
               <Icon name="search" size={15} />
-              <input value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="件名・送信者を検索" aria-label="件名を検索" />
+              <input ref={searchRef} value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="件名・送信者を検索" aria-label="件名を検索" />
             </span>
             <button type="submit" disabled={loading || paging}>検索</button>
             {search && <button type="button" onClick={() => { setSearchInput(''); setSearch(''); }}><Icon name="close" size={14} />解除</button>}
@@ -528,6 +598,8 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         </section>
       </div>}
     </main>
+    <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} actions={paletteActions} />
+    <ShortcutsHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
   </>;
 }
 

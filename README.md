@@ -94,7 +94,12 @@ a folder picker, and 返信 / 全員に返信 / 転送 buttons that open the com
 iframe: scripts and remote resources are blocked unless the reader opts into
 loading external images, and links open in a new tab (`javascript:`/`data:` URLs
 are neutralized). URLs in plain-text bodies are linkified the same way. Inline images (`cid:`) are fetched with the session
-cookie and embedded as `data:` URLs (up to 2 MB). The composer can save drafts (`POST/PATCH
+cookie and embedded as `data:` URLs (up to 2 MB). The composer supports rich text (bold, italic, underline, lists, quote, links)
+and stores the HTML with drafts; the server sanitizes it against an allowlist and
+sends a `multipart/alternative` message with a plain-text fallback. Keyboard
+shortcuts: `c` compose, `/` search, `j`/`k` next/previous message,
+`Cmd/Ctrl+K` command palette, `Cmd/Ctrl+Enter` send, and `?` lists them.
+The composer can save drafts (`POST/PATCH
 /api/v1/mailboxes/:id/drafts`); clicking a draft in the Drafts folder reopens it
 in the composer, and sending it deletes the draft. The composer autosaves about three
 seconds after the last edit (manual 下書き保存 also works), and a draft keeps the

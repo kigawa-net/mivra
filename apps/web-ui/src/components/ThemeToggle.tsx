@@ -4,7 +4,8 @@ import {
   applyTheme,
   nextThemeMode,
   readThemeMode,
-  saveThemeMode,
+  setThemeMode,
+  subscribeThemeMode,
   type ThemeMode,
 } from '../theme';
 
@@ -27,6 +28,8 @@ const ICONS: Record<ThemeMode, IconName> = {
 export function ThemeToggle() {
   const [mode, setMode] = useState<ThemeMode>(() => readThemeMode());
 
+  useEffect(() => subscribeThemeMode(setMode), []);
+
   useEffect(() => {
     applyTheme(mode);
     if (mode !== 'system') return;
@@ -44,8 +47,7 @@ export function ThemeToggle() {
     title={`テーマ: ${LABELS[mode]}（クリックで${LABELS[next]}）`}
     aria-label={`テーマ: ${LABELS[mode]}。クリックで${LABELS[next]}に切り替え`}
     onClick={() => {
-      saveThemeMode(next);
-      setMode(next);
+      setThemeMode(next);
     }}
   >
     <Icon name={ICONS[mode]} size={15} />
