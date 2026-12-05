@@ -890,7 +890,21 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   box-shadow: var(--shadow-pop);
   overflow-wrap: anywhere;
   animation: toast-in .2s ease;
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
+.toast button {
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(255, 255, 255, .5);
+  background: transparent;
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.toast button:hover:not(:disabled) { background: rgba(255, 255, 255, .16); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(-6px); } }
 
 /* Icon-sized wrapper so the native folder picker blends with the row actions. */
