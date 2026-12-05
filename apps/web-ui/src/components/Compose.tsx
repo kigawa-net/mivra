@@ -49,6 +49,8 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
   const [suggestions, setSuggestions] = useState<{ address: string; display_name: string | null }[]>([]);
   const suggestTimer = useRef<number | undefined>(undefined);
   const [dirty, setDirty] = useState(false);
+  // Cc/Bcc stay folded unless the draft already has them, so the form is short on phones.
+  const [showCcBcc, setShowCcBcc] = useState(Boolean(initial?.cc || initial?.bcc));
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
   const [sentJobId, setSentJobId] = useState<string | null>(null);
@@ -309,7 +311,9 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
           </label>
           <datalist id="compose-contacts">{suggestions.map((contact) => <option key={contact.address} value={contact.address}>{contact.display_name ?? ''}</option>)}</datalist>
           <label>宛先<input name="to" type="email" multiple required placeholder="name@example.com" defaultValue={initial?.to ?? ''} list="compose-contacts" onChange={(event) => suggest(event.target.value)} /><small>複数の宛先はカンマで区切ってください。</small></label>
-          <div className="field-row">
+          <button type="button" className="cc-toggle" aria-expanded={showCcBcc} onClick={() => setShowCcBcc(value => !value)}>{showCcBcc ? 'Cc / Bcc を隠す' : 'Cc / Bcc を追加'}</button>
+          {/* Kept mounted while folded so typed addresses are not lost or dropped on send. */}
+          <div className="field-row" hidden={!showCcBcc}>
             <label>Cc<input name="cc" type="email" multiple defaultValue={initial?.cc ?? ''} list="compose-contacts" onChange={(event) => suggest(event.target.value)} /></label>
             <label>Bcc<input name="bcc" type="email" multiple defaultValue={initial?.bcc ?? ''} list="compose-contacts" onChange={(event) => suggest(event.target.value)} /></label>
           </div>
@@ -318,10 +322,16 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
             <span className="compose-label">本文</span>
             <RichEditor ref={editorRef} initialHtml={initialHtml} onChange={markDirty} autoFocus />
           </div>
-          <label>添付ファイル
-            <input type="file" multiple onChange={(event) => { addFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
-            <small>合計 10 MB まで。選択すると下に追加されます。</small>
-          </label>
+          <div className="attach-field">
+            <span className="compose-label" id="attach-label">添付ファイル</span>
+            <div className="attach-picker">
+              <label className="attach-button">
+                <input className="sr-only" type="file" multiple aria-labelledby="attach-label" onChange={(event) => { addFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
+                <span><Icon name="paperclip" size={14} />ファイルを選択</span>
+              </label>
+              <small>{files.length > 0 ? `${files.length}件・${formatBytes(attachmentBytes)} / 10 MB` : '合計 10 MB まで'}</small>
+            </div>
+          </div>
           {files.length > 0 && <div className="attachment-list" aria-label="添付ファイル">
             {files.map((file, index) => <span className="attachment-chip" key={`${file.name}-${index}`}>
               <Icon name="paperclip" size={13} />
@@ -342,6 +352,7 @@ export function Compose({ mailbox, fromOptions: propFromOptions, aliasesError: p
             <button className="primary" type="submit">{sending ? (sendPreset ? '予約中…' : '送信中…') : sendPreset ? '予約送信' : 'メールを送信'}</button>
             <button type="button" onClick={() => void saveDraft()} disabled={saving}>{saving ? '保存中…' : '下書き保存'}</button>
             {saveNote && <span className="muted" role="status">{saveNote}</span>}
+            <small className="compose-hint">⌘ / Ctrl + Enter で送信</small>
           </div>
         </fieldset>
       </form>}

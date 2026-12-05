@@ -764,7 +764,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         </section>
       </div>}
     </main>
-    <nav className="mobile-nav" aria-label="クイック操作">
+    <nav className={`mobile-nav${composerOpen || autoReplyOpen ? ' hidden' : ''}`} aria-label="クイック操作">
       <button type="button" className={folder === 'inbox' && !starredOnly && !scheduledOpen && !composerOpen ? 'active' : ''} onClick={() => selectFolder('inbox')}>
         <Icon name="inbox" size={19} /><span>受信</span>
       </button>
