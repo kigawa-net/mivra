@@ -29,7 +29,7 @@ export function resolveReplyFrom(
   return mailboxAddress;
 }
 
-export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses, isRead, isStarred, onToggleRead, onToggleStar, onMove, onReply }: {
+export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses, isRead, isStarred, onToggleRead, onToggleStar, onMove, onReply, onPrev, onNext }: {
   id: string;
   mailboxId: string;
   folder?: string;
@@ -41,6 +41,9 @@ export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses
   onToggleStar?: () => void;
   onMove?: (folder: string) => void;
   onReply: (draft: ComposeDraft) => void;
+  /** Move through the loaded list without going back to it. */
+  onPrev?: () => void;
+  onNext?: () => void;
 }) {
   const [showHtml, setShowHtml] = useState(false);
   const [html, setHtml] = useState<string | null>(null);
@@ -177,6 +180,10 @@ export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses
         {contactError && <span className="error" role="alert">{contactError}</span>}
       </div>
       <time dateTime={details.message.created_at}>{new Date(details.message.created_at).toLocaleString('ja-JP')}</time>
+      {(onPrev || onNext) && <span className="reader-pager" role="group" aria-label="前後のメール">
+        <button type="button" onClick={onPrev} disabled={!onPrev} title="前のメール（新しい方）" aria-label="前のメール"><Icon name="back" size={14} /></button>
+        <button type="button" onClick={onNext} disabled={!onNext} title="次のメール（古い方）" aria-label="次のメール"><Icon name="forwardArrow" size={14} /></button>
+      </span>}
       <span className="reader-actions">
         <button type="button" onClick={printMessage} title="このメールを印刷"><Icon name="print" size={14} />印刷</button>
         {onToggleRead && <button type="button" onClick={onToggleRead} title={isRead ? '未読に戻す' : '既読にする'}><Icon name={isRead ? 'mail' : 'mailOpen'} size={14} />{isRead ? '未読にする' : '既読にする'}</button>}
@@ -194,7 +201,7 @@ export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses
     {thread.length > 1 && <section className="thread-list">
       <h3>スレッド ({thread.length})</h3>
       <ul>{thread.filter((item) => item.id !== id).map((item) => <li key={item.id}>
-        <Link to={`/mailboxes/${encodeURIComponent(mailboxId)}/messages/${encodeURIComponent(item.id)}`}>{item.subject || '（件名なし）'}</Link>
+        <Link to={`/mailboxes/${encodeURIComponent(mailboxId)}/messages/${encodeURIComponent(item.id)}${folder ? `?folder=${encodeURIComponent(folder)}` : ''}`}>{item.subject || '（件名なし）'}</Link>
         <small>{new Date(item.created_at).toLocaleString('ja-JP')}{item.from_address ? ` · ${item.from_address}` : ''}</small>
       </li>)}</ul>
     </section>}

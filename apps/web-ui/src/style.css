@@ -461,18 +461,24 @@ mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; 
 
 .reader-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: 12px;
+  gap: 8px 12px;
   padding-bottom: 16px;
   margin-bottom: 16px;
   border-bottom: 1px solid var(--border);
 }
-.reader-meta-main { flex: 1; min-width: 0; display: grid; gap: 1px; }
+/* Keep the sender readable; the time and action row wrap below instead of squeezing it. */
+.reader-meta-main { flex: 1 1 220px; min-width: 0; display: grid; gap: 1px; }
 .reader-meta-main strong { font-size: 13.5px; font-weight: 650; overflow-wrap: anywhere; }
 .reader-meta-main span { font-size: 11.5px; color: var(--faint); overflow-wrap: anywhere; }
 .reader-meta-main button { justify-self: start; margin-top: 3px; padding: 2px 8px; font-size: 10.5px; }
 .reader-meta-main .contact-added { color: var(--accent); font-size: 10.5px; }
-.reader-meta time { font-size: 11.5px; color: var(--faint); white-space: nowrap; padding-top: 2px; }
+.reader-meta time { font-size: 11.5px; color: var(--faint); white-space: nowrap; padding-top: 2px; margin-left: 42px; }
+.reader-pager { display: inline-flex; gap: 2px; margin-right: 4px; margin-left: auto; }
+.reader-pager button { width: 30px; height: 30px; padding: 0; border-radius: var(--radius-sm); color: var(--muted); }
+.reader-pager button:hover:not(:disabled) { color: var(--accent); background: var(--surface-3); }
+.reader-pager button:disabled { opacity: .35; }
 .reader-actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .reader-actions button { font-size: 12px; padding: 6px 10px; }
 .reader-actions button.starred { color: var(--gold); }
@@ -794,8 +800,11 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   .reader { padding: 20px 18px 26px; }
   .reader-title h2 { font-size: 19px; }
   .reader-meta { flex-wrap: wrap; }
-  .reader-meta time { order: 3; width: 100%; padding-left: 54px; }
+  .reader-meta time { order: 3; width: auto; padding-left: 54px; }
   .reader-actions { width: 100%; justify-content: flex-start; padding-left: 54px; }
+  /* Date on the left, next/previous on the right, as one row. */
+  .reader-pager { order: 4; margin: 0 0 0 auto; }
+  .reader-pager button { width: 40px; height: 40px; }
   .compose { padding: 20px 18px; border-radius: var(--radius-md); }
   .field-row { grid-template-columns: 1fr; }
   .detail-back { padding: 10px 14px; }
