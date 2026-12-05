@@ -77,8 +77,10 @@ and `X-Frame-Options: DENY`. The SPA shell also sends a **report-only** CSP
 keeps working); it can be enforced once the browser console shows no violations.
 
 The message list shows the From address; the search box (`?q=`) matches the
-subject or the From address/display name across every folder, and the matching
-text is highlighted in the list. 詳細検索 adds a
+subject and any address (From/To/Cc/Bcc) across every folder, and every matching
+term is highlighted in the list. Terms are ANDed and can be narrowed with
+`from:`, `to:`, `cc:`, or `subject:` plus free text (`from:billing subject:請求
+四半期`); double quotes keep a phrase together. 詳細検索 adds a
 JST date range and a 添付あり filter (`?after=&until=&has_attachment=1`). A ヘッダー情報 section in the reader fetches the raw header block
 (`GET /api/v1/messages/:id/headers`) for delivery/authentication debugging.
 Attachments are

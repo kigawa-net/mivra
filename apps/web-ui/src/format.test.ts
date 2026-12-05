@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { highlightParts } from './format';
+import { highlightParts, highlightPartsMany, searchNeedles } from './format';
 
 describe('highlightParts', () => {
   it('splits matches case-insensitively', () => {
@@ -34,5 +34,30 @@ describe('highlightParts', () => {
     expect(highlightParts('abab', 'ab').map((part) => [part.text, part.match])).toEqual([
       ['ab', true], ['ab', true],
     ]);
+  });
+});
+
+describe('searchNeedles', () => {
+  it('strips field prefixes and keeps quoted phrases together', () => {
+    expect(searchNeedles('from:billing subject:"四半期 報告" 請求')).toEqual(['billing', '四半期 報告', '請求']);
+  });
+
+  it('ignores blank input and de-duplicates', () => {
+    expect(searchNeedles('   ')).toEqual([]);
+    expect(searchNeedles('a A')).toEqual(['a', 'A']);
+  });
+});
+
+describe('highlightPartsMany', () => {
+  it('marks every needle, preferring the longer match at the same position', () => {
+    expect(highlightPartsMany('Hello world hello', ['hello', 'hell'])).toEqual([
+      { text: 'Hello', match: true },
+      { text: ' world ', match: false },
+      { text: 'hello', match: true },
+    ]);
+  });
+
+  it('returns plain text when there is nothing to match', () => {
+    expect(highlightPartsMany('plain', [])).toEqual([{ text: 'plain', match: false }]);
   });
 });

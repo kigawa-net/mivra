@@ -189,23 +189,26 @@ describe('message search', () => {
     quota_bytes: 1, used_bytes: 0, status: 'active', created_at: '', updated_at: '',
   };
 
-  it('passes a trimmed search term to the query', async () => {
+  it('passes parsed search terms to the query', async () => {
     vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
     vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
     const list = vi.spyOn(queries, 'listMailboxMessages').mockResolvedValue([] as never);
     session('mailbox_member', 'tenant-b');
-    const response = await get('/api/v1/mailboxes/box-1/messages?q=%20hello%20');
+    const response = await get('/api/v1/mailboxes/box-1/messages?q=from:boss%20%20%E8%AB%8B%E6%B1%82');
     expect(response.status).toBe(200);
-    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', expect.objectContaining({ folder: 'inbox', limit: 51, search: 'hello' }));
+    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', expect.objectContaining({
+      folder: 'inbox', limit: 51,
+      searchTerms: [{ field: 'from', value: 'boss' }, { field: 'any', value: '請求' }],
+    }));
   });
 
-  it('omits a blank search', async () => {
+  it('omits an empty search', async () => {
     vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
     vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
     const list = vi.spyOn(queries, 'listMailboxMessages').mockResolvedValue([] as never);
     session('mailbox_member', 'tenant-b');
     await get('/api/v1/mailboxes/box-1/messages?q=%20%20');
-    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', expect.objectContaining({ folder: 'inbox', limit: 51, search: undefined }));
+    expect(list).toHaveBeenCalledWith(expect.anything(), 'box-1', expect.objectContaining({ folder: 'inbox', limit: 51, searchTerms: [] }));
   });
 
   it('passes attachment and date filters, and rejects an invalid date', async () => {

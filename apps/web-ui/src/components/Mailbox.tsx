@@ -523,7 +523,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
           <form className="search-form" role="search" onSubmit={(e) => { e.preventDefault(); setOlder([]); setHasMore(null); clearSelection(); setSearch(searchInput.trim()); if (labelId) setParams({ folder }); }}>
             <span className="search-field">
               <Icon name="search" size={15} />
-              <input ref={searchRef} value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="件名・送信者を検索" aria-label="件名を検索" />
+              <input ref={searchRef} value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="件名・宛先を検索（from: to: subject:）" aria-label="メールを検索" title="空白区切りで AND。from: to: cc: subject: で対象を絞れます。引用符で語句をまとめられます。" />
             </span>
             <button type="submit" disabled={loading || paging}>検索</button>
             {search && <button type="button" onClick={() => { setSearchInput(''); setSearch(''); }}><Icon name="close" size={14} />解除</button>}

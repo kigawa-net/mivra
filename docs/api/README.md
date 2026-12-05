@@ -27,7 +27,10 @@ tenants, every other role is confined to the tenant in its session.
   mailbox of their tenant (`member_role: null` when not a member); others get their
   memberships.
 - `GET /api/v1/mailboxes/:id/messages?folder=inbox&limit=50&before=...` — Message list.
-  - `q=` searches every folder (subject or From address/display name).
+  - `q=` searches every folder (subject, or any of From/To/Cc/Bcc address and
+    display name). Terms are ANDed; `from:`, `to:`, `cc:`, and `subject:` narrow
+    a term to one field, and double quotes keep a phrase together. At most 8
+    terms of 100 characters each are used.
   - `unread=1` returns only unread messages; `starred=1` only starred ones.
   - `has_attachment=1` returns only messages with non-inline attachments.
   - `after=` / `until=` bound the placement time (ISO date-time; `after`

@@ -467,3 +467,52 @@ describe('Label updates', () => {
     expect(mockBind).toHaveBeenCalledWith('取引先', '#d98324', 'label-1', 'box-1', 'tenant-1');
   });
 });
+
+describe('Structured search', () => {
+  function setup() {
+    const mockAll = vi.fn().mockResolvedValue({ results: [] });
+    const mockBind = vi.fn().mockReturnValue({ all: mockAll });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    return { mockDb: { prepare: mockPrepare } as unknown as D1Database, mockPrepare, mockBind };
+  }
+
+  it('matches free text against the subject or any address field', async () => {
+    const { mockDb, mockPrepare, mockBind } = setup();
+    await queries.listMailboxMessages(mockDb, 'mbx-1', { folder: 'inbox', limit: 10, search: '請求' });
+    const sql = mockPrepare.mock.calls[0][0] as string;
+    expect(sql).toContain("m.subject LIKE ? ESCAPE '\\'");
+    expect(sql).toContain('ma.type IN (?, ?, ?, ?, ?)');
+    expect(mockBind).toHaveBeenCalledWith('mbx-1', '%請求%', 'from', 'to', 'cc', 'bcc', 'reply_to', '%請求%', '%請求%', expect.any(String), 10);
+  });
+
+  it('narrows to a single address field', async () => {
+    const { mockDb, mockPrepare, mockBind } = setup();
+    await queries.listMailboxMessages(mockDb, 'mbx-1', {
+      folder: 'inbox', limit: 10,
+      searchTerms: [{ field: 'to', value: 'me@example.com' }, { field: 'subject', value: '請求' }],
+    });
+    const sql = mockPrepare.mock.calls[0][0] as string;
+    expect(sql).toContain('ma.type IN (?)');
+    expect(sql).toContain("m.subject LIKE ? ESCAPE '\\'");
+    expect(sql).not.toContain('(?, ?, ?, ?, ?)');
+    expect(mockBind).toHaveBeenCalledWith('mbx-1', 'to', '%me@example.com%', '%me@example.com%', '%請求%', expect.any(String), 10);
+  });
+
+  it('escapes LIKE wildcards in the term', async () => {
+    const { mockDb, mockBind } = setup();
+    await queries.listMailboxMessages(mockDb, 'mbx-1', {
+      folder: 'inbox', limit: 10, searchTerms: [{ field: 'subject', value: '100%' }],
+    });
+    expect(mockBind).toHaveBeenCalledWith('mbx-1', '%100\\%%', expect.any(String), 10);
+  });
+
+  it('spans folders when searching and hides snoozed mail', async () => {
+    const { mockDb, mockPrepare } = setup();
+    await queries.listMailboxMessages(mockDb, 'mbx-1', {
+      folder: 'inbox', limit: 10, searchTerms: [{ field: 'any', value: 'x' }],
+    });
+    const sql = mockPrepare.mock.calls[0][0] as string;
+    expect(sql).not.toContain('mm.folder = ?');
+    expect(sql).toContain('mm.snoozed_until <= ?');
+  });
+});

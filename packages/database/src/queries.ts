@@ -319,12 +319,21 @@ export interface ImportMessageInput {
   importedAt: string;
 }
 
+export interface MailboxSearchTerm {
+  /** `any` matches the subject and every address (From/To/Cc/Bcc). */
+  field: 'any' | 'from' | 'to' | 'cc' | 'subject';
+  value: string;
+}
+
 export interface ListMailboxMessagesOptions {
   folder: string;
   limit?: number;
   /** Pagination cursor: return placements older than this timestamp. */
   beforeCreatedAt?: string;
+  /** Free-text search of the subject and From address/display name. */
   search?: string;
+  /** Structured search terms (ANDed). Takes precedence over `search`. */
+  searchTerms?: MailboxSearchTerm[];
   /** Only messages carrying this label (spans folders like a search). */
   labelId?: string;
   unreadOnly?: boolean;
@@ -1004,6 +1013,7 @@ export const queries: Queries = {
       limit = 50,
       beforeCreatedAt,
       search,
+      searchTerms,
       labelId,
       unreadOnly = false,
       starredOnly = false,
@@ -1015,18 +1025,33 @@ export const queries: Queries = {
     // A search spans every folder of the mailbox; otherwise the folder narrows the list.
     const conditions = ['mm.mailbox_id = ?', 'mm.deleted_at IS NULL'];
     const params: (string | number)[] = [mailboxId];
-    if (search) {
-      // Subject or the From address/display name of the message.
-      conditions.push(`(
-        m.subject LIKE ?
-        OR EXISTS (
-          SELECT 1 FROM message_addresses ma
-          WHERE ma.message_id = m.id AND ma.type = 'from'
-            AND (ma.address LIKE ? OR ma.display_name LIKE ?)
-        )
-      )`);
-      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+    const terms = searchTerms ?? (search ? [{ field: 'any' as const, value: search }] : []);
+    for (const term of terms) {
+      const like = likePattern(term.value);
+      if (term.field === 'subject') {
+        conditions.push("m.subject LIKE ? ESCAPE '\\'");
+        params.push(like);
+        continue;
+      }
+      const types = term.field === 'any'
+        ? ['from', 'to', 'cc', 'bcc', 'reply_to']
+        : [term.field];
+      const placeholders = types.map(() => '?').join(', ');
+      const addressMatch = `EXISTS (
+        SELECT 1 FROM message_addresses ma
+        WHERE ma.message_id = m.id AND ma.type IN (${placeholders})
+          AND (ma.address LIKE ? ESCAPE '\\' OR ma.display_name LIKE ? ESCAPE '\\')
+      )`;
+      if (term.field === 'any') {
+        // Free text matches the subject or any address field, so either is enough.
+        conditions.push(`(m.subject LIKE ? ESCAPE '\\' OR ${addressMatch})`);
+        params.push(like, ...types, like, like);
+      } else {
+        conditions.push(addressMatch);
+        params.push(...types, like, like);
+      }
     }
+    const hasSearch = terms.length > 0;
     if (labelId) {
       // A label is a cross-folder view, so it does not narrow by folder.
       conditions.push(`EXISTS (
@@ -1035,7 +1060,7 @@ export const queries: Queries = {
       )`);
       params.push(labelId);
     }
-    if (!search && !labelId) {
+    if (!hasSearch && !labelId) {
       if (folder === 'snoozed') {
         // Virtual folder: messages whose snooze has not expired yet, whatever their folder.
         conditions.push("mm.folder != 'trash'");
@@ -1045,7 +1070,7 @@ export const queries: Queries = {
       }
     }
     // Snoozed messages stay hidden from their folder until the timestamp passes.
-    if (folder === 'snoozed' && !search) {
+    if (folder === 'snoozed' && !hasSearch) {
       conditions.push('mm.snoozed_until IS NOT NULL', 'mm.snoozed_until > ?');
       params.push(now);
     } else {

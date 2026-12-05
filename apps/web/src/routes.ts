@@ -5,7 +5,7 @@ import { canReadMailbox, canSendMailbox, canManageMailbox, canAccessTenant, seri
 import { StorageKeys, getR2ObjectText, putR2Object } from '@mivra/storage';
 import { requireAuth } from './middleware/auth.js';
 import { buildOutboundMime, parseAttachments } from './send-mime.js';
-import { parseEmailAddress, sanitizeEmailHtml } from '@mivra/mail';
+import { parseEmailAddress, sanitizeEmailHtml, parseSearchQuery } from '@mivra/mail';
 
 /** Sends allowed per mailbox in a rolling hour. */
 const SEND_RATE_LIMIT_PER_HOUR = 100;
@@ -330,8 +330,9 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       const folder = url.searchParams.get('folder') ?? 'inbox';
       const limit = Math.min(parseInt(url.searchParams.get('limit') ?? '50', 10), 100);
       const before = url.searchParams.get('before') ?? undefined;
-      // Trim and cap so a pathological query cannot blow up the LIKE pattern.
-      const search = (url.searchParams.get('q') ?? '').trim().slice(0, 100) || undefined;
+      // Parse `q` into field terms (`from:`, `to:`, `cc:`, `subject:` + free text).
+      // The parser caps term count/length so a pathological query stays bounded.
+      const searchTerms = parseSearchQuery(url.searchParams.get('q') ?? '');
       const requestedLabel = (url.searchParams.get('label') ?? '').trim() || undefined;
       const labelId = requestedLabel
         ? (await queries.findLabel(env.DB, mailboxId, requestedLabel, mailbox.tenant_id))?.id
@@ -359,7 +360,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         folder,
         limit: limit + 1,
         beforeCreatedAt: before,
-        search,
+        searchTerms,
         labelId,
         unreadOnly,
         starredOnly,
