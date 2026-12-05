@@ -122,6 +122,11 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const fromOptions = useMemo(() => [mailbox.address, ...aliasAddresses], [mailbox.address, aliasAddresses]);
   const items = [...(data?.items ?? []), ...older];
   const selected = messageId ? items.find(item => item.message_id === messageId) : undefined;
+  const selectedIndex = selected ? items.findIndex(item => item.message_id === selected.message_id) : -1;
+  // Newer message = previous row in the list; older = next row.
+  const openMail = (mail: Mail) => navigate(`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${encodeURIComponent(folder)}`);
+  const prevMail = selectedIndex > 0 ? items[selectedIndex - 1] : undefined;
+  const nextMail = selectedIndex >= 0 && selectedIndex < items.length - 1 ? items[selectedIndex + 1] : undefined;
   const selectedMails = items.filter(item => checked.has(item.id));
   const allSelectedStarred = selectedMails.length > 0 && selectedMails.every(item => item.is_starred);
   const canSend = user.role === 'platform_admin' || mailbox.member_role === 'owner' || mailbox.member_role === 'member';
@@ -325,6 +330,10 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     markedRef.current = selected.id;
     void act(selected, { is_read: 1 }, false);
   }, [selected?.id, selected?.is_read]);
+  // Start each message at the top of the reader.
+  useEffect(() => {
+    detailRef.current?.scrollTo({ top: 0 });
+  }, [messageId]);
   // On narrow layouts the reader sits below the list, so bring it into view after selecting.
   useEffect(() => {
     if (messageId && window.matchMedia('(max-width: 1080px)').matches) {
@@ -526,6 +535,8 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
             onToggleStar={() => { if (selected) void act(selected, { is_starred: selected.is_starred ? 0 : 1 }, false); }}
             onMove={(target) => void moveSelected(target)}
             onReply={(draft) => { setComposing(false); setReply(draft); }}
+            onPrev={prevMail ? () => openMail(prevMail) : undefined}
+            onNext={nextMail ? () => openMail(nextMail) : undefined}
           /> : <div className="empty reader-placeholder"><span className="empty-icon"><Icon name="mailOpen" size={24} /></span><h2>メールを選択</h2><p>一覧からメールを選んで、内容を確認できます。</p></div>}
         </section>
       </div>}
