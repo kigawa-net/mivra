@@ -134,7 +134,7 @@ export default function Tenants() {
         <StatusFilter value={statusFilter} options={STATUSES} onChange={applyStatus} />
       </div>
       <TableWrap>
-        <table>
+        <table className="stack-table has-check">
           <thead><tr>
             <th className="check-col"><input type="checkbox" checked={list.items.length > 0 && list.items.every((t) => checked.has(t.id))} onChange={toggleCheckAll} disabled={list.loading || list.items.length === 0} aria-label="表示中のテナントをすべて選択" /></th>
             <th>ID</th><th>名前</th><th>状態</th><th>作成日時</th><th /></tr></thead>
@@ -142,8 +142,8 @@ export default function Tenants() {
             {list.items.map((t) => (
               <tr key={t.id}>
                 <td className="check-col"><input type="checkbox" checked={checked.has(t.id)} onChange={() => toggleCheck(t.id)} aria-label={`${t.name}を選択`} /></td>
-                <td><CopyCode value={t.id} /></td>
-                <td>
+                <td data-label="ID"><CopyCode value={t.id} /></td>
+                <td data-label="名前">
                   {editing === t.id
                     ? <input autoFocus value={draftName} title="Enter で保存、Esc でキャンセル" onChange={(e) => setDraftName(e.target.value)} onKeyDown={(e) => {
                       if (e.key === 'Enter') { e.preventDefault(); saveName(); }
@@ -151,9 +151,9 @@ export default function Tenants() {
                     }} />
                     : t.name}
                 </td>
-                <td><StatusSelect label={`${t.name} の状態`} value={t.status} options={STATUSES} onChange={(s) => void setStatus(t.id, s)} /></td>
-                <td>{formatDateTime(t.created_at)}</td>
-                <td>
+                <td data-label="状態"><StatusSelect label={`${t.name} の状態`} value={t.status} options={STATUSES} onChange={(s) => void setStatus(t.id, s)} /></td>
+                <td data-label="作成日時">{formatDateTime(t.created_at)}</td>
+                <td className="actions-col">
                   <div className="row-actions">
                     {editing === t.id ? (
                       <>
