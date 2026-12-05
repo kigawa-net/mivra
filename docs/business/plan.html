@@ -205,7 +205,7 @@
       小さく運用するための計画。収益の最大化ではなく、<strong>手間を増やさずに回る範囲</strong>を狙う。
     </p>
     <div class="meta">
-      <span><span class="dot" aria-hidden="true"></span>版: v1.1</span>
+      <span><span class="dot" aria-hidden="true"></span>版: v1.2</span>
       <span><span class="dot" aria-hidden="true"></span>日付: 2026-12-06</span>
       <span><span class="dot" aria-hidden="true"></span>状態: Phase 1–3 実装済み / 販売準備中</span>
       <span><span class="dot" aria-hidden="true"></span>対象: 個人運営・副業規模</span>
@@ -241,7 +241,57 @@
     </tbody>
   </table>
 
-  <h2><span class="num">03</span>商品と価格</h2>
+  <h2><span class="num">03</span>競合（強豪）と立ち位置</h2>
+  <p>
+    強豪は「1 社 1 ドメイン・1 管理者」を前提にしている。Mivra はそこで正面から戦わず、
+    <strong>複数テナントを預かる人</strong>と<strong>IMAP 不要の現場</strong>に絞る。
+    詳細は <a href="./competitive-analysis.md">competitive-analysis.md</a>。
+  </p>
+
+  <table>
+    <caption>2026-12 時点の公開価格。税抜・月額換算の目安。</caption>
+    <thead><tr><th style="width:22%">強豪</th><th style="width:24%">価格</th><th>Mivra との関係</th></tr></thead>
+    <tbody>
+      <tr><td>Google Workspace</td><td>800 円/ユーザー（Starter）</td><td>機能で勝てない。カレンダー・Meet・Gemini 込み</td></tr>
+      <tr><td>Microsoft 365</td><td>1,049 円/ユーザー（Basic、2026-07 値上げ後）</td><td>Exchange 前提の顧客は対象外</td></tr>
+      <tr><td>Zoho Mail</td><td><strong>140 円/ユーザー</strong>（Lite、年払い）</td><td><strong>日本に無料プランなし</strong>。IMAP・カレンダー・スパム込みで最強の価格対抗</td></tr>
+      <tr><td>さくらのメールボックス</td><td><strong>88 円/プラン</strong>（36 ヶ月）・<strong>アドレス無制限</strong></td><td>1 box 単価ではなくプラン定額。価格で勝てない</td></tr>
+      <tr><td>お名前メール</td><td>161 円/プラン（年払い）・アドレス無制限</td><td>同上。24/365 電話サポート付き</td></tr>
+      <tr><td>KAGOYA / さくらビジネス</td><td>1,540〜3,300 円/プラン・無制限・専有 IP</td><td>到達率・SLA・サポートで勝てない</td></tr>
+      <tr><td>Active! mail（Qualitia）</td><td>問い合わせ（KAGOYA では 50 アカウント無料）</td><td>国内 Web メールの標準。UI の古さだけが穴</td></tr>
+      <tr><td>Migadu / Purelymail</td><td>245 円〜 / 129 円〜（無制限メールボックス）</td><td>代理店ニッチの本当の競合</td></tr>
+      <tr><td>mailcow（OSS）</td><td>無料（6 GiB RAM・15+ コンテナ・Port 25・PTR）</td><td>「運用を引き受ける」で差が出る唯一の相手</td></tr>
+      <tr><td>メールワイズ</td><td>500 円/ユーザー（共有受信箱）</td><td>共有受信箱は Mivra に無い。機能でも価格でも負ける</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout warn">
+    <p><strong>価格を「box 単価」で語ると必ず負ける。</strong>さくら 88 円・お名前 161 円は 1 アドレスではなく
+      <strong>プラン全体でアドレス無制限</strong>。20 人でも同じ価格。Mivra の 5 box 4,000 円とは 25〜45 倍差。
+      代理店向けは「テナント定額（管理込み）」にして、比較対象を作らない。</p>
+  </div>
+
+  <h3>2026 年の動き</h3>
+  <ul>
+    <li><strong>Amazon WorkMail が終了</strong>（2026-04 新規受付終了、2027-03-31 EOL）。移行需要はあるが、「AWS でも採算が取れなかった市場」のシグナルでもある</li>
+    <li><strong>Zoho の日本無料が終了</strong>。「無料で済ませたい層」は 140 円の有料比較に戻る</li>
+    <li><strong>Microsoft が値上げ</strong>（Basic 899 → 1,049 円）。「メールだけ」の見直し機運はある</li>
+  </ul>
+
+  <h3>失注する条件（先に確認する）</h3>
+  <ol>
+    <li>iPhone メール / Outlook / Thunderbird が必須 → IMAP 不可</li>
+    <li>カレンダー・連絡先同期が必須 → 非対応</li>
+    <li>スパムが多いドメイン → 専用エンジンなし</li>
+    <li>「5 人なら Zoho 140 円でいい」 → 700 円/月。Mivra 4,000 円と 5.7 倍差</li>
+    <li>「20 人でもさくら 88 円で足りる」 → プラン定額に負ける</li>
+    <li>共有受信箱・担当振り分けが必須 → メールワイズ 500 円/ユーザー</li>
+    <li>SLA・国内 DC が必須 → KAGOYA / さくらビジネス</li>
+  </ol>
+  <p><small>1 つでも該当したら断る。合わない顧客を最初に落とすことが、そのまま手間の削減になる。</small></p>
+
+  <h2><span class="num">04</span>商品と価格</h2>
+  <h3>直接（招待制）</h3>
   <table>
     <caption>税別。請求は Stripe の月額または年額。</caption>
     <thead><tr><th>項目</th><th class="num">価格</th><th>備考</th></tr></thead>
@@ -255,6 +305,18 @@
     </tbody>
   </table>
 
+  <h3>代理店・ホワイトラベル</h3>
+  <table>
+    <caption>box 単価にせず、テナント定額にする。比較対象を作らないための価格。</caption>
+    <thead><tr><th>項目</th><th class="num">価格</th><th>備考</th></tr></thead>
+    <tbody>
+      <tr><td>1 テナント（管理込み）</td><td class="num">10,000〜30,000 円 / 月</td><td>box 数・ドメイン数・サポート範囲で決める</td></tr>
+      <tr><td>初期構築</td><td class="num">0 円</td><td>テナント発行と DNS 案内のみ</td></tr>
+      <tr><td>1 次サポート</td><td class="num">代理店が持つ</td><td>2 次だけチャットで受ける</td></tr>
+    </tbody>
+  </table>
+  <p><small>直接客にも「5 box 4,000 円」を前面に出さない。「管理込み 1 テナント 9,800 円」のように、メールボックス単価の比較をできない形にする。さくら 88 円と並べられた時点で負け。</small></p>
+
   <h3>収益の目安</h3>
   <table>
     <thead><tr><th class="num">テナント数</th><th class="num">box 数</th><th class="num">MRR</th><th class="num">年収</th></tr></thead>
@@ -267,7 +329,7 @@
   </table>
   <p><small>10 テナントで年 48 万円・月 3 時間程度が、「手間をかけない」の現実的な天井。生活費にはしない前提。</small></p>
 
-  <h2><span class="num">04</span>手間を増やさない設計</h2>
+  <h2><span class="num">05</span>手間を増やさない設計</h2>
   <div class="grid2">
     <section>
       <h3>仕組みで減らす</h3>
@@ -292,7 +354,7 @@
     </section>
   </div>
 
-  <h2><span class="num">05</span>プロダクトの現状</h2>
+  <h2><span class="num">06</span>プロダクトの現状</h2>
   <p>
     「モダンさ」を看板にするため、Phase 1〜3 の機能は実装済み。UI の穴（プレーンテキストのみ、
     ダークモードなし、PWA 不可、ショートカットなし）は解消した。
@@ -316,7 +378,7 @@
     <li><span class="mark todo" aria-hidden="true">□</span><span class="body"><strong>バックアップの自動実行を設定</strong> <span class="pill todo">未設定</span><small>systemd timer または cron で日次</small></span></li>
   </ul>
 
-  <h2><span class="num">06</span>実行順</h2>
+  <h2><span class="num">07</span>実行順</h2>
   <div class="flow">
     <div class="step"><span class="n" aria-hidden="true">1</span><p><span class="t">Stripe Payment Link を作る（30 分）</span><br>月額 4,000 円〜と年払い 10 ヶ月分の 2 本。請求はメール送付のみ。</p></div>
     <div class="step"><span class="n" aria-hidden="true">2</span><p><span class="t">案内を 1 通送る（30 分）</span><br>顧客向け 1 枚（<code>hosting-onepager.md</code>）を添付。返信が来た人だけと進める。</p></div>
@@ -324,7 +386,7 @@
     <div class="step"><span class="n" aria-hidden="true">4</span><p><span class="t">運用開始後は月 3 時間以内に収める</span><br>監視・バックアップ・問い合わせ対応。超えたら顧客を減らすか料金を上げる。</p></div>
   </div>
 
-  <h2><span class="num">07</span>差別化とマーケティング</h2>
+  <h2><span class="num">08</span>差別化とマーケティング</h2>
   <p>
     「モダン」は入口であって契約理由にはならない。UI は 1 年で真似され、大手も既に対応済み。
     実際に守れる差別化は<strong>3 つだけ</strong>に絞り、営業せずに証拠を置く。
@@ -341,7 +403,7 @@
   </table>
 
   <div class="callout warn">
-    <p><strong>価格は 4 番目の理由。</strong>「安い」を第一声にすると、さくら（88 円）と Zoho 無料と比較される。
+    <p><strong>価格は 4 番目の理由。</strong>「安い」を第一声にすると、さくら（88 円/プラン・アドレス無制限）や Zoho（140 円/ユーザー）と比較される。
       メッセージの順序は <strong>メールだけを軽く持てる → 預かる側の運用が軽い → やめられる → 聞ける相手がいる</strong>。</p>
   </div>
 
@@ -350,8 +412,8 @@
     <thead><tr><th style="width:26%">反論</th><th>回答</th></tr></thead>
     <tbody>
       <tr><td>IMAP が使えないのでは？</td><td>はい、Web と API だけです。スマホ標準メールや Outlook で読みたい場合は向きません</td></tr>
-      <tr><td>Zoho は無料では？</td><td>無料枠は 5 ユーザー・1 ドメイン・Web のみ。無料で足りるなら Zoho が正解です</td></tr>
-      <tr><td>さくらは 88 円では？</td><td>安いです。ただし UI と運用は面倒を見ません。20 人 1 サーバーのほうが安いなら、そちらを選んでください</td></tr>
+      <tr><td>Zoho は無料では？</td><td>日本では無料プランは新規提供終了で、140 円/ユーザー/月から。5 人なら 700 円で IMAP・カレンダー・スパム込みです。メール単体なら Zoho が安いので、Mivra は管理基盤として選んでください</td></tr>
+      <tr><td>さくらは 88 円では？</td><td>はい、1 プラン 88 円でアドレス無制限です。価格だけなら負けます。UI と運用をこちらが持つこと、監査・複数テナント・API に価値を置ける場合だけ選んでください</td></tr>
       <tr><td>スパム・ウイルス対策は？</td><td>受信は Cloudflare Email Routing 経由。専用エンジンは持たないため、スパムが多いドメインは現時点でおすすめしません</td></tr>
       <tr><td>データの場所・SLA は？</td><td>Cloudflare のグローバル基盤で国内指定は不可。SLA はありません（ベストエフォート）</td></tr>
       <tr><td>会社がなくなったら？</td><td>コードは AGPL で公開済み。自前で動かせます。データも <code>.eml</code> で持ち出せます</td></tr>
@@ -384,7 +446,7 @@
 
   <p><small>詳細は <a href="./differentiation-marketing.md">differentiation-marketing.md</a>（コピー例・反論集・4 週間の実行計画）。</small></p>
 
-  <h2><span class="num">08</span>リスクと対策</h2>
+  <h2><span class="num">09</span>リスクと対策</h2>
   <table>
     <thead><tr><th style="width:30%">リスク</th><th>対策</th></tr></thead>
     <tbody>
@@ -397,7 +459,7 @@
     </tbody>
   </table>
 
-  <h2><span class="num">09</span>判断基準</h2>
+  <h2><span class="num">10</span>判断基準</h2>
   <table>
     <thead><tr><th style="width:44%">状況</th><th>判断</th></tr></thead>
     <tbody>
@@ -408,7 +470,7 @@
     </tbody>
   </table>
 
-  <h2><span class="num">10</span>KPI</h2>
+  <h2><span class="num">11</span>KPI</h2>
   <table>
     <thead><tr><th>KPI</th><th class="num">目標</th><th>計測</th></tr></thead>
     <tbody>
@@ -420,7 +482,7 @@
     </tbody>
   </table>
 
-  <h2><span class="num">11</span>関連ドキュメント</h2>
+  <h2><span class="num">12</span>関連ドキュメント</h2>
   <ul>
     <li><a href="./low-effort-plan.md">low-effort-plan.md</a> — 採用中の収益方針（価格の正）</li>
     <li><a href="./modern-positioning.md">modern-positioning.md</a> — 「モダン」の定義と Phase 進捗</li>
@@ -434,7 +496,7 @@
 
   <footer class="doc-foot">
     <p>
-      Mivra 事業計画書 v1.1 / 2026-12-06 / 社内用。
+      Mivra 事業計画書 v1.2 / 2026-12-06 / 社内用。
       数値は 2026-12 時点の概算で、正式な見積ではありません。
       法務・税務は専門家の確認を前提とします。
     </p>
