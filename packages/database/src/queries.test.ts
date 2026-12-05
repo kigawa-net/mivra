@@ -452,3 +452,18 @@ describe('Filter updates', () => {
     expect(prepare).not.toHaveBeenCalled();
   });
 });
+
+describe('Label updates', () => {
+  it('updates the supplied label columns scoped to the mailbox', async () => {
+    const mockRun = vi.fn().mockResolvedValue({ success: true });
+    const mockBind = vi.fn().mockReturnValue({ run: mockRun });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    await queries.updateLabel(mockDb, 'box-1', 'label-1', 'tenant-1', { name: '取引先', color: '#d98324' });
+    expect(mockPrepare).toHaveBeenCalledWith(
+      'UPDATE labels SET name = ?, color = ? WHERE id = ? AND mailbox_id = ? AND tenant_id = ?'
+    );
+    expect(mockBind).toHaveBeenCalledWith('取引先', '#d98324', 'label-1', 'box-1', 'tenant-1');
+  });
+});

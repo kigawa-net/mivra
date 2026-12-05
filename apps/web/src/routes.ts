@@ -504,8 +504,58 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       return successResponse({ id, name, color, message_count: 0 }, 201);
     }
 
-    // 3a3. Delete a label: DELETE /api/v1/mailboxes/:id/labels/:labelId
+    // 3a3. Edit a label: PATCH /api/v1/mailboxes/:id/labels/:labelId
     const labelMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/labels\/([^/]+)$/);
+    if (labelMatch && method === 'PATCH') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const [, mailboxId, labelId] = labelMatch;
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canManageMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have permission to manage labels.');
+      }
+      const existing = await queries.findLabel(env.DB, mailboxId, labelId, mailbox.tenant_id);
+      if (!existing) {
+        throw new NotFoundError('Label', labelId);
+      }
+
+      const payload: unknown = await request.json().catch(() => null);
+      const body = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? payload as Record<string, unknown>
+        : {};
+      const updates: { name?: string; color?: string } = {};
+      if (body.name !== undefined) {
+        const name = typeof body.name === 'string' ? body.name.trim() : '';
+        if (!name || name.length > 50) {
+          throw new ValidationError('name', 'name must be 1-50 characters');
+        }
+        const labels = await queries.listLabels(env.DB, mailboxId, mailbox.tenant_id);
+        if (labels.some((label) => label.id !== labelId && label.name.toLowerCase() === name.toLowerCase())) {
+          throw new ValidationError('name', 'This label already exists');
+        }
+        updates.name = name;
+      }
+      if (body.color !== undefined) {
+        if (typeof body.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(body.color)) {
+          throw new ValidationError('color', 'color must be a hex value like #4f7cff');
+        }
+        updates.color = body.color;
+      }
+      if (Object.keys(updates).length === 0) {
+        throw new ValidationError('body', 'No updatable fields');
+      }
+      await queries.updateLabel(env.DB, mailboxId, labelId, mailbox.tenant_id, updates);
+      return successResponse({ id: labelId, ...updates });
+    }
+
+    // 3a3. Delete a label: DELETE /api/v1/mailboxes/:id/labels/:labelId
     if (labelMatch && method === 'DELETE') {
       const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
       const [, mailboxId, labelId] = labelMatch;

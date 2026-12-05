@@ -123,8 +123,9 @@ network error instead. Inter and Noto Sans JP are self-hosted as variable fonts
 (Fontsource, unicode-range subsets) so the typography no longer depends on the
 reader's OS and the UI still renders offline.
 
-Labels are per mailbox (`GET/POST /api/v1/mailboxes/:id/labels`,
-`DELETE .../labels/:labelId`; owners and tenant admins manage them). A message
+Labels are per mailbox (`GET/POST /api/v1/mailboxes/:id/labels`, `PATCH
+.../labels/:labelId` to rename/recolor, `DELETE .../labels/:labelId`; owners and
+tenant admins manage them). A message
 carries any number of labels through `PUT .../messages/:messageId/labels` with
 `{ labelIds }`, and the message list accepts `?label=<id>` to show one label across
 folders. Filters are simple inbound rules (`GET/POST .../filters`, `PATCH

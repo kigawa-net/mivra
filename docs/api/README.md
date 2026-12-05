@@ -46,6 +46,8 @@ tenants, every other role is confined to the tenant in its session.
 
 - `GET /api/v1/mailboxes/:id/labels` — `{ items: [{ id, name, color, message_count }] }`.
 - `POST /api/v1/mailboxes/:id/labels` — `{ name, color? }` (owner/tenant admin).
+- `PATCH /api/v1/mailboxes/:id/labels/:labelId` — `{ name?, color? }` rename or
+  recolor (duplicate names are rejected).
 - `DELETE /api/v1/mailboxes/:id/labels/:labelId` — deletes the label and its links.
 - `PUT /api/v1/mailboxes/:id/messages/:mailboxMessageId/labels` — `{ labelIds }`
   replaces the label set on one message.

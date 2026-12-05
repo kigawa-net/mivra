@@ -103,6 +103,13 @@ export type Queries = {
   listLabels: (db: D1Database, mailboxId: string, tenantId: string) => Promise<(LabelRow & { message_count: number })[]>;
   findLabel: (db: D1Database, mailboxId: string, id: string, tenantId: string) => Promise<LabelRow | null>;
   insertLabel: (db: D1Database, label: LabelRow) => Promise<void>;
+  updateLabel: (
+    db: D1Database,
+    mailboxId: string,
+    id: string,
+    tenantId: string,
+    updates: { name?: string; color?: string }
+  ) => Promise<void>;
   deleteLabel: (db: D1Database, mailboxId: string, id: string, tenantId: string) => Promise<void>;
   listMessageLabels: (db: D1Database, mailboxMessageId: string) => Promise<LabelRow[]>;
   setMessageLabels: (db: D1Database, mailboxMessageId: string, labelIds: string[], now: string) => Promise<void>;
@@ -782,6 +789,31 @@ export const queries: Queries = {
     await db
       .prepare('DELETE FROM labels WHERE id = ? AND mailbox_id = ? AND tenant_id = ?')
       .bind(id, mailboxId, tenantId)
+      .run();
+  },
+
+  async updateLabel(
+    db: D1Database,
+    mailboxId: string,
+    id: string,
+    tenantId: string,
+    updates: { name?: string; color?: string }
+  ): Promise<void> {
+    const sets: string[] = [];
+    const params: string[] = [];
+    if (updates.name !== undefined) {
+      sets.push('name = ?');
+      params.push(updates.name);
+    }
+    if (updates.color !== undefined) {
+      sets.push('color = ?');
+      params.push(updates.color);
+    }
+    if (sets.length === 0) return;
+    params.push(id, mailboxId, tenantId);
+    await db
+      .prepare(`UPDATE labels SET ${sets.join(', ')} WHERE id = ? AND mailbox_id = ? AND tenant_id = ?`)
+      .bind(...params)
       .run();
   },
 

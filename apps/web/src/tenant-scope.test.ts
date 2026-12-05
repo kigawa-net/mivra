@@ -1208,3 +1208,50 @@ describe('filter editing', () => {
     expect((await patch({ value: 'x' })).status).toBe(404);
   });
 });
+
+describe('label editing', () => {
+  function patchLabel(body: unknown) {
+    return handleApiRequest(new Request('https://mail.example.com/api/v1/mailboxes/box-1/labels/label-1', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }), env);
+  }
+
+  it('renames and recolors a label', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('owner');
+    vi.spyOn(queries, 'findLabel').mockResolvedValue({ id: 'label-1', name: '顧客' } as never);
+    vi.spyOn(queries, 'listLabels').mockResolvedValue([
+      { id: 'label-1', name: '顧客' },
+      { id: 'label-2', name: '重要' },
+    ] as never);
+    const update = vi.spyOn(queries, 'updateLabel').mockResolvedValue(undefined);
+    session('mailbox_member', 'tenant-b');
+
+    const response = await patchLabel({ name: ' 取引先 ', color: '#d98324' });
+    expect(response.status).toBe(200);
+    expect(update).toHaveBeenCalledWith(expect.anything(), 'box-1', 'label-1', 'tenant-b', {
+      name: '取引先', color: '#d98324',
+    });
+  });
+
+  it('rejects a duplicate name and invalid colors', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('owner');
+    vi.spyOn(queries, 'findLabel').mockResolvedValue({ id: 'label-1', name: '顧客' } as never);
+    vi.spyOn(queries, 'listLabels').mockResolvedValue([
+      { id: 'label-1', name: '顧客' },
+      { id: 'label-2', name: '重要' },
+    ] as never);
+    session('mailbox_member', 'tenant-b');
+
+    expect((await patchLabel({ name: '重要' })).status).toBe(400);
+    expect((await patchLabel({ color: 'red' })).status).toBe(400);
+  });
+
+  it('does not let a member rename labels', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    session('mailbox_member', 'tenant-b');
+    expect((await patchLabel({ name: 'x' })).status).toBe(403);
+  });
+});

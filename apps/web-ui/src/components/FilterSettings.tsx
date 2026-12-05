@@ -18,6 +18,7 @@ export function FilterSettings({ mailboxId, labels, onClose, onChanged }: {
   const [revision, setRevision] = useState(0);
   const [newName, setNewName] = useState('');
   const [newColor, setNewColor] = useState(COLORS[0]);
+  const [editingLabelId, setEditingLabelId] = useState<string | null>(null);
   const [labelError, setLabelError] = useState('');
   const [filterError, setFilterError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -34,21 +35,39 @@ export function FilterSettings({ mailboxId, labels, onClose, onChanged }: {
   const { data, loading, error } = useResource(load, `${mailboxId}:${revision}`);
   const filters = data?.items ?? [];
 
-  async function addLabel(event: FormEvent) {
+  async function saveLabel(event: FormEvent) {
     event.preventDefault();
     const name = newName.trim();
     if (!name || busy) return;
     setBusy('label');
     setLabelError('');
     try {
-      await api.createLabel(mailboxId, name, newColor);
+      if (editingLabelId) {
+        await api.updateLabel(mailboxId, editingLabelId, { name, color: newColor });
+      } else {
+        await api.createLabel(mailboxId, name, newColor);
+      }
       setNewName('');
+      setEditingLabelId(null);
       onChanged();
     } catch (err) {
-      setLabelError(err instanceof Error ? err.message : 'ラベルを作成できませんでした。');
+      setLabelError(err instanceof Error ? err.message : 'ラベルを保存できませんでした。');
     } finally {
       setBusy(null);
     }
+  }
+
+  function startEditLabel(label: Label) {
+    setEditingLabelId(label.id);
+    setNewName(label.name);
+    setNewColor(label.color);
+    setLabelError('');
+  }
+
+  function resetLabelForm() {
+    setEditingLabelId(null);
+    setNewName('');
+    setNewColor(COLORS[0]);
   }
 
   async function removeLabel(label: Label) {
@@ -58,6 +77,7 @@ export function FilterSettings({ mailboxId, labels, onClose, onChanged }: {
     try {
       await api.deleteLabel(mailboxId, label.id);
       if (labelId === label.id) setLabelId('');
+      if (editingLabelId === label.id) resetLabelForm();
       onChanged();
     } catch (err) {
       setLabelError(err instanceof Error ? err.message : 'ラベルを削除できませんでした。');
@@ -156,13 +176,14 @@ export function FilterSettings({ mailboxId, labels, onClose, onChanged }: {
     </div>
     <p className="muted">ラベルはメールに手動で付けられます。フィルタは受信時に条件を照合し、ラベル付け・移動・スター・既読を自動で行います。</p>
 
-    <h3>ラベル</h3>
-    <form className="filter-form" onSubmit={(event) => void addLabel(event)}>
-      <input value={newName} onChange={(event) => setNewName(event.target.value)} maxLength={50} placeholder="ラベル名" aria-label="新しいラベルの名前" />
+    <h3>ラベル{editingLabelId && <span className="muted">（編集中）</span>}</h3>
+    <form className="filter-form" onSubmit={(event) => void saveLabel(event)}>
+      <input value={newName} onChange={(event) => setNewName(event.target.value)} maxLength={50} placeholder="ラベル名" aria-label="ラベルの名前" />
       <select value={newColor} onChange={(event) => setNewColor(event.target.value)} aria-label="ラベルの色">
-        {COLORS.map((item) => <option key={item} value={item}>{item}</option>)}
+        {[...new Set([newColor, ...COLORS])].map((item) => <option key={item} value={item}>{item}</option>)}
       </select>
-      <button type="submit" disabled={!newName.trim() || busy === 'label'}>{busy === 'label' ? '作成中…' : '追加'}</button>
+      <button type="submit" disabled={!newName.trim() || busy === 'label'}>{busy === 'label' ? '保存中…' : editingLabelId ? '保存' : '追加'}</button>
+      {editingLabelId && <button type="button" onClick={resetLabelForm} disabled={busy === 'label'}>キャンセル</button>}
     </form>
     {labelError && <p className="error" role="alert">{labelError}</p>}
     {labels.length === 0 ? <p className="empty">ラベルはまだありません。</p> : <ul className="label-manage-list">
@@ -170,6 +191,7 @@ export function FilterSettings({ mailboxId, labels, onClose, onChanged }: {
         <span className="label-dot" style={{ background: label.color }} aria-hidden="true" />
         <span className="label-manage-name">{label.name}</span>
         <span className="muted">{label.message_count ?? 0} 件</span>
+        <button type="button" onClick={() => startEditLabel(label)} disabled={busy === 'label'}>編集</button>
         <button type="button" onClick={() => void removeLabel(label)} disabled={busy === `label:${label.id}`}>
           {busy === `label:${label.id}` ? '削除中…' : '削除'}
         </button>

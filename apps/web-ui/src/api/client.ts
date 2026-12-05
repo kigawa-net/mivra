@@ -65,6 +65,10 @@ export const api = {
   }),
   deleteLabel: (id: string, labelId: string) =>
     request<{ id: string }>(`/mailboxes/${encodeURIComponent(id)}/labels/${encodeURIComponent(labelId)}`, { method: 'DELETE' }),
+  updateLabel: (id: string, labelId: string, patch: { name?: string; color?: string }) =>
+    request<{ id: string; name?: string; color?: string }>(`/mailboxes/${encodeURIComponent(id)}/labels/${encodeURIComponent(labelId)}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
+    }),
   setMessageLabels: (id: string, messageRowId: string, labelIds: string[]) =>
     request<{ id: string; labelIds: string[] }>(`/mailboxes/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageRowId)}/labels`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ labelIds }),
