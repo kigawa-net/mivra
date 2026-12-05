@@ -686,9 +686,33 @@ mark { background: var(--mark-bg); color: inherit; border-radius: 2px; padding: 
 .filter-state { margin-left: 8px; padding: 1px 6px; border-radius: 999px; background: var(--surface-3); color: var(--muted); font-size: 10.5px; white-space: nowrap; }
 .filter-actions { color: var(--muted); font-size: 11.5px; }
 .label-manage-list button, .filter-list button { padding: 4px 9px; font-size: 11.5px; }
+
+/* Workflow integrations (n8n / Zapier / Make) */
+.workflow-settings h3 { margin: 24px 0 10px; font-size: 13.5px; }
+.workflow-list { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.workflow-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); font-size: 12px; }
+.workflow-list li.disabled { opacity: .6; }
+.workflow-name { font-weight: 600; }
+.workflow-prefix { padding: 1px 6px; border-radius: 5px; background: var(--surface-3); color: var(--muted); font-size: 11px; }
+.workflow-list button { padding: 4px 9px; font-size: 11.5px; }
+.workflow-issued { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--accent); border-left-width: 4px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.workflow-issued p { margin: 0 0 8px; font-size: 12.5px; }
+.workflow-token { display: block; margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); font-size: 11.5px; word-break: break-all; }
+.workflow-issued-actions { display: flex; gap: 8px; }
+.workflow-hook-main { flex: 1 1 320px; min-width: 0; display: grid; gap: 3px; }
+.workflow-url { font-weight: 600; overflow-wrap: anywhere; }
+.workflow-meta { color: var(--faint); font-size: 11px; }
+.workflow-hook-actions { display: inline-flex; gap: 6px; }
+.workflow-secret-row { display: flex; gap: 6px; flex: 1 1 100%; }
+.workflow-secret-row input { flex: 1; min-width: 120px; padding: 4px 7px; font-size: 11.5px; }
+.workflow-deliveries { flex: 1 1 100%; margin-top: 4px; }
+.workflow-deliveries table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.workflow-deliveries th, .workflow-deliveries td { padding: 4px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+.workflow-deliveries th { color: var(--faint); font-size: 10.5px; font-weight: 700; }
 @media (max-width: 600px) {
   .filter-form { align-items: stretch; }
   .filter-form > input, .filter-form-rule > input { flex-basis: 100%; }
+  .workflow-hook-actions { flex: 1 1 100%; }
 }
 
 .body-toolbar {

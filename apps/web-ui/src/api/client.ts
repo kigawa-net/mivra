@@ -15,6 +15,41 @@ export interface Contact { id: string; email: string; name: string | null }
 export interface SendAttachment { filename: string; contentType: string; data: string }
 export interface SendMail { mailboxId: string; from?: string; to: string[]; cc: string[]; bcc?: string[]; subject: string; text: string; html?: string; scheduledAt?: string; clientRequestId: string; draftMailboxMessageId?: string; inReplyTo?: string; attachments?: SendAttachment[] }
 export interface AutoReplySettings { enabled: boolean; subject: string; body: string }
+export interface WorkflowToken {
+  id: string;
+  name: string;
+  prefix: string;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+}
+/** The plaintext token is returned once, at creation time. */
+export interface WorkflowTokenCreated extends WorkflowToken {
+  token: string;
+}
+export interface WorkflowWebhook {
+  id: string;
+  mailboxId: string;
+  url: string;
+  events: string[];
+  enabled: boolean;
+  hasSecret: boolean;
+  description: string | null;
+  failureCount: number;
+  lastDeliveryAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface WorkflowDelivery {
+  id: string;
+  event: string;
+  statusCode: number;
+  attempt: number;
+  error: string | null;
+  durationMs: number | null;
+  createdAt: string;
+}
 export interface DraftMail { from?: string; to: string[]; cc: string[]; bcc?: string[]; subject: string; text: string; html?: string; attachments?: SendAttachment[]; inReplyTo?: string | null }
 export interface PushKeys { p256dh: string; auth: string }
 export interface LatestPushMessage {
@@ -91,6 +126,28 @@ export const api = {
   }),
   deleteFilter: (id: string, filterId: string) =>
     request<{ id: string }>(`/mailboxes/${encodeURIComponent(id)}/filters/${encodeURIComponent(filterId)}`, { method: 'DELETE' }),
+
+  // Workflow integrations (n8n / Zapier / Make).
+  workflowTokens: (signal?: AbortSignal) => request<{ items: WorkflowToken[] }>('/workflow/tokens', { signal }),
+  createWorkflowToken: (name: string) => request<WorkflowTokenCreated>('/workflow/tokens', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+  }),
+  deleteWorkflowToken: (tokenId: string) =>
+    request<{ id: string; deleted: boolean }>(`/workflow/tokens/${encodeURIComponent(tokenId)}`, { method: 'DELETE' }),
+  webhooks: (id: string, signal?: AbortSignal) =>
+    request<{ items: WorkflowWebhook[] }>(`/mailboxes/${encodeURIComponent(id)}/webhooks`, { signal }),
+  createWebhook: (id: string, body: { url: string; secret?: string | null; description?: string | null }) =>
+    request<WorkflowWebhook>(`/mailboxes/${encodeURIComponent(id)}/webhooks`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }),
+  updateWebhook: (id: string, webhookId: string, patch: { url?: string; secret?: string | null; enabled?: boolean; description?: string | null }) =>
+    request<WorkflowWebhook>(`/mailboxes/${encodeURIComponent(id)}/webhooks/${encodeURIComponent(webhookId)}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
+    }),
+  deleteWebhook: (id: string, webhookId: string) =>
+    request<{ id: string; deleted: boolean }>(`/mailboxes/${encodeURIComponent(id)}/webhooks/${encodeURIComponent(webhookId)}`, { method: 'DELETE' }),
+  webhookDeliveries: (id: string, webhookId: string, signal?: AbortSignal) =>
+    request<{ items: WorkflowDelivery[] }>(`/mailboxes/${encodeURIComponent(id)}/webhooks/${encodeURIComponent(webhookId)}/deliveries`, { signal }),
   readAll: (id: string, folder: string) => request<{ folder: string }>(`/mailboxes/${encodeURIComponent(id)}/read-all`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder }),
   }),
