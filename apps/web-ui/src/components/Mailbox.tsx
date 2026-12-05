@@ -334,6 +334,26 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   useEffect(() => {
     detailRef.current?.scrollTo({ top: 0 });
   }, [messageId]);
+  // Keep the list in sync with the reader when moving with the pager or thread links.
+  useEffect(() => {
+    if (!messageId || !window.matchMedia('(min-width: 1081px)').matches) return;
+    document.querySelector('.message-row.selected')?.scrollIntoView({ block: 'nearest' });
+  }, [messageId]);
+  // Mail-style shortcuts: j = next (older), k = previous (newer), Esc = back to the list.
+  useEffect(() => {
+    if (!messageId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
+      const go = (mail: Mail) => navigate(`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${encodeURIComponent(folder)}`);
+      if (event.key === 'j' && nextMail) { event.preventDefault(); go(nextMail); }
+      else if (event.key === 'k' && prevMail) { event.preventDefault(); go(prevMail); }
+      else if (event.key === 'Escape') { event.preventDefault(); navigate(`/mailboxes/${encodeURIComponent(mailbox.id)}?folder=${encodeURIComponent(folder)}`); }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [messageId, nextMail, prevMail, mailbox.id, folder, navigate]);
   // On narrow layouts the reader sits below the list, so bring it into view after selecting.
   useEffect(() => {
     if (messageId && window.matchMedia('(max-width: 1080px)').matches) {

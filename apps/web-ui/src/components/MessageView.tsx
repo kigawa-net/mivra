@@ -181,8 +181,8 @@ export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses
       </div>
       <time dateTime={details.message.created_at}>{new Date(details.message.created_at).toLocaleString('ja-JP')}</time>
       {(onPrev || onNext) && <span className="reader-pager" role="group" aria-label="前後のメール">
-        <button type="button" onClick={onPrev} disabled={!onPrev} title="前のメール（新しい方）" aria-label="前のメール"><Icon name="back" size={14} /></button>
-        <button type="button" onClick={onNext} disabled={!onNext} title="次のメール（古い方）" aria-label="次のメール"><Icon name="forwardArrow" size={14} /></button>
+        <button type="button" onClick={onPrev} disabled={!onPrev} title="前のメール（新しい方）・K" aria-label="前のメール" aria-keyshortcuts="k"><Icon name="back" size={14} /></button>
+        <button type="button" onClick={onNext} disabled={!onNext} title="次のメール（古い方）・J" aria-label="次のメール" aria-keyshortcuts="j"><Icon name="forwardArrow" size={14} /></button>
       </span>}
       <span className="reader-actions">
         <button type="button" onClick={printMessage} title="このメールを印刷"><Icon name="print" size={14} />印刷</button>
