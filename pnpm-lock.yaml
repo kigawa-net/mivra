@@ -97,6 +97,9 @@ importers:
       '@mivra/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@mivra/workflow':
+        specifier: workspace:*
+        version: link:../../packages/workflow
 
   apps/receiver:
     dependencies:
@@ -154,6 +157,9 @@ importers:
       '@mivra/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@mivra/workflow':
+        specifier: workspace:*
+        version: link:../../packages/workflow
     devDependencies:
       web-ui:
         specifier: workspace:*
@@ -225,6 +231,8 @@ importers:
         version: link:../domain
 
   packages/ui: {}
+
+  packages/workflow: {}
 
   tools/cutover:
     dependencies:

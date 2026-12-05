@@ -135,6 +135,29 @@ messages are not re-evaluated.
   duplicate email → 400).
 - `DELETE /api/v1/contacts/:id` — Removes one of the current user's contacts.
 
+## Workflow integrations (n8n / Zapier / Make)
+
+API tokens and webhooks let a workflow tool react to incoming mail and call the
+REST API. See **[workflows.md](./workflows.md)** for the full guide. Summary:
+
+- `GET /api/v1/workflow/tokens` — List tokens (never returns the token or hash).
+- `POST /api/v1/workflow/tokens` — `{ name, expiresAt? }`. The plaintext token is
+  returned **once**; only its SHA-256 hash is stored. Tenant admin only.
+- `DELETE /api/v1/workflow/tokens/:tokenId` — Revoke.
+- `- Any endpoint accepts `Authorization: Bearer mvw_…` in place of the session
+  cookie. The token acts as its creator (same role and mailbox memberships).
+- `GET /api/v1/mailboxes/:id/webhooks` — List webhooks (`hasSecret`, never the secret).
+- `POST /api/v1/mailboxes/:id/webhooks` — `{ url, events?, secret?, description? }`.
+  `https` required in production; `http` is allowed for local testing.
+- `PATCH /api/v1/mailboxes/:id/webhooks/:webhookId` — Update; `enabled:false` pauses.
+- `DELETE /api/v1/mailboxes/:id/webhooks/:webhookId` — Remove.
+- `GET /api/v1/mailboxes/:id/webhooks/:webhookId/deliveries` — Last 20 attempts.
+
+Webhooks receive a metadata-only `message.received` POST (no body/attachments)
+with an optional `X-Mivra-Signature: sha256=<hex>`. A filter that archives or
+junks a message suppresses the webhook. After 10 consecutive failures the
+webhook disables itself; it never blocks inbound mail.
+
 ## Web Push
 
 - `GET /api/v1/push/vapid-public-key` — VAPID public key (unauthenticated by design).

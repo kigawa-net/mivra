@@ -4,8 +4,22 @@ import { generateUuidV7, NotFoundError, ForbiddenError, ValidationError, RateLim
 import { canReadMailbox, canSendMailbox, canManageMailbox, canAccessTenant, serializeSessionCookie } from '@mivra/auth';
 import { StorageKeys, getR2ObjectText, putR2Object } from '@mivra/storage';
 import { requireAuth } from './middleware/auth.js';
+import { handleWorkflowRequest } from './workflow-routes.js';
 import { buildOutboundMime, parseAttachments } from './send-mime.js';
 import { parseEmailAddress, sanitizeEmailHtml, parseSearchQuery } from '@mivra/mail';
+
+/**
+ * Authenticate a request with the session cookie, or with a workflow bearer
+ * token (`Authorization: Bearer mvw_…`) so n8n / Zapier / Make can call the API.
+ * A token reuses its issuer's role and mailbox memberships; no privilege is
+ * granted beyond what that user already has.
+ */
+export function authenticate(request: Request, env: Env) {
+  return requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET, {
+    db: env.DB,
+    allowWorkflowToken: true,
+  });
+}
 
 /** Sends allowed per mailbox in a rolling hour. */
 const SEND_RATE_LIMIT_PER_HOUR = 100;
@@ -266,9 +280,15 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       }, database === 'ok' ? 200 : 503);
     }
 
+    // Workflow integrations (n8n / Zapier / Make): tokens and webhooks.
+    {
+      const workflowResponse = await handleWorkflowRequest(request, env, authenticate);
+      if (workflowResponse) return workflowResponse;
+    }
+
     // 1. Current user profile: GET /api/v1/me
     if (path === '/api/v1/me' && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const user = await queries.findUserById(env.DB, session.userId);
       if (!user) {
         throw new NotFoundError('User', session.userId);
@@ -284,7 +304,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       });
     }
     if (path === '/api/v1/me' && method === 'PATCH') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const payload: unknown = await request.json().catch(() => null);
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
         throw new ValidationError('body', 'Request body must be a JSON object');
@@ -301,7 +321,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     //    A tenant_admin sees every mailbox of their tenant (same-tenant access is already
     //    allowed by canReadMailbox), everyone else sees only their memberships.
     if (path === '/api/v1/mailboxes' && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxes = session.role === 'tenant_admin' && session.tenantId
         ? await queries.getMailboxesForTenantUser(env.DB, session.tenantId, session.userId)
         : await queries.getMailboxesForUser(env.DB, session.userId);
@@ -311,7 +331,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3. Mailbox messages list: GET /api/v1/mailboxes/:id/messages
     const mailboxMessagesMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/messages$/);
     if (mailboxMessagesMatch && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxId = mailboxMessagesMatch[1];
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -375,7 +395,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
 
     // 3a0. Bulk mark messages read/unread: PATCH /api/v1/mailboxes/:id/messages
     if (mailboxMessagesMatch && method === 'PATCH') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxId = mailboxMessagesMatch[1];
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -411,7 +431,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3a. Unread counts per folder: GET /api/v1/mailboxes/:id/counts
     const countsMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/counts$/);
     if (countsMatch && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxId = countsMatch[1];
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -438,7 +458,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3a1. Scheduled sends: GET /api/v1/mailboxes/:id/scheduled
     const scheduledMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/scheduled$/);
     if (scheduledMatch && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxId = scheduledMatch[1];
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -460,7 +480,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3a2. Labels: GET/POST /api/v1/mailboxes/:id/labels
     const labelsMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/labels$/);
     if (labelsMatch && (method === 'GET' || method === 'POST')) {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxId = labelsMatch[1];
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -508,7 +528,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3a3. Edit a label: PATCH /api/v1/mailboxes/:id/labels/:labelId
     const labelMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/labels\/([^/]+)$/);
     if (labelMatch && method === 'PATCH') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const [, mailboxId, labelId] = labelMatch;
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -558,7 +578,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
 
     // 3a3. Delete a label: DELETE /api/v1/mailboxes/:id/labels/:labelId
     if (labelMatch && method === 'DELETE') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const [, mailboxId, labelId] = labelMatch;
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -582,7 +602,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3a4. Replace the labels of one message: PUT /api/v1/mailboxes/:id/messages/:messageId/labels
     const messageLabelsMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/messages\/([^/]+)\/labels$/);
     if (messageLabelsMatch && method === 'PUT') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const [, mailboxId, messageRowId] = messageLabelsMatch;
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -621,7 +641,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3a5. Simple inbound filters: GET/POST /api/v1/mailboxes/:id/filters
     const filtersMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/filters$/);
     if (filtersMatch && (method === 'GET' || method === 'POST')) {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxId = filtersMatch[1];
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -684,7 +704,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3a6. Edit a filter: PATCH /api/v1/mailboxes/:id/filters/:filterId
     const filterUpdateMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/filters\/([^/]+)$/);
     if (filterUpdateMatch && method === 'PATCH') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const [, mailboxId, filterId] = filterUpdateMatch;
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -787,7 +807,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3a6. Delete a filter: DELETE /api/v1/mailboxes/:id/filters/:filterId
     const filterMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/filters\/([^/]+)$/);
     if (filterMatch && method === 'DELETE') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const [, mailboxId, filterId] = filterMatch;
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -812,7 +832,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3a1. Aliases usable as From: GET /api/v1/mailboxes/:id/aliases
     const mailboxAliasesMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/aliases$/);
     if (mailboxAliasesMatch && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxId = mailboxAliasesMatch[1];
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -833,7 +853,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3a2. Mark every unread message in a folder as read: POST /api/v1/mailboxes/:id/read-all
     const readAllMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/read-all$/);
     if (readAllMatch && method === 'POST') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxId = readAllMatch[1];
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -863,7 +883,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3a3. Recipient suggestions from the tenant's mail history: GET /api/v1/mailboxes/:id/contacts?q=
     const contactsMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/contacts$/);
     if (contactsMatch && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxId = contactsMatch[1];
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -901,7 +921,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
 
     // 2b. Personal address book: GET/POST /api/v1/contacts, DELETE /api/v1/contacts/:id
     if (path === '/api/v1/contacts' && (method === 'GET' || method === 'POST')) {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       if (method === 'GET') {
         const query = (url.searchParams.get('q') ?? '').trim().slice(0, 100) || undefined;
         return successResponse(await queries.listContacts(env.DB, session.userId, query, 100));
@@ -937,12 +957,12 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     }
     const contactMatch = path.match(/^\/api\/v1\/contacts\/([^/]+)$/);
     if (contactMatch && method === 'DELETE') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       await queries.deleteContact(env.DB, contactMatch[1], session.userId);
       return successResponse({ id: contactMatch[1] });
     }
     if (contactMatch && method === 'PATCH') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const existing = await queries.findContactById(env.DB, contactMatch[1], session.userId);
       if (!existing) {
         throw new NotFoundError('Contact', contactMatch[1]);
@@ -979,7 +999,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3b. Update a message inside a mailbox: PATCH /api/v1/mailboxes/:mailboxId/messages/:id
     const mailboxMessageMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/messages\/([^/]+)$/);
     if (mailboxMessageMatch && method === 'PATCH') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const [, mailboxId, messageRowId] = mailboxMessageMatch;
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -1051,7 +1071,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
 
     // 3c. Permanently delete a trashed message: DELETE /api/v1/mailboxes/:mailboxId/messages/:id
     if (mailboxMessageMatch && method === 'DELETE') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const [, mailboxId, messageRowId] = mailboxMessageMatch;
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -1082,7 +1102,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3d. Empty the trash of one mailbox: POST /api/v1/mailboxes/:mailboxId/trash/empty
     const trashEmptyMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/trash\/empty$/);
     if (trashEmptyMatch && method === 'POST') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxId = trashEmptyMatch[1];
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -1142,7 +1162,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3d2. Vacation auto-reply settings: GET/PATCH /api/v1/mailboxes/:id/auto-reply
     const autoReplyMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/auto-reply$/);
     if (autoReplyMatch && (method === 'GET' || method === 'PATCH')) {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxId = autoReplyMatch[1];
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -1202,7 +1222,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3e. Drafts: POST /api/v1/mailboxes/:id/drafts (create), PATCH .../drafts/:mailboxMessageId (update)
     const draftCreateMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/drafts$/);
     if (draftCreateMatch && method === 'POST') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxId = draftCreateMatch[1];
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -1276,7 +1296,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
 
     const draftUpdateMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/drafts\/([^/]+)$/);
     if (draftUpdateMatch && method === 'PATCH') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const [, mailboxId, draftId] = draftUpdateMatch;
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -1346,7 +1366,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 4. Message details: GET /api/v1/messages/:id
     const messageDetailsMatch = path.match(/^\/api\/v1\/messages\/([^/]+)$/);
     if (messageDetailsMatch && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const messageId = messageDetailsMatch[1];
 
       const details = await queries.getMessageDetails(env.DB, messageId);
@@ -1364,7 +1384,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 4a. Raw RFC 5322 message for export: GET /api/v1/mailboxes/:id/messages/:id/raw
     const rawMessageMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/messages\/([^/]+)\/raw$/);
     if (rawMessageMatch && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const [, mailboxId, messageRowId] = rawMessageMatch;
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -1410,7 +1430,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 5. Message body text / HTML: GET /api/v1/messages/:id/body
     const messageBodyMatch = path.match(/^\/api\/v1\/messages\/([^/]+)\/body$/);
     if (messageBodyMatch && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const messageId = messageBodyMatch[1];
 
       const details = await queries.getMessageDetails(env.DB, messageId);
@@ -1438,7 +1458,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 5a2. Other messages in the same conversation: GET /api/v1/messages/:id/thread
     const threadMatch = path.match(/^\/api\/v1\/messages\/([^/]+)\/thread$/);
     if (threadMatch && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const messageId = threadMatch[1];
 
       const details = await queries.getMessageDetails(env.DB, messageId);
@@ -1458,7 +1478,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 5a3. Raw header block: GET /api/v1/messages/:id/headers (diagnostics)
     const messageHeadersMatch = path.match(/^\/api\/v1\/messages\/([^/]+)\/headers$/);
     if (messageHeadersMatch && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const messageId = messageHeadersMatch[1];
 
       const details = await queries.getMessageDetails(env.DB, messageId);
@@ -1480,7 +1500,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 5b. Attachment download: GET /api/v1/messages/:id/attachments/:attachmentId
     const attachmentMatch = path.match(/^\/api\/v1\/messages\/([^/]+)\/attachments\/([^/]+)$/);
     if (attachmentMatch && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const [, messageId, attachmentId] = attachmentMatch;
 
       const details = await queries.getMessageDetails(env.DB, messageId);
@@ -1516,7 +1536,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
 
     // 6. Send email request: POST /api/v1/messages/send
     if (path === '/api/v1/messages/send' && method === 'POST') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const payload: unknown = await request.json().catch(() => null);
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
         throw new ValidationError('body', 'Request body must be a JSON object');
@@ -1752,7 +1772,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 6b. Undo a queued send: POST /api/v1/messages/send/:sendJobId/cancel
     const cancelMatch = path.match(/^\/api\/v1\/messages\/send\/([^/]+)\/cancel$/);
     if (cancelMatch && method === 'POST') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const sendJobId = cancelMatch[1];
 
       const job = await queries.findSendJobById(env.DB, sendJobId);
@@ -1811,7 +1831,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
 
     // 9. Web Push: register the current browser/device endpoint
     if (path === '/api/v1/push/subscriptions' && method === 'POST') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const payload: unknown = await request.json().catch(() => null);
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
         throw new ValidationError('body', 'Request body must be a JSON object');
@@ -1848,7 +1868,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
 
     // 10. Web Push: remove the current browser/device endpoint
     if (path === '/api/v1/push/subscriptions' && method === 'DELETE') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const payload: unknown = await request.json().catch(() => null);
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
         throw new ValidationError('body', 'Request body must be a JSON object');
@@ -1864,7 +1884,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 11. Web Push: newest inbox message across accessible mailboxes.
     // The service worker calls this when a push wakes it up (cookies included).
     if (path === '/api/v1/push/latest' && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxes = session.role === 'tenant_admin' && session.tenantId
         ? await queries.getMailboxesForTenantUser(env.DB, session.tenantId, session.userId)
         : await queries.getMailboxesForUser(env.DB, session.userId);

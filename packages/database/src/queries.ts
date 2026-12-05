@@ -19,6 +19,9 @@ import type {
   MailboxAutoReplyRow,
   LabelRow,
   MailFilterRow,
+  WorkflowTokenRow,
+  WorkflowSubscriptionRow,
+  WorkflowDeliveryRow,
 } from './schema.js';
 
 /**
@@ -133,6 +136,55 @@ export type Queries = {
     }
   ) => Promise<void>;
   deleteMailFilter: (db: D1Database, mailboxId: string, id: string, tenantId: string) => Promise<void>;
+  insertWorkflowToken: (db: D1Database, token: WorkflowTokenRow) => Promise<void>;
+  findWorkflowTokenByHash: (db: D1Database, tokenHash: string) => Promise<WorkflowTokenRow | null>;
+  listWorkflowTokens: (db: D1Database, tenantId: string) => Promise<WorkflowTokenRow[]>;
+  deleteWorkflowToken: (db: D1Database, tenantId: string, id: string) => Promise<void>;
+  touchWorkflowToken: (db: D1Database, id: string, usedAt: string) => Promise<void>;
+  listWorkflowSubscriptions: (
+    db: D1Database,
+    mailboxId: string,
+    tenantId: string
+  ) => Promise<WorkflowSubscriptionRow[]>;
+  findWorkflowSubscription: (
+    db: D1Database,
+    mailboxId: string,
+    id: string,
+    tenantId: string
+  ) => Promise<WorkflowSubscriptionRow | null>;
+  listEnabledWorkflowSubscriptionsForMailbox: (
+    db: D1Database,
+    mailboxId: string
+  ) => Promise<WorkflowSubscriptionRow[]>;
+  insertWorkflowSubscription: (db: D1Database, row: WorkflowSubscriptionRow) => Promise<void>;
+  updateWorkflowSubscription: (
+    db: D1Database,
+    mailboxId: string,
+    id: string,
+    tenantId: string,
+    updates: {
+      url?: string;
+      secret?: string | null;
+      events?: string;
+      enabled?: number;
+      description?: string | null;
+    }
+  ) => Promise<void>;
+  deleteWorkflowSubscription: (db: D1Database, mailboxId: string, id: string, tenantId: string) => Promise<void>;
+  recordWorkflowDelivery: (db: D1Database, row: WorkflowDeliveryRow) => Promise<void>;
+  resetWorkflowSubscriptionFailure: (db: D1Database, id: string, deliveredAt: string) => Promise<void>;
+  markWorkflowSubscriptionFailure: (
+    db: D1Database,
+    id: string,
+    error: string,
+    attemptedAt: string,
+    disableAt: number
+  ) => Promise<void>;
+  listWorkflowDeliveries: (
+    db: D1Database,
+    subscriptionId: string,
+    limit?: number
+  ) => Promise<WorkflowDeliveryRow[]>;
   insertAuditLog: (db: D1Database, entry: AuditLogRow) => Promise<void>;
   deleteAuditLogBefore: (db: D1Database, cutoff: string) => Promise<void>;
   listAuditLog: (
@@ -906,6 +958,209 @@ export const queries: Queries = {
       .prepare('DELETE FROM mail_filters WHERE id = ? AND mailbox_id = ? AND tenant_id = ?')
       .bind(id, mailboxId, tenantId)
       .run();
+  },
+
+  // Workflow integration queries (n8n / Zapier / Make).
+
+  async insertWorkflowToken(db: D1Database, token: WorkflowTokenRow): Promise<void> {
+    await db
+      .prepare(
+        `INSERT INTO workflow_tokens
+           (id, tenant_id, name, prefix, token_hash, created_by, last_used_at, expires_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        token.id, token.tenant_id, token.name, token.prefix, token.token_hash,
+        token.created_by, token.last_used_at, token.expires_at, token.created_at
+      )
+      .run();
+  },
+
+  async findWorkflowTokenByHash(db: D1Database, tokenHash: string): Promise<WorkflowTokenRow | null> {
+    return await db
+      .prepare('SELECT * FROM workflow_tokens WHERE token_hash = ?')
+      .bind(tokenHash)
+      .first<WorkflowTokenRow>();
+  },
+
+  async listWorkflowTokens(db: D1Database, tenantId: string): Promise<WorkflowTokenRow[]> {
+    const res = await db
+      .prepare('SELECT * FROM workflow_tokens WHERE tenant_id = ? ORDER BY created_at DESC')
+      .bind(tenantId)
+      .all<WorkflowTokenRow>();
+    return res.results;
+  },
+
+  async deleteWorkflowToken(db: D1Database, tenantId: string, id: string): Promise<void> {
+    await db
+      .prepare('DELETE FROM workflow_tokens WHERE id = ? AND tenant_id = ?')
+      .bind(id, tenantId)
+      .run();
+  },
+
+  async touchWorkflowToken(db: D1Database, id: string, usedAt: string): Promise<void> {
+    await db
+      .prepare('UPDATE workflow_tokens SET last_used_at = ? WHERE id = ?')
+      .bind(usedAt, id)
+      .run();
+  },
+
+  async listWorkflowSubscriptions(
+    db: D1Database,
+    mailboxId: string,
+    tenantId: string
+  ): Promise<WorkflowSubscriptionRow[]> {
+    const res = await db
+      .prepare(
+        'SELECT * FROM workflow_subscriptions WHERE mailbox_id = ? AND tenant_id = ? ORDER BY created_at DESC'
+      )
+      .bind(mailboxId, tenantId)
+      .all<WorkflowSubscriptionRow>();
+    return res.results;
+  },
+
+  async findWorkflowSubscription(
+    db: D1Database,
+    mailboxId: string,
+    id: string,
+    tenantId: string
+  ): Promise<WorkflowSubscriptionRow | null> {
+    return await db
+      .prepare(
+        'SELECT * FROM workflow_subscriptions WHERE id = ? AND mailbox_id = ? AND tenant_id = ?'
+      )
+      .bind(id, mailboxId, tenantId)
+      .first<WorkflowSubscriptionRow>();
+  },
+
+  async listEnabledWorkflowSubscriptionsForMailbox(
+    db: D1Database,
+    mailboxId: string
+  ): Promise<WorkflowSubscriptionRow[]> {
+    const res = await db
+      .prepare('SELECT * FROM workflow_subscriptions WHERE mailbox_id = ? AND enabled = 1')
+      .bind(mailboxId)
+      .all<WorkflowSubscriptionRow>();
+    return res.results;
+  },
+
+  async insertWorkflowSubscription(db: D1Database, row: WorkflowSubscriptionRow): Promise<void> {
+    await db
+      .prepare(
+        `INSERT INTO workflow_subscriptions
+           (id, tenant_id, mailbox_id, url, secret, events, enabled, description,
+            failure_count, last_delivery_at, last_error, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        row.id, row.tenant_id, row.mailbox_id, row.url, row.secret, row.events, row.enabled,
+        row.description, row.failure_count, row.last_delivery_at, row.last_error,
+        row.created_at, row.updated_at
+      )
+      .run();
+  },
+
+  async updateWorkflowSubscription(
+    db: D1Database,
+    mailboxId: string,
+    id: string,
+    tenantId: string,
+    updates: {
+      url?: string;
+      secret?: string | null;
+      events?: string;
+      enabled?: number;
+      description?: string | null;
+    }
+  ): Promise<void> {
+    const sets: string[] = [];
+    const values: unknown[] = [];
+    if (updates.url !== undefined) { sets.push('url = ?'); values.push(updates.url); }
+    if (updates.secret !== undefined) { sets.push('secret = ?'); values.push(updates.secret); }
+    if (updates.events !== undefined) { sets.push('events = ?'); values.push(updates.events); }
+    if (updates.enabled !== undefined) { sets.push('enabled = ?'); values.push(updates.enabled); }
+    if (updates.description !== undefined) { sets.push('description = ?'); values.push(updates.description); }
+    if (sets.length === 0) return;
+    sets.push('updated_at = ?');
+    values.push(new Date().toISOString(), id, mailboxId, tenantId);
+    await db
+      .prepare(`UPDATE workflow_subscriptions SET ${sets.join(', ')} WHERE id = ? AND mailbox_id = ? AND tenant_id = ?`)
+      .bind(...values)
+      .run();
+  },
+
+  async deleteWorkflowSubscription(
+    db: D1Database,
+    mailboxId: string,
+    id: string,
+    tenantId: string
+  ): Promise<void> {
+    await db
+      .prepare('DELETE FROM workflow_subscriptions WHERE id = ? AND mailbox_id = ? AND tenant_id = ?')
+      .bind(id, mailboxId, tenantId)
+      .run();
+  },
+
+  async recordWorkflowDelivery(db: D1Database, row: WorkflowDeliveryRow): Promise<void> {
+    await db
+      .prepare(
+        `INSERT INTO workflow_deliveries
+           (id, subscription_id, tenant_id, event, status_code, attempt, error, duration_ms, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        row.id, row.subscription_id, row.tenant_id, row.event, row.status_code,
+        row.attempt, row.error, row.duration_ms, row.created_at
+      )
+      .run();
+  },
+
+  async resetWorkflowSubscriptionFailure(db: D1Database, id: string, deliveredAt: string): Promise<void> {
+    await db
+      .prepare(
+        `UPDATE workflow_subscriptions
+           SET failure_count = 0, last_delivery_at = ?, last_error = NULL, updated_at = ?
+         WHERE id = ?`
+      )
+      .bind(deliveredAt, deliveredAt, id)
+      .run();
+  },
+
+  async markWorkflowSubscriptionFailure(
+    db: D1Database,
+    id: string,
+    error: string,
+    attemptedAt: string,
+    disableAt: number
+  ): Promise<void> {
+    // Disable itself once the failure streak reaches the caller's threshold, so a
+    // dead endpoint stops costing invocations (and stops hiding real mail events).
+    await db
+      .prepare(
+        `UPDATE workflow_subscriptions
+           SET failure_count = failure_count + 1,
+               last_error = ?,
+               last_delivery_at = ?,
+               enabled = CASE WHEN failure_count + 1 >= ? THEN 0 ELSE enabled END,
+               updated_at = ?
+         WHERE id = ?`
+      )
+      .bind(error, attemptedAt, disableAt, attemptedAt, id)
+      .run();
+  },
+
+  async listWorkflowDeliveries(
+    db: D1Database,
+    subscriptionId: string,
+    limit = 20
+  ): Promise<WorkflowDeliveryRow[]> {
+    const res = await db
+      .prepare(
+        'SELECT * FROM workflow_deliveries WHERE subscription_id = ? ORDER BY created_at DESC LIMIT ?'
+      )
+      .bind(subscriptionId, limit)
+      .all<WorkflowDeliveryRow>();
+    return res.results;
   },
 
   async updateMailFilter(

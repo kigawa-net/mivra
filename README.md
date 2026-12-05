@@ -297,6 +297,7 @@ confirmation means the job was queued, not that delivery has completed.
 ## Documentation
 
 - [API specification](./docs/api/README.md)
+- [Workflow integrations (n8n / Zapier / Make)](./docs/api/workflows.md)
 - [Business plan (HTML)](./docs/business/plan.html) / [PDF](./docs/business/plan.pdf)
 - [Operations & runbook](./docs/operations/README.md)
 - [Backup & restore](./docs/operations/backup-restore.md)
