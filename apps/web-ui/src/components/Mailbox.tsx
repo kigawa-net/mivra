@@ -38,6 +38,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const [appliedFilters, setAppliedFilters] = useState({ after: '', until: '', attachment: false });
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const detailRef = useRef<HTMLElement>(null);
+  const composeRef = useRef<HTMLDivElement>(null);
   const markedRef = useRef<string | null>(null);
   const lastTopIdRef = useRef<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -351,6 +352,10 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     finally { setPaging(false); }
   }
   const clearCompose = () => { setComposing(false); setReply(null); setDraft(null); setAutoReplyOpen(false); };
+  useEffect(() => {
+    if (!composing && !reply && !draft) return;
+    composeRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [composing, reply, draft]);
   const selectFolder = (key: string) => {
     clearCompose();
     setOlder([]);
@@ -381,7 +386,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         <div className="quota-row"><span>{formatBytes(mailbox.used_bytes)} 使用</span><span>{formatBytes(mailbox.quota_bytes)}</span></div>
       </div>
     </aside>
-    <main className="mail-content">
+    <main className={`mail-content${(composing || reply || draft) || autoReplyOpen ? ' composing' : ''}`}>
       <div className="section-heading">
         <div>
           <p className="eyebrow">YOUR MAIL</p>
@@ -426,7 +431,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         <button type="button" onClick={applyAdvanced}>絞り込む</button>
         <button type="button" onClick={clearAdvanced}>条件をクリア</button>
       </div>}
-      {autoReplyOpen ? <AutoReply mailbox={mailbox} onClose={() => setAutoReplyOpen(false)} /> : (composing || reply || draft) ? <Compose
+      {autoReplyOpen ? <AutoReply mailbox={mailbox} onClose={() => setAutoReplyOpen(false)} /> : (composing || reply || draft) ? <div ref={composeRef} className="compose-anchor"><Compose
         mailbox={mailbox}
         fromOptions={fromOptions}
         aliasesError={aliasesError ?? null}
@@ -435,7 +440,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         draftMailboxMessageId={draft?.mailboxMessageId}
         signature={user.signature}
         onClose={() => { clearCompose(); setRevision(value => value + 1); }}
-      /> : <div className="mail-panels">
+      /></div> : <div className={`mail-panels${messageId ? ' reading' : ''}`}>
         <section className="message-list" aria-label="メール一覧" aria-busy={loading}>
           <div className="list-toolbar">
             <label className="inline-check"><input type="checkbox" checked={items.length > 0 && items.every(mail => checked.has(mail.id))} onChange={() => toggleCheckAll()} disabled={loading || items.length === 0} aria-label="表示中のメールをすべて選択" />すべて選択</label>

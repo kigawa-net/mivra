@@ -558,6 +558,7 @@ mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; 
 /* ---------------------------------------------------------------------------
    Compose
 --------------------------------------------------------------------------- */
+.compose-anchor { scroll-margin-top: calc(var(--header-h) + 12px); }
 .compose {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -801,6 +802,47 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   .toast { left: 12px; right: 12px; max-width: none; top: calc(var(--header-h) + 8px); }
   .welcome { margin: 6vh auto; padding: 24px 18px; }
   .welcome h1 { font-size: 25px; }
+
+  /* Touch: comfortable hit areas, and 16px inputs so iOS does not zoom on focus. */
+  .message-actions { gap: 2px; padding-right: 4px; }
+  .message-actions button, .move-control { width: 36px; height: 36px; }
+  .row-check { width: 18px; height: 18px; margin: 0 0 0 12px; }
+  .list-toolbar { gap: 8px 12px; padding: 10px 12px; }
+  .list-toolbar button, .list-toolbar .bulk-move { min-height: 36px; padding: 6px 11px; font-size: 12px; }
+  .list-toolbar .inline-check { min-height: 36px; }
+  .inline-check input { width: 18px; height: 18px; }
+  .toolbar-actions button { min-height: 38px; }
+  .search-form button { min-height: 38px; }
+  .settings-panel button { min-height: 36px; }
+  .account button { min-height: 34px; }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  textarea,
+  select { font-size: 16px; }
+  .contact-form input, .contact-edit input, .advanced-search input[type="date"] { font-size: 12px; }
+}
+
+@media (max-width: 760px) {
+  /* Reading a message: show the reader alone instead of the list above it. */
+  .mail-panels.reading { grid-template-rows: minmax(0, 1fr); }
+  .mail-panels.reading .message-list { display: none; }
+  .mail-panels.reading .message-detail { min-height: calc(100vh - var(--header-h) - 24px); }
+}
+
+@media (max-width: 760px) {
+  /* Composing: drop the list heading/toolbar so the form starts at the top. */
+  .mail-content.composing > .section-heading { display: none; }
+  .mail-content.composing { padding-top: 12px; }
+  .compose, .auto-reply { padding: 18px 16px; border-radius: var(--radius-md); }
+  .compose .section-heading { margin-bottom: 14px; }
+}
+
+@media (max-width: 430px) {
+  /* Leave room for the actions; the avatar already identifies the account. */
+  .account-name { display: none; }
+  .section-heading h1 { font-size: 20px; }
+  .mailbox-link { font-size: 12px; }
+  .folders button { font-size: 12px; }
+  .reader-actions button { flex: 1 1 auto; justify-content: center; }
 }
 
 @media (hover: none) {
