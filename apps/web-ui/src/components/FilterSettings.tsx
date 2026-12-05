@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { FormEvent } from 'react';
-import { api, type Label } from '../api/client';
+import { api, type Label, type MailFilter } from '../api/client';
 import { useResource } from '../hooks/useResource';
 import { Icon } from './Icon';
 
@@ -28,6 +28,7 @@ export function FilterSettings({ mailboxId, labels, onClose, onChanged }: {
   const [moveTo, setMoveTo] = useState('');
   const [isStarred, setIsStarred] = useState(false);
   const [isRead, setIsRead] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const load = useCallback((signal: AbortSignal) => api.filters(mailboxId, signal), [mailboxId, revision]);
   const { data, loading, error } = useResource(load, `${mailboxId}:${revision}`);
@@ -65,7 +66,28 @@ export function FilterSettings({ mailboxId, labels, onClose, onChanged }: {
     }
   }
 
-  async function addFilter(event: FormEvent) {
+  function resetFilterForm() {
+    setField('from');
+    setValue('');
+    setLabelId('');
+    setMoveTo('');
+    setIsStarred(false);
+    setIsRead(false);
+    setEditingId(null);
+  }
+
+  function startEdit(filter: MailFilter) {
+    setEditingId(filter.id);
+    setField(filter.field);
+    setValue(filter.value);
+    setLabelId(filter.label_id ?? '');
+    setMoveTo(filter.move_to ?? '');
+    setIsStarred(filter.is_starred === 1);
+    setIsRead(filter.is_read === 1);
+    setFilterError('');
+  }
+
+  async function saveFilter(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
     if (!value.trim()) {
@@ -78,21 +100,35 @@ export function FilterSettings({ mailboxId, labels, onClose, onChanged }: {
     }
     setBusy('filter');
     setFilterError('');
+    const payload = {
+      field,
+      value: value.trim(),
+      label_id: labelId || null,
+      move_to: moveTo ? moveTo as 'inbox' | 'archive' | 'junk' : null,
+      is_starred: isStarred ? 1 : 0,
+      is_read: isRead ? 1 : 0,
+    };
     try {
-      await api.createFilter(mailboxId, {
-        field,
-        value: value.trim(),
-        label_id: labelId || null,
-        move_to: moveTo ? moveTo as 'inbox' | 'archive' | 'junk' : null,
-        is_starred: isStarred ? 1 : 0,
-        is_read: isRead ? 1 : 0,
-      });
-      setValue('');
-      setIsStarred(false);
-      setIsRead(false);
+      if (editingId) await api.updateFilter(mailboxId, editingId, payload);
+      else await api.createFilter(mailboxId, payload);
+      resetFilterForm();
       setRevision((current) => current + 1);
     } catch (err) {
-      setFilterError(err instanceof Error ? err.message : 'フィルタを作成できませんでした。');
+      setFilterError(err instanceof Error ? err.message : 'フィルタを保存できませんでした。');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function toggleFilter(filter: MailFilter) {
+    if (busy) return;
+    setBusy(`filter-toggle:${filter.id}`);
+    setFilterError('');
+    try {
+      await api.updateFilter(mailboxId, filter.id, { enabled: filter.enabled ? 0 : 1 });
+      setRevision((current) => current + 1);
+    } catch (err) {
+      setFilterError(err instanceof Error ? err.message : 'フィルタを更新できませんでした。');
     } finally {
       setBusy(null);
     }
@@ -104,6 +140,7 @@ export function FilterSettings({ mailboxId, labels, onClose, onChanged }: {
     setFilterError('');
     try {
       await api.deleteFilter(mailboxId, id);
+      if (editingId === id) resetFilterForm();
       setRevision((current) => current + 1);
     } catch (err) {
       setFilterError(err instanceof Error ? err.message : 'フィルタを削除できませんでした。');
@@ -139,8 +176,8 @@ export function FilterSettings({ mailboxId, labels, onClose, onChanged }: {
       </li>)}
     </ul>}
 
-    <h3>受信フィルタ</h3>
-    <form className="filter-form filter-form-rule" onSubmit={(event) => void addFilter(event)}>
+    <h3>受信フィルタ{editingId && <span className="muted">（編集中）</span>}</h3>
+    <form className="filter-form filter-form-rule" onSubmit={(event) => void saveFilter(event)}>
       <select value={field} onChange={(event) => setField(event.target.value as typeof field)} aria-label="条件の種類">
         <option value="from">差出人</option>
         <option value="to">宛先</option>
@@ -161,7 +198,8 @@ export function FilterSettings({ mailboxId, labels, onClose, onChanged }: {
       </select></label>
       <label className="inline-check"><input type="checkbox" checked={isStarred} onChange={(event) => setIsStarred(event.target.checked)} />スター</label>
       <label className="inline-check"><input type="checkbox" checked={isRead} onChange={(event) => setIsRead(event.target.checked)} />既読</label>
-      <button type="submit" disabled={busy === 'filter'}>{busy === 'filter' ? '追加中…' : 'ルールを追加'}</button>
+      <button type="submit" disabled={busy === 'filter'}>{busy === 'filter' ? '保存中…' : editingId ? '保存' : 'ルールを追加'}</button>
+      {editingId && <button type="button" onClick={resetFilterForm} disabled={busy === 'filter'}>キャンセル</button>}
     </form>
     {filterError && <p className="error" role="alert">{filterError}</p>}
     {loading && !data ? <p className="empty" role="status">フィルタを読み込み中…</p>
@@ -175,9 +213,13 @@ export function FilterSettings({ mailboxId, labels, onClose, onChanged }: {
                 filter.is_starred ? 'スター' : '',
                 filter.is_read ? '既読' : '',
               ].filter(Boolean);
-              return <li key={filter.id}>
-                <span className="filter-condition"><strong>{FIELD_LABEL[filter.field]}</strong>に「{filter.value}」を含む</span>
+              return <li key={filter.id} className={filter.enabled ? undefined : 'disabled'}>
+                <span className="filter-condition"><strong>{FIELD_LABEL[filter.field]}</strong>に「{filter.value}」を含む{!filter.enabled && <span className="filter-state">停止中</span>}</span>
                 <span className="filter-actions">{actions.join(' / ')}</span>
+                <button type="button" onClick={() => startEdit(filter)} disabled={busy === 'filter' || busy === `filter-toggle:${filter.id}`}>編集</button>
+                <button type="button" onClick={() => void toggleFilter(filter)} disabled={busy === `filter-toggle:${filter.id}` || busy === 'filter'}>
+                  {busy === `filter-toggle:${filter.id}` ? '更新中…' : filter.enabled ? '停止' : '再開'}
+                </button>
                 <button type="button" onClick={() => void removeFilter(filter.id)} disabled={busy === `filter:${filter.id}`}>
                   {busy === `filter:${filter.id}` ? '削除中…' : '削除'}
                 </button>

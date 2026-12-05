@@ -427,3 +427,28 @@ describe('Labels and filters', () => {
     expect(mockAll).toHaveBeenCalled();
   });
 });
+
+describe('Filter updates', () => {
+  it('writes only the supplied columns, scoped to the mailbox and tenant', async () => {
+    const mockRun = vi.fn().mockResolvedValue({ success: true });
+    const mockBind = vi.fn().mockReturnValue({ run: mockRun });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    await queries.updateMailFilter(mockDb, 'box-1', 'filter-1', 'tenant-1', {
+      value: '@example.com', enabled: 0,
+    });
+
+    expect(mockPrepare).toHaveBeenCalledWith(
+      'UPDATE mail_filters SET value = ?, enabled = ? WHERE id = ? AND mailbox_id = ? AND tenant_id = ?'
+    );
+    expect(mockBind).toHaveBeenCalledWith('@example.com', 0, 'filter-1', 'box-1', 'tenant-1');
+  });
+
+  it('does nothing when there is nothing to update', async () => {
+    const prepare = vi.fn();
+    const mockDb = { prepare } as unknown as D1Database;
+    await queries.updateMailFilter(mockDb, 'box-1', 'filter-1', 'tenant-1', {});
+    expect(prepare).not.toHaveBeenCalled();
+  });
+});

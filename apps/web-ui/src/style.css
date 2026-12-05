@@ -656,6 +656,8 @@ mark { background: var(--mark-bg); color: inherit; border-radius: 2px; padding: 
 .label-manage-name { flex: 1; min-width: 0; }
 .filter-condition { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
 .filter-condition strong { color: var(--accent); }
+.filter-list li.disabled { opacity: .55; }
+.filter-state { margin-left: 8px; padding: 1px 6px; border-radius: 999px; background: var(--surface-3); color: var(--muted); font-size: 10.5px; white-space: nowrap; }
 .filter-actions { color: var(--muted); font-size: 11.5px; }
 .label-manage-list button, .filter-list button { padding: 4px 9px; font-size: 11.5px; }
 @media (max-width: 600px) {

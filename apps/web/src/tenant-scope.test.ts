@@ -1158,3 +1158,53 @@ describe('raw message export', () => {
     expect((await rawRequest(vi.fn().mockResolvedValue(null))).status).toBe(404);
   });
 });
+
+describe('filter editing', () => {
+  const existing = {
+    id: 'filter-1', tenant_id: 'tenant-b', mailbox_id: 'box-1', field: 'from', value: '@example.com',
+    label_id: 'label-1', move_to: 'archive', is_starred: 0, is_read: 0, enabled: 1, created_at: '',
+  };
+
+  function patch(body: unknown) {
+    return handleApiRequest(new Request('https://mail.example.com/api/v1/mailboxes/box-1/filters/filter-1', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }), env);
+  }
+
+  it('updates conditions and disables a rule', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('owner');
+    vi.spyOn(queries, 'listMailFilters').mockResolvedValue([existing] as never);
+    const update = vi.spyOn(queries, 'updateMailFilter').mockResolvedValue(undefined);
+    session('mailbox_member', 'tenant-b');
+
+    const response = await patch({ value: ' @new.example ', enabled: false });
+    expect(response.status).toBe(200);
+    expect(update).toHaveBeenCalledWith(expect.anything(), 'box-1', 'filter-1', 'tenant-b', {
+      value: '@new.example', enabled: 0,
+    });
+  });
+
+  it('rejects removing the last action', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('owner');
+    vi.spyOn(queries, 'listMailFilters').mockResolvedValue([{ ...existing, move_to: null }] as never);
+    session('mailbox_member', 'tenant-b');
+    expect((await patch({ labelId: null })).status).toBe(400);
+  });
+
+  it('does not let a member edit filters', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    session('mailbox_member', 'tenant-b');
+    expect((await patch({ value: 'x' })).status).toBe(403);
+  });
+
+  it('returns 404 for a filter in another mailbox', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('owner');
+    vi.spyOn(queries, 'listMailFilters').mockResolvedValue([] as never);
+    session('mailbox_member', 'tenant-b');
+    expect((await patch({ value: 'x' })).status).toBe(404);
+  });
+});

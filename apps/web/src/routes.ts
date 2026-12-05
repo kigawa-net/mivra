@@ -630,6 +630,109 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       return successResponse({ id }, 201);
     }
 
+    // 3a6. Edit a filter: PATCH /api/v1/mailboxes/:id/filters/:filterId
+    const filterUpdateMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/filters\/([^/]+)$/);
+    if (filterUpdateMatch && method === 'PATCH') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const [, mailboxId, filterId] = filterUpdateMatch;
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canManageMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have permission to manage filters.');
+      }
+      const existing = (await queries.listMailFilters(env.DB, mailboxId, mailbox.tenant_id))
+        .find((filter) => filter.id === filterId);
+      if (!existing) {
+        throw new NotFoundError('Filter', filterId);
+      }
+
+      const payload: unknown = await request.json().catch(() => null);
+      const body = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? payload as Record<string, unknown>
+        : {};
+      const updates: {
+        field?: 'from' | 'to' | 'subject';
+        value?: string;
+        label_id?: string | null;
+        move_to?: 'inbox' | 'archive' | 'junk' | null;
+        is_starred?: number;
+        is_read?: number;
+        enabled?: number;
+      } = {};
+      const merged = { ...existing };
+
+      if (body.field !== undefined) {
+        if (body.field !== 'from' && body.field !== 'to' && body.field !== 'subject') {
+          throw new ValidationError('field', 'field must be from, to or subject');
+        }
+        updates.field = body.field;
+        merged.field = body.field;
+      }
+      if (body.value !== undefined) {
+        if (typeof body.value !== 'string' || !body.value.trim() || body.value.trim().length > 200) {
+          throw new ValidationError('value', 'value must be 1-200 characters');
+        }
+        updates.value = body.value.trim();
+        merged.value = updates.value;
+      }
+      if (body.labelId !== undefined) {
+        if (body.labelId === null) {
+          updates.label_id = null;
+          merged.label_id = null;
+        } else if (typeof body.labelId === 'string' && await queries.findLabel(env.DB, mailboxId, body.labelId, mailbox.tenant_id)) {
+          updates.label_id = body.labelId;
+          merged.label_id = body.labelId;
+        } else {
+          throw new ValidationError('labelId', 'Unknown label');
+        }
+      }
+      if (body.moveTo !== undefined) {
+        if (body.moveTo === null) {
+          updates.move_to = null;
+          merged.move_to = null;
+        } else if (body.moveTo === 'inbox' || body.moveTo === 'archive' || body.moveTo === 'junk') {
+          updates.move_to = body.moveTo;
+          merged.move_to = body.moveTo;
+        } else {
+          throw new ValidationError('moveTo', 'moveTo must be inbox, archive or junk');
+        }
+      }
+      for (const flag of ['isStarred', 'isRead'] as const) {
+        const raw = body[flag];
+        if (raw === undefined) continue;
+        if (raw !== true && raw !== false && raw !== 1 && raw !== 0) {
+          throw new ValidationError(flag, 'must be a boolean');
+        }
+        const column = flag === 'isStarred' ? 'is_starred' : 'is_read';
+        const value = raw === true || raw === 1 ? 1 : 0;
+        updates[column] = value;
+        merged[column] = value;
+      }
+      if (body.enabled !== undefined) {
+        if (body.enabled !== true && body.enabled !== false && body.enabled !== 1 && body.enabled !== 0) {
+          throw new ValidationError('enabled', 'must be a boolean');
+        }
+        updates.enabled = body.enabled === true || body.enabled === 1 ? 1 : 0;
+        merged.enabled = updates.enabled;
+      }
+      if (Object.keys(updates).length === 0) {
+        throw new ValidationError('body', 'No updatable fields');
+      }
+      if (!merged.label_id && !merged.move_to && !merged.is_starred && !merged.is_read) {
+        throw new ValidationError('body', 'A filter needs at least one action');
+      }
+
+      await queries.updateMailFilter(env.DB, mailboxId, filterId, mailbox.tenant_id, updates);
+      return successResponse({ id: filterId });
+    }
+
     // 3a6. Delete a filter: DELETE /api/v1/mailboxes/:id/filters/:filterId
     const filterMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/filters\/([^/]+)$/);
     if (filterMatch && method === 'DELETE') {

@@ -42,6 +42,24 @@ tenants, every other role is confined to the tenant in its session.
 - `GET /api/v1/mailboxes/:id/contacts?q=` — Recipient suggestions (the user's address
   book merged with the tenant's mail history, at most 20).
 
+## Labels & filters
+
+- `GET /api/v1/mailboxes/:id/labels` — `{ items: [{ id, name, color, message_count }] }`.
+- `POST /api/v1/mailboxes/:id/labels` — `{ name, color? }` (owner/tenant admin).
+- `DELETE /api/v1/mailboxes/:id/labels/:labelId` — deletes the label and its links.
+- `PUT /api/v1/mailboxes/:id/messages/:mailboxMessageId/labels` — `{ labelIds }`
+  replaces the label set on one message.
+- `GET /api/v1/mailboxes/:id/filters` — inbound rules (owner/tenant admin).
+- `POST /api/v1/mailboxes/:id/filters` — `{ field: from|to|subject, value,
+  labelId?, moveTo?: inbox|archive|junk, isStarred?, isRead? }`; at least one action.
+- `PATCH /api/v1/mailboxes/:id/filters/:filterId` — partial update of the same
+  fields plus `enabled: false` to pause a rule without deleting it.
+- `DELETE /api/v1/mailboxes/:id/filters/:filterId` — removes the rule.
+
+Filters run in the parser after the MIME metadata is stored. A rule that moves mail
+to `archive` or `junk` also suppresses the new-mail push notification. Existing
+messages are not re-evaluated.
+
 ## Messages
 
 - `GET /api/v1/messages/:id` — Summary, addresses (From/To/Cc/Bcc), attachment metadata.

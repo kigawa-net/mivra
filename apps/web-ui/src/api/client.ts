@@ -74,6 +74,17 @@ export const api = {
     request<{ id: string }>(`/mailboxes/${encodeURIComponent(id)}/filters`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(filter),
     }),
+  updateFilter: (id: string, filterId: string, patch: {
+    field?: MailFilter['field'];
+    value?: string;
+    label_id?: string | null;
+    move_to?: MailFilter['move_to'];
+    is_starred?: number;
+    is_read?: number;
+    enabled?: number;
+  }) => request<{ id: string }>(`/mailboxes/${encodeURIComponent(id)}/filters/${encodeURIComponent(filterId)}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
+  }),
   deleteFilter: (id: string, filterId: string) =>
     request<{ id: string }>(`/mailboxes/${encodeURIComponent(id)}/filters/${encodeURIComponent(filterId)}`, { method: 'DELETE' }),
   readAll: (id: string, folder: string) => request<{ folder: string }>(`/mailboxes/${encodeURIComponent(id)}/read-all`, {

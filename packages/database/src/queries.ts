@@ -110,6 +110,21 @@ export type Queries = {
   listMailFilters: (db: D1Database, mailboxId: string, tenantId: string) => Promise<MailFilterRow[]>;
   listEnabledMailFilters: (db: D1Database, mailboxId: string) => Promise<MailFilterRow[]>;
   insertMailFilter: (db: D1Database, filter: MailFilterRow) => Promise<void>;
+  updateMailFilter: (
+    db: D1Database,
+    mailboxId: string,
+    id: string,
+    tenantId: string,
+    updates: {
+      field?: MailFilterRow['field'];
+      value?: string;
+      label_id?: string | null;
+      move_to?: MailFilterRow['move_to'];
+      is_starred?: number;
+      is_read?: number;
+      enabled?: number;
+    }
+  ) => Promise<void>;
   deleteMailFilter: (db: D1Database, mailboxId: string, id: string, tenantId: string) => Promise<void>;
   insertAuditLog: (db: D1Database, entry: AuditLogRow) => Promise<void>;
   deleteAuditLogBefore: (db: D1Database, cutoff: string) => Promise<void>;
@@ -849,6 +864,36 @@ export const queries: Queries = {
     await db
       .prepare('DELETE FROM mail_filters WHERE id = ? AND mailbox_id = ? AND tenant_id = ?')
       .bind(id, mailboxId, tenantId)
+      .run();
+  },
+
+  async updateMailFilter(
+    db: D1Database,
+    mailboxId: string,
+    id: string,
+    tenantId: string,
+    updates: {
+      field?: MailFilterRow['field'];
+      value?: string;
+      label_id?: string | null;
+      move_to?: MailFilterRow['move_to'];
+      is_starred?: number;
+      is_read?: number;
+      enabled?: number;
+    }
+  ): Promise<void> {
+    const sets: string[] = [];
+    const params: (string | number | null)[] = [];
+    for (const [column, value] of Object.entries(updates)) {
+      if (value === undefined) continue;
+      sets.push(`${column} = ?`);
+      params.push(value as string | number | null);
+    }
+    if (sets.length === 0) return;
+    params.push(id, mailboxId, tenantId);
+    await db
+      .prepare(`UPDATE mail_filters SET ${sets.join(', ')} WHERE id = ? AND mailbox_id = ? AND tenant_id = ?`)
+      .bind(...params)
       .run();
   },
 
