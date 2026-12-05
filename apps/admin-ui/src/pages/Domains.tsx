@@ -130,7 +130,7 @@ export default function Domains() {
         <button type="button" onClick={() => setChecked(new Set())} disabled={bulkBusy}>解除</button>
       </BulkBar>}
       <TableWrap>
-        <table>
+        <table className="stack-table has-check">
           <thead><tr>
             <th className="check-col"><input type="checkbox" checked={list.items.length > 0 && list.items.every((d) => checked.has(d.id))} onChange={toggleCheckAll} disabled={list.loading || list.items.length === 0} aria-label="表示中のドメインをすべて選択" /></th>
             <th>ドメイン</th><th>テナント</th><th>状態</th><th>確認トークン (TXT)</th><th>DKIM</th><th>DMARC</th><th>作成日時</th><th /></tr></thead>
@@ -138,14 +138,14 @@ export default function Domains() {
             {list.items.map((d) => (
               <tr key={d.id}>
                 <td className="check-col"><input type="checkbox" checked={checked.has(d.id)} onChange={() => toggleCheck(d.id)} aria-label={`${d.domain}を選択`} /></td>
-                <td>{d.domain}</td>
-                <td>{tenantName(d.tenant_id) ?? d.tenant_id.slice(0, 8)}</td>
-                <td><StatusSelect label={`${d.domain} の状態`} value={d.status} options={STATUSES} onChange={(next) => void patch(d, { status: next })} /></td>
-                <td>{d.verification_token ? <CopyCode value={d.verification_token} /> : '—'}</td>
-                <td><input type="checkbox" checked={d.dkim_verified === 1} aria-label={`${d.domain} の DKIM を検証済みにする`} onChange={(e) => void patch(d, { dkim_verified: e.target.checked ? 1 : 0 })} /></td>
-                <td><input type="checkbox" checked={d.dmarc_verified === 1} aria-label={`${d.domain} の DMARC を検証済みにする`} onChange={(e) => void patch(d, { dmarc_verified: e.target.checked ? 1 : 0 })} /></td>
-                <td>{formatDateTime(d.created_at)}</td>
-                <td><div className="row-actions"><button className="danger" onClick={() => remove(d)}>削除</button></div></td>
+                <td data-label="ドメイン">{d.domain}</td>
+                <td data-label="テナント">{tenantName(d.tenant_id) ?? d.tenant_id.slice(0, 8)}</td>
+                <td data-label="状態"><StatusSelect label={`${d.domain} の状態`} value={d.status} options={STATUSES} onChange={(next) => void patch(d, { status: next })} /></td>
+                <td data-label="確認トークン (TXT)">{d.verification_token ? <CopyCode value={d.verification_token} /> : '—'}</td>
+                <td data-label="DKIM"><input type="checkbox" checked={d.dkim_verified === 1} aria-label={`${d.domain} の DKIM を検証済みにする`} onChange={(e) => void patch(d, { dkim_verified: e.target.checked ? 1 : 0 })} /></td>
+                <td data-label="DMARC"><input type="checkbox" checked={d.dmarc_verified === 1} aria-label={`${d.domain} の DMARC を検証済みにする`} onChange={(e) => void patch(d, { dmarc_verified: e.target.checked ? 1 : 0 })} /></td>
+                <td data-label="作成日時">{formatDateTime(d.created_at)}</td>
+                <td className="actions-col"><div className="row-actions"><button className="danger" onClick={() => remove(d)}>削除</button></div></td>
               </tr>
             ))}
           </tbody>

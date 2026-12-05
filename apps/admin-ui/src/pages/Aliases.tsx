@@ -129,8 +129,8 @@ export default function Aliases() {
         <button type="button" onClick={() => setChecked(new Set())} disabled={bulkBusy}>解除</button>
       </BulkBar>}
       {tenantId ? (
-        <TableWrap>
-          <table>
+      <TableWrap>
+          <table className="stack-table has-check">
             <thead><tr>
               <th className="check-col"><input type="checkbox" checked={list.items.length > 0 && list.items.every((a) => checked.has(a.id))} onChange={toggleCheckAll} disabled={list.loading || list.items.length === 0} aria-label="表示中のエイリアスをすべて選択" /></th>
               <th>受け取るアドレス</th><th>届け先</th><th>作成日時</th><th /></tr></thead>
@@ -138,10 +138,10 @@ export default function Aliases() {
               {list.items.map((a) => (
                 <tr key={a.id}>
                   <td className="check-col"><input type="checkbox" checked={checked.has(a.id)} onChange={() => toggleCheck(a.id)} aria-label={`${a.source_address}を選択`} /></td>
-                  <td>{a.source_address}</td>
-                  <td>{a.mailbox_address}</td>
-                  <td>{formatDateTime(a.created_at)}</td>
-                  <td><div className="row-actions"><button className="danger" onClick={() => remove(a)}>削除</button></div></td>
+                  <td data-label="受け取るアドレス">{a.source_address}</td>
+                  <td data-label="届け先">{a.mailbox_address}</td>
+                  <td data-label="作成日時">{formatDateTime(a.created_at)}</td>
+                  <td className="actions-col"><div className="row-actions"><button className="danger" onClick={() => remove(a)}>削除</button></div></td>
                 </tr>
               ))}
             </tbody>
