@@ -156,6 +156,18 @@ button:active:not(:disabled) { background: var(--surface-3); }
 button:disabled { cursor: default; opacity: .5; }
 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 100;
+  padding: 8px 12px;
+  background: var(--surface);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+}
+.skip-link:focus { left: 8px; }
 
 /* ---------------------------------------------------------------------------
    App shell
@@ -235,6 +247,7 @@ button:disabled { cursor: default; opacity: .5; }
   flex-direction: column;
   gap: 4px;
 }
+.sidebar-close { display: none; }
 
 .eyebrow { font-size: 10px; letter-spacing: .18em; font-weight: 700; color: var(--faint); margin-bottom: 6px; text-transform: uppercase; }
 .sidebar h2 { font-size: 16px; margin-bottom: 12px; }
@@ -1003,11 +1016,11 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
     display: grid;
     place-items: center;
     gap: 2px;
-    padding: 6px 2px;
+    padding: 6px 1px;
     border: 0;
     background: transparent;
     color: var(--muted);
-    font-size: 10px;
+    font-size: 9.5px;
     font-weight: 600;
   }
   .mobile-nav button.active { color: var(--accent); }
@@ -1026,6 +1039,7 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
 
   .workspace { display: block; }
   .sidebar {
+    display: none;
     position: static;
     width: auto;
     height: auto;
@@ -1033,6 +1047,16 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
     border-bottom: 1px solid var(--border);
     padding: 14px 14px 16px;
     gap: 2px;
+  }
+  .sidebar.open { display: flex; position: relative; top: auto; }
+  .sidebar-close {
+    display: inline-flex;
+    position: absolute;
+    top: 10px;
+    right: 12px;
+    width: 30px;
+    height: 30px;
+    padding: 0;
   }
   .sidebar h2, .sidebar > .eyebrow, .quota { display: none; }
   .sidebar nav:first-of-type { display: flex; overflow-x: auto; gap: 6px; padding-bottom: 2px; }

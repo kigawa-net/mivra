@@ -53,6 +53,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const [helpOpen, setHelpOpen] = useState(false);
   const [scheduledOpen, setScheduledOpen] = useState(false);
   const [filterSettingsOpen, setFilterSettingsOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const push = usePushSubscription();
   const [notifyPerm, setNotifyPerm] = useState(() =>
@@ -374,7 +375,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     } catch (err) { setPagingError(err instanceof Error ? err.message : '読み込みに失敗しました。'); }
     finally { setPaging(false); }
   }
-  const clearCompose = () => { setComposing(false); setReply(null); setDraft(null); setAutoReplyOpen(false); setScheduledOpen(false); setFilterSettingsOpen(false); };
+  const clearCompose = () => { setComposing(false); setReply(null); setDraft(null); setAutoReplyOpen(false); setScheduledOpen(false); setFilterSettingsOpen(false); setSidebarOpen(false); };
   const selectFolder = (key: string) => {
     clearCompose();
     setOlder([]);
@@ -446,6 +447,9 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       if (event.key === 'Escape') {
         if (paletteOpen) setPaletteOpen(false);
         else if (helpOpen) setHelpOpen(false);
+        else if (filterSettingsOpen) setFilterSettingsOpen(false);
+        else if (scheduledOpen) setScheduledOpen(false);
+        else if (sidebarOpen) setSidebarOpen(false);
         return;
       }
       if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k') {
@@ -453,7 +457,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         setPaletteOpen(value => !value);
         return;
       }
-      if (typing || composerOpen || autoReplyOpen) return;
+      if (typing || composerOpen || autoReplyOpen || scheduledOpen || filterSettingsOpen || helpOpen || paletteOpen) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key === 'c') { event.preventDefault(); openCompose(); }
       else if (event.key === '/') { event.preventDefault(); searchRef.current?.focus(); }
@@ -470,11 +474,12 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [paletteOpen, helpOpen, composerOpen, autoReplyOpen, items, messageId, folder, mailbox.id, navigate]);
+  }, [paletteOpen, helpOpen, composerOpen, autoReplyOpen, scheduledOpen, filterSettingsOpen, sidebarOpen, items, messageId, folder, mailbox.id, navigate]);
 
   return <>
     {toast && <div className="toast" role="status">{toast}</div>}
-    <aside className="sidebar">
+    <aside className={sidebarOpen ? 'sidebar open' : 'sidebar'} id="mailbox-sidebar">
+      <button type="button" className="sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="メニューを閉じる"><Icon name="close" size={15} /></button>
       <p className="eyebrow">WORKSPACE</p><h2>メールボックス</h2>
       <nav aria-label="メールボックス">{mailboxes.map(item => <Link key={item.id} className={`mailbox-link ${item.id === mailbox.id ? 'selected' : ''}`} to={`/mailboxes/${encodeURIComponent(item.id)}`} aria-current={item.id === mailbox.id ? 'page' : undefined}><span className="at" aria-hidden="true">＠</span>{item.address}</Link>)}</nav>
       <button className="primary compose-button" disabled={!canSend} onClick={() => { setAutoReplyOpen(false); setReply(null); setDraft(null); setComposing(true); }}><Icon name="plus" size={16} />新しいメール</button>
@@ -502,7 +507,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         <div className="quota-row"><span>{formatBytes(mailbox.used_bytes)} 使用</span><span>{formatBytes(mailbox.quota_bytes)}</span></div>
       </div>
     </aside>
-    <main className="mail-content">
+    <main className="mail-content" id="mail-content" tabIndex={-1}>
       <div className="section-heading">
         <div>
           <p className="eyebrow">YOUR MAIL</p>
@@ -685,6 +690,9 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       </button>
       <button type="button" className={scheduledOpen ? 'active' : ''} onClick={() => { clearCompose(); setScheduledOpen(true); }}>
         <Icon name="clock" size={19} /><span>予約</span>
+      </button>
+      <button type="button" className={sidebarOpen ? 'active' : ''} aria-expanded={sidebarOpen} aria-controls="mailbox-sidebar" onClick={() => { const next = !sidebarOpen; setSidebarOpen(next); if (next) window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
+        <Icon name="menu" size={19} /><span>フォルダ</span>
       </button>
     </nav>
     <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} actions={paletteActions} />

@@ -114,14 +114,18 @@ the list refreshes every minute; the tab title shows the inbox unread count and 
 short toast announces new mail.
 
 On narrow screens the layout adds a fixed bottom bar (受信 / スター / 作成 / 検索 /
-予約) and message rows accept touch swipes: swipe right to star, swipe left to move
-to the trash, while vertical scrolling stays native. The app is installable as a
-PWA (manifest, icons, standalone display). Its service worker caches the app shell
-and static assets so a reload while offline still opens the UI; API responses are
-never cached because mail must not outlive the session, so actions show the normal
-network error instead. Inter and Noto Sans JP are self-hosted as variable fonts
-(Fontsource, unicode-range subsets) so the typography no longer depends on the
-reader's OS and the UI still renders offline.
+予約 / フォルダ) and message rows accept touch swipes: swipe right to star, swipe
+left to move to the trash, while vertical scrolling stays native. The folder,
+label, and settings sidebar becomes a drawer toggled from フォルダ, so the message
+list stays in view on a phone. Escape closes the drawer, the command palette, and
+the compose/filter panels; app-wide keyboard shortcuts are ignored while one of
+those panels is open. The app is installable as a PWA (manifest, icons, standalone
+display). Its service worker caches the app shell and static assets so a reload
+while offline still opens the UI; API responses are never cached because mail must
+not outlive the session, so actions show the normal network error instead. Inter
+and Noto Sans JP are self-hosted as variable fonts (Fontsource, unicode-range
+subsets) so the typography no longer depends on the reader's OS and the UI still
+renders offline.
 
 Labels are per mailbox (`GET/POST /api/v1/mailboxes/:id/labels`, `PATCH
 .../labels/:labelId` to rename/recolor, `DELETE .../labels/:labelId`; owners and

@@ -36,6 +36,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const displayName = user?.name || user?.email || '';
   return <div className="app">
+    {user && <a className="skip-link" href="#mail-content">メール本文へスキップ</a>}
     <header className="app-header">
       <Link to="/" className="brand"><span className="brand-mark">m</span>mivra<span className="brand-caption">MAIL WORKSPACE</span></Link>
       <div className="header-actions">
@@ -48,6 +49,7 @@ export default function App() {
         </div>}
       </div>
     </header>
+
     {settingsOpen && user && <section className="settings-panel" aria-label="設定">
       <div className="settings-head"><h2>設定</h2><button type="button" onClick={() => setSettingsOpen(false)} aria-label="閉じる"><Icon name="close" size={15} /></button></div>
       <form onSubmit={(event) => {
