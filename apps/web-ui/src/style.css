@@ -13,8 +13,8 @@
   --border-strong: #c8d4c9;
 
   --text: #20362f;
-  --muted: #687d73;
-  --faint: #91a096;
+  --muted: #4f6258;
+  --faint: #56695f;
 
   --accent: #153d36;
   --accent-hover: #235448;
@@ -39,13 +39,13 @@
   --row-selected: #eef5eb;
   --row-selected-hover: #e9f2e5;
   --mark-bg: #fde68a;
-  --placeholder: #a9b6ae;
+  --placeholder: #64766c;
   --danger-border: #f0d3ca;
   --skeleton-sheen: rgba(255, 255, 255, .7);
   --settings-bg: #ffffff;
   --settings-border: #dce5df;
   --settings-shadow: 0 12px 32px rgba(20, 40, 30, .16);
-  --thread-soft: #7a8e7f;
+  --thread-soft: #56695f;
   --progress-from: #6f9d7a;
 
   --radius: 16px;
@@ -83,7 +83,7 @@
 
   --text: #e6eee9;
   --muted: #a3b5ab;
-  --faint: #7b8d83;
+  --faint: #9eb0a5;
 
   --accent: #7fc3a4;
   --accent-hover: #9ad4b8;
@@ -108,7 +108,7 @@
   --row-selected: #223a30;
   --row-selected-hover: #284439;
   --mark-bg: #6d5313;
-  --placeholder: #6f8177;
+  --placeholder: #8fa398;
   --danger-border: #5a3129;
   --skeleton-sheen: rgba(255, 255, 255, .06);
   --settings-bg: #16211d;
@@ -644,17 +644,25 @@ mark { background: var(--mark-bg); color: inherit; border-radius: 2px; padding: 
 .label-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   padding: 3px 9px;
   border: 1px solid var(--label-color, var(--border-strong));
   border-radius: 999px;
-  background: transparent;
-  color: var(--label-color, var(--muted));
+  background: var(--surface);
+  color: var(--text);
   font-size: 11px;
   font-weight: 600;
 }
-.label-chip:hover:not(:disabled) { background: var(--surface-3); }
-.label-chip.on { background: var(--label-color, var(--accent)); border-color: var(--label-color, var(--accent)); color: #fff; }
+.label-chip::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--label-color, var(--muted));
+}
+.label-chip:hover:not(:disabled) { background: var(--surface-2); }
+.label-chip.on { background: var(--surface-3); border-color: var(--label-color, var(--accent)); }
 .label-chip:disabled { opacity: .65; }
 
 .filter-settings h3 { margin: 24px 0 10px; font-size: 13.5px; }

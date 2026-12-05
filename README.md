@@ -125,7 +125,9 @@ while offline still opens the UI; API responses are never cached because mail mu
 not outlive the session, so actions show the normal network error instead. Inter
 and Noto Sans JP are self-hosted as variable fonts (Fontsource, unicode-range
 subsets) so the typography no longer depends on the reader's OS and the UI still
-renders offline.
+renders offline. Both themes pass axe-core's WCAG 2 A/AA checks on the inbox,
+reader, label/filter settings, and the mobile drawer (no violations at the time of
+writing).
 
 Labels are per mailbox (`GET/POST /api/v1/mailboxes/:id/labels`, `PATCH
 .../labels/:labelId` to rename/recolor, `DELETE .../labels/:labelId`; owners and
