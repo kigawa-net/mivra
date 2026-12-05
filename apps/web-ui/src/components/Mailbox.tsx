@@ -35,15 +35,33 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const [hasMore, setHasMore] = useState<boolean | null>(null);
   const [paging, setPaging] = useState(false);
   const [pagingError, setPagingError] = useState('');
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [unreadOnly, setUnreadOnly] = useState(false);
-  const [starredOnly, setStarredOnly] = useState(false);
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [filterAfter, setFilterAfter] = useState('');
-  const [filterUntil, setFilterUntil] = useState('');
-  const [filterAttachment, setFilterAttachment] = useState(false);
-  const [appliedFilters, setAppliedFilters] = useState({ after: '', until: '', attachment: false });
+  // Search and filters live in the URL so a view can be shared, reloaded, or restored with Back.
+  const search = params.get('q') ?? '';
+  const unreadOnly = params.get('unread') === '1';
+  const starredOnly = params.get('starred') === '1';
+  // Memoised so the loader identity stays stable between renders.
+  const appliedFilters = useMemo(() => ({
+    after: params.get('after') ?? '',
+    until: params.get('until') ?? '',
+    attachment: params.get('attach') === '1',
+  }), [params]);
+  const [searchInput, setSearchInput] = useState(search);
+  useEffect(() => { setSearchInput(search); }, [search]);
+  const [showAdvanced, setShowAdvanced] = useState(Boolean(appliedFilters.after || appliedFilters.until || appliedFilters.attachment));
+  const [filterAfter, setFilterAfter] = useState(appliedFilters.after);
+  const [filterUntil, setFilterUntil] = useState(appliedFilters.until);
+  const [filterAttachment, setFilterAttachment] = useState(appliedFilters.attachment);
+  /** Sets or removes URL parameters, keeping the folder and untouched filters. */
+  const setQuery = (patch: Record<string, string | null>) => {
+    setParams(current => {
+      const next = new URLSearchParams(current);
+      for (const [key, value] of Object.entries(patch)) {
+        if (value) next.set(key, value);
+        else next.delete(key);
+      }
+      return next;
+    });
+  };
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const detailRef = useRef<HTMLElement>(null);
   const composeRef = useRef<HTMLDivElement>(null);
@@ -174,7 +192,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     clearSelection();
     setOlder([]);
     setHasMore(null);
-    setAppliedFilters({ after: filterAfter, until: filterUntil, attachment: filterAttachment });
+    setQuery({ after: filterAfter || null, until: filterUntil || null, attach: filterAttachment ? '1' : null });
   }
   function clearAdvanced() {
     setFilterAfter('');
@@ -183,7 +201,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     clearSelection();
     setOlder([]);
     setHasMore(null);
-    setAppliedFilters({ after: '', until: '', attachment: false });
+    setQuery({ after: null, until: null, attach: null });
   }
   async function markAllRead() {
     try {
@@ -445,20 +463,17 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     clearCompose();
     setOlder([]);
     setHasMore(null);
-    setSearch('');
-    setSearchInput('');
     clearSelection();
+    // Switching folders clears the search and filters, like a normal mail client.
     setParams({ folder: key });
   };
   const selectLabel = (id: string) => {
     clearCompose();
     setOlder([]);
     setHasMore(null);
-    setSearch('');
     setSearchInput('');
-    setStarredOnly(false);
-    setUnreadOnly(false);
     clearSelection();
+    // Labels keep the folder but reset the current search and toggles.
     setParams(id === labelId ? { folder } : { folder, label: id });
   };
   async function toggleSelectedLabel(label: Label) {
@@ -586,13 +601,13 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
               : null}
         </div>
         <div className="toolbar">
-          <form className="search-form" role="search" onSubmit={(e) => { e.preventDefault(); setOlder([]); setHasMore(null); clearSelection(); setSearch(searchInput.trim()); if (labelId) setParams({ folder }); }}>
+          <form className="search-form" role="search" onSubmit={(e) => { e.preventDefault(); setOlder([]); setHasMore(null); clearSelection(); setQuery({ q: searchInput.trim() || null }); }}>
             <span className="search-field">
               <Icon name="search" size={15} />
               <input ref={searchRef} value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="件名・宛先を検索（from: to: subject:）" aria-label="メールを検索" title="空白区切りで AND。from: to: cc: subject: で対象を絞れます。引用符で語句をまとめられます。" />
             </span>
             <button type="submit" disabled={loading || paging}>検索</button>
-            {search && <button type="button" onClick={() => { setSearchInput(''); setSearch(''); }}><Icon name="close" size={14} />解除</button>}
+            {search && <button type="button" onClick={() => { setSearchInput(''); setQuery({ q: null }); }}><Icon name="close" size={14} />解除</button>}
           </form>
           <button type="button" onClick={() => setShowAdvanced(value => !value)} aria-expanded={showAdvanced} title="日付や添付の有無で絞り込む">詳細検索</button>
           <div className="toolbar-actions">
@@ -640,8 +655,8 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         <section className="message-list" aria-label="メール一覧" aria-busy={loading}>
           <div className="list-toolbar">
             <label className="inline-check"><input type="checkbox" checked={items.length > 0 && items.every(mail => checked.has(mail.id))} onChange={() => toggleCheckAll()} disabled={loading || items.length === 0} aria-label="表示中のメールをすべて選択" />すべて選択</label>
-            <label className="inline-check"><input type="checkbox" checked={unreadOnly} onChange={(e) => { setUnreadOnly(e.target.checked); clearSelection(); setOlder([]); setHasMore(null); }} />未読のみ</label>
-            <label className="inline-check"><input type="checkbox" checked={starredOnly} onChange={(e) => { setStarredOnly(e.target.checked); clearSelection(); setOlder([]); setHasMore(null); }} />スターのみ</label>
+            <label className="inline-check"><input type="checkbox" checked={unreadOnly} onChange={(e) => { clearSelection(); setOlder([]); setHasMore(null); setQuery({ unread: e.target.checked ? '1' : null }); }} />未読のみ</label>
+            <label className="inline-check"><input type="checkbox" checked={starredOnly} onChange={(e) => { clearSelection(); setOlder([]); setHasMore(null); setQuery({ starred: e.target.checked ? '1' : null }); }} />スターのみ</label>
             {checked.size > 0 && <span className="bulk-count" role="status">{checked.size}件選択中</span>}
             {checked.size > 0 && <span className="bulk-actions">
               <button type="button" title="選択したメールを既読にする" onClick={() => void bulkRead(true)}>既読</button>
@@ -743,10 +758,10 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       </div>}
     </main>
     <nav className="mobile-nav" aria-label="クイック操作">
-      <button type="button" className={folder === 'inbox' && !starredOnly && !scheduledOpen && !composerOpen ? 'active' : ''} onClick={() => { setStarredOnly(false); selectFolder('inbox'); }}>
+      <button type="button" className={folder === 'inbox' && !starredOnly && !scheduledOpen && !composerOpen ? 'active' : ''} onClick={() => selectFolder('inbox')}>
         <Icon name="inbox" size={19} /><span>受信</span>
       </button>
-      <button type="button" className={starredOnly ? 'active' : ''} onClick={() => { selectFolder('inbox'); setStarredOnly(true); }}>
+      <button type="button" className={starredOnly ? 'active' : ''} onClick={() => { setParams({ folder: 'inbox', starred: '1' }); }}>
         <Icon name="star" size={19} /><span>スター</span>
       </button>
       <button type="button" className="mobile-compose" onClick={openCompose} disabled={!canSend}>
