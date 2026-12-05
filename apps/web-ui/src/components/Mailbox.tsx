@@ -41,7 +41,14 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const composeRef = useRef<HTMLDivElement>(null);
   const markedRef = useRef<string | null>(null);
   const lastTopIdRef = useRef<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ text: string; undo: { mailIds: string[]; folder: string } | null } | null>(null);
+  const toastTimer = useRef<number | undefined>(undefined);
+  function showToast(text: string, undo: { mailIds: string[]; folder: string } | null = null, duration = 6000) {
+    window.clearTimeout(toastTimer.current);
+    setToast({ text, undo });
+    toastTimer.current = window.setTimeout(() => setToast(null), duration);
+  }
+  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
   const push = usePushSubscription();
   const [notifyPerm, setNotifyPerm] = useState(() =>
     typeof Notification !== 'undefined' && 'permission' in Notification ? Notification.permission : 'unsupported',
@@ -98,8 +105,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     if (lastTopIdRef.current && lastTopIdRef.current !== topId && folder === 'inbox' && !search && !unreadOnly) {
       const newest = data?.items?.[0];
       const subject = newest?.subject || '新着メール';
-      setToast(subject);
-      const timer = window.setTimeout(() => setToast(null), 6000);
+      showToast(subject);
       lastTopIdRef.current = topId;
       if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && newest) {
         try {
@@ -110,7 +116,6 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
           // Notification construction can throw in some contexts; the toast already covers it.
         }
       }
-      return () => window.clearTimeout(timer);
     }
     lastTopIdRef.current = topId;
   }, [topId, folder, search, unreadOnly, data, mailbox.address]);
@@ -194,6 +199,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       setOlder([]);
       setHasMore(null);
       setRevision(value => value + 1);
+      showToast(`${ids.length} 件を${FOLDERS.find(item => item.key === target)?.label ?? target}へ移動しました`, { mailIds: ids, folder });
     } catch (err) {
       setPagingError(err instanceof Error ? err.message : '移動に失敗しました。');
       setRevision(value => value + 1);
@@ -259,8 +265,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         remaining = result.remaining;
         if (remaining <= 0) break;
       }
-      setToast(remaining > 0 ? `ゴミ箱に ${remaining} 件残っています。もう一度実行してください。` : `${deleted} 件を完全に削除しました。`);
-      window.setTimeout(() => setToast(null), 6000);
+      showToast(remaining > 0 ? `ゴミ箱に ${remaining} 件残っています。もう一度実行してください。` : `${deleted} 件を完全に削除しました。`);
       setOlder([]);
       setHasMore(null);
       setRevision(value => value + 1);
@@ -318,9 +323,36 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       setRevision(value => value + 1);
     } catch (err) { setPagingError(err instanceof Error ? err.message : '更新に失敗しました。'); }
   }
+  async function moveMail(mail: Mail, target: string) {
+    const origin = folder;
+    try {
+      await api.updateMessage(mailbox.id, mail.id, { folder: target });
+      setOlder([]);
+      setHasMore(null);
+      setRevision(value => value + 1);
+      showToast(`${FOLDERS.find(item => item.key === target)?.label ?? target}へ移動しました`, { mailIds: [mail.id], folder: origin });
+    } catch (err) {
+      setPagingError(err instanceof Error ? err.message : '移動に失敗しました。');
+      setRevision(value => value + 1);
+    }
+  }
+  async function undoMove(undo: { mailIds: string[]; folder: string }) {
+    try {
+      for (let index = 0; index < undo.mailIds.length; index += 10) {
+        await Promise.all(undo.mailIds.slice(index, index + 10).map(id => api.updateMessage(mailbox.id, id, { folder: undo.folder })));
+      }
+      setOlder([]);
+      setHasMore(null);
+      setRevision(value => value + 1);
+      showToast(`${FOLDERS.find(item => item.key === undo.folder)?.label ?? undo.folder}に戻しました`);
+    } catch (err) {
+      setPagingError(err instanceof Error ? err.message : '移動を取り消せませんでした。');
+      setRevision(value => value + 1);
+    }
+  }
   async function moveSelected(target: string) {
     if (!selected) return;
-    await act(selected, { folder: target }, true);
+    await moveMail(selected, target);
     navigate(`/mailboxes/${encodeURIComponent(mailbox.id)}?folder=${encodeURIComponent(folder)}`);
   }
   // 直接URL・リロード・履歴操作で詳細を開いた場合も既読にする（一覧クリック時とは別経路）。
@@ -395,7 +427,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     setParams({ folder: key });
   };
   return <>
-    {toast && <div className="toast" role="status">新着: {toast}</div>}
+    {toast && <div className="toast" role="status">{toast.text}{toast.undo && <button type="button" onClick={() => { const undo = toast.undo!; setToast(null); void undoMove(undo); }}>元に戻す</button>}</div>}
     <aside className="sidebar">
       <p className="eyebrow">WORKSPACE</p><h2>メールボックス</h2>
       <nav aria-label="メールボックス">{mailboxes.map(item => <Link key={item.id} className={`mailbox-link ${item.id === mailbox.id ? 'selected' : ''}`} to={`/mailboxes/${encodeURIComponent(item.id)}`} aria-current={item.id === mailbox.id ? 'page' : undefined}><span className="at" aria-hidden="true">＠</span>{item.address}</Link>)}</nav>
@@ -526,7 +558,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
                     <select
                       aria-label="フォルダへ移動"
                       value=""
-                      onChange={(event) => { if (event.target.value) void act(mail, { folder: event.target.value }); }}
+                      onChange={(event) => { if (event.target.value) void moveMail(mail, event.target.value); }}
                     >
                       <option value="">移動…</option>
                       {FOLDERS.filter((item) => item.key !== folder).map((item) => (
