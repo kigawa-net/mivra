@@ -205,8 +205,8 @@
       小さく運用するための計画。収益の最大化ではなく、<strong>手間を増やさずに回る範囲</strong>を狙う。
     </p>
     <div class="meta">
-      <span><span class="dot" aria-hidden="true"></span>版: v1.0</span>
-      <span><span class="dot" aria-hidden="true"></span>日付: 2026-12-05</span>
+      <span><span class="dot" aria-hidden="true"></span>版: v1.1</span>
+      <span><span class="dot" aria-hidden="true"></span>日付: 2026-12-06</span>
       <span><span class="dot" aria-hidden="true"></span>状態: Phase 1–3 実装済み / 販売準備中</span>
       <span><span class="dot" aria-hidden="true"></span>対象: 個人運営・副業規模</span>
     </div>
@@ -221,11 +221,11 @@
   <h2><span class="num">01</span>結論</h2>
   <p>
     コードは無料で公開し、<strong>「運用」だけを月額で売る</strong>。顧客は知人・既存接点からの招待に限定し、
-    サポートはメールのみ・SLA なし・ベストエフォートとする。これにより初期 1 日 + 月 2〜4 時間で運用できる。
+    サポートは<strong>チャットのみ</strong>・SLA なし・ベストエフォートとする。これにより初期 1 日 + 月 2〜4 時間で運用できる。
   </p>
   <div class="callout">
     <p><strong>やらないこと</strong>を先に決めるのがこの計画の核です。セルフサービス SaaS、コード販売、
-      移行代行、電話/チャットサポート、広告出稿、無料トライアルは行いません。</p>
+      移行代行、電話・メールサポート、広告出稿、無料トライアルは行いません。</p>
   </div>
 
   <h2><span class="num">02</span>前提と制約</h2>
@@ -236,7 +236,7 @@
       <tr><td>IMAP / SMTP</td><td><strong>非対応</strong>。Web UI と REST API のみ。`.eml` の一括エクスポートは可能</td><td>「ブラウザで使う」顧客に限定</td></tr>
       <tr><td>カレンダー / 連絡先同期</td><td>CalDAV / CardDAV 非対応</td><td>スイート比較では不利</td></tr>
       <tr><td>データ所在地</td><td>Cloudflare のグローバル基盤。国内リージョン指定は不可</td><td>国内保存必須の顧客は対象外</td></tr>
-      <tr><td>サポート</td><td>メールのみ、平日 10:00–17:00、SLA なし</td><td>期待値を下げて手間を固定</td></tr>
+      <tr><td>サポート</td><td><strong>チャットのみ</strong>（既定: Chatwork の専用ルーム）。平日 10:00–17:00 に確認、SLA なし。電話・メールは受けない</td><td>期待値を下げて手間を固定</td></tr>
       <tr><td>運用体制</td><td>実質 1 人。監視は Cloudflare observability + 外形監視 1 本</td><td>同時障害対応は前提にしない</td></tr>
     </tbody>
   </table>
@@ -275,6 +275,7 @@
         <li><strong>セルフサインアップなし</strong> — 不正登録・スパム踏み台・問い合わせ急増を防ぐ</li>
         <li><strong>招待制 + 本人確認</strong> — 送信評判を管理できる規模に保つ</li>
         <li><strong>Stripe Payment Links</strong> — 請求書発行・回収を自動化</li>
+        <li><strong>1 テナント 1 チャットルーム</strong> — 文脈が残り、メールの往復より速い。返信は 1 日 2 回まで</li>
         <li><strong>日次バックアップ CLI</strong> — D1 export + R2 の additive ミラーを自動実行</li>
         <li><strong>外形監視 1 本</strong> — 手動チェックをしない</li>
       </ul>
@@ -282,8 +283,8 @@
     <section>
       <h3>約束しないことで減らす</h3>
       <ul>
-        <li>SLA（99.9% 保証）をしない。障害告知はメール 1 本</li>
-        <li>電話・チャットを持たない</li>
+        <li>SLA（99.9% 保証）をしない。障害告知はチャットルームへの投稿</li>
+        <li>電話・メールの窓口を持たない（チャットのみ）</li>
         <li>移行・構築代行を請け負わない（ツールは同梱して渡すだけ）</li>
         <li>無料トライアルをしない</li>
         <li>代理店の一斉開拓・広告をしない</li>
@@ -323,12 +324,72 @@
     <div class="step"><span class="n" aria-hidden="true">4</span><p><span class="t">運用開始後は月 3 時間以内に収める</span><br>監視・バックアップ・問い合わせ対応。超えたら顧客を減らすか料金を上げる。</p></div>
   </div>
 
-  <h2><span class="num">07</span>リスクと対策</h2>
+  <h2><span class="num">07</span>差別化とマーケティング</h2>
+  <p>
+    「モダン」は入口であって契約理由にはならない。UI は 1 年で真似され、大手も既に対応済み。
+    実際に守れる差別化は<strong>3 つだけ</strong>に絞り、営業せずに証拠を置く。
+  </p>
+
+  <h3>守れる差別化</h3>
+  <table>
+    <thead><tr><th style="width:22%">差別化</th><th>中身</th><th style="width:24%">誰に効くか</th></tr></thead>
+    <tbody>
+      <tr><td><strong>運用の軽さ</strong></td><td>サーバーなし・パッチなし・Docker なし。1 テナント増えても作業はほぼ増えない</td><td>制作会社・小規模ベンダー（顧客のメールを預かる人）</td></tr>
+      <tr><td><strong>持ち出せる</strong></td><td>AGPL のコード + <code>.eml</code> 一括エクスポート + 自前ホストへの逃げ道</td><td>情シス兼務・ロックインを嫌う層</td></tr>
+      <tr><td><strong>作り手に届く</strong></td><td>1 テナント 1 チャットルーム。返信するのは実装した本人（1 日 2 回まで・SLA なし）</td><td>小規模チーム・直接話したい人</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout warn">
+    <p><strong>価格は 4 番目の理由。</strong>「安い」を第一声にすると、さくら（88 円）と Zoho 無料と比較される。
+      メッセージの順序は <strong>メールだけを軽く持てる → 預かる側の運用が軽い → やめられる → 聞ける相手がいる</strong>。</p>
+  </div>
+
+  <h3>反論は先に書く</h3>
+  <table>
+    <thead><tr><th style="width:26%">反論</th><th>回答</th></tr></thead>
+    <tbody>
+      <tr><td>IMAP が使えないのでは？</td><td>はい、Web と API だけです。スマホ標準メールや Outlook で読みたい場合は向きません</td></tr>
+      <tr><td>Zoho は無料では？</td><td>無料枠は 5 ユーザー・1 ドメイン・Web のみ。無料で足りるなら Zoho が正解です</td></tr>
+      <tr><td>さくらは 88 円では？</td><td>安いです。ただし UI と運用は面倒を見ません。20 人 1 サーバーのほうが安いなら、そちらを選んでください</td></tr>
+      <tr><td>スパム・ウイルス対策は？</td><td>受信は Cloudflare Email Routing 経由。専用エンジンは持たないため、スパムが多いドメインは現時点でおすすめしません</td></tr>
+      <tr><td>データの場所・SLA は？</td><td>Cloudflare のグローバル基盤で国内指定は不可。SLA はありません（ベストエフォート）</td></tr>
+      <tr><td>会社がなくなったら？</td><td>コードは AGPL で公開済み。自前で動かせます。データも <code>.eml</code> で持ち出せます</td></tr>
+    </tbody>
+  </table>
+  <p><small>隠さず先に出す。合わない顧客を最初に落とすことが、そのまま手間の削減になる。</small></p>
+
+  <h3>4 週間で置く証拠（合計 約 12 時間）</h3>
+  <table>
+    <thead><tr><th style="width:12%">週</th><th>やること</th><th class="num" style="width:12%">時間</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>Stripe Payment Link 2 本（月額・年額）＋ 案内 1 通</td><td class="num">1.5h</td></tr>
+      <tr><td>1</td><td>デモ用テナントを用意し、実データを入れない状態でログイン確認</td><td class="num">1h</td></tr>
+      <tr><td>2</td><td>デモ動画 30〜60 秒（音なし・字幕。検索→送信取消→ダーク→スマホ→PWA）</td><td class="num">3h</td></tr>
+      <tr><td>2</td><td>比較ページ（上記の反論をそのまま載せる）</td><td class="num">2h</td></tr>
+      <tr><td>3</td><td>ビフォーアフター画像・PWA スクショ・実測値（LCP 等）</td><td class="num">2h</td></tr>
+      <tr><td>3</td><td>技術記事 1 本（Cloudflare だけで Webmail を作る構成と原価）</td><td class="num">4h</td></tr>
+      <tr><td>4</td><td>反応を見て 1 枚とデモだけ直す。新しい施策は足さない</td><td class="num">1h</td></tr>
+    </tbody>
+  </table>
+
+  <h3>チャネル</h3>
+  <ul>
+    <li><strong>GitHub</strong> — 動く OSS・API 仕様・バックアップ手順。技術者と代理店の下調べに効く（整備済み）</li>
+    <li><strong>顧客向け 1 枚 + 案内 1 通</strong> — 知人・既存接点だけ。営業はしない</li>
+    <li><strong>比較ページ</strong> — 「IMAP なし メール」等の検索と、反論の先回り</li>
+    <li><strong>技術記事</strong> — 設計と原価の話。エンジニア経由の紹介</li>
+    <li><strong>やらない</strong> — 広告、一斉メール、代理店への飛び込み、マーケットプレイス、無料トライアル</li>
+  </ul>
+
+  <p><small>詳細は <a href="./differentiation-marketing.md">differentiation-marketing.md</a>（コピー例・反論集・4 週間の実行計画）。</small></p>
+
+  <h2><span class="num">08</span>リスクと対策</h2>
   <table>
     <thead><tr><th style="width:30%">リスク</th><th>対策</th></tr></thead>
     <tbody>
       <tr><td>スパム踏み台・送信評判の悪化</td><td>招待制・本人確認・送信上限 100 通/時・即時停止権・バウンス/苦情の監視</td></tr>
-      <tr><td>障害時の期待値</td><td>SLA を約束しない。告知はメール 1 本。復旧は runbook に沿う</td></tr>
+      <tr><td>障害時の期待値</td><td>SLA を約束しない。告知はチャットルームへの投稿。復旧は runbook に沿う</td></tr>
       <tr><td>データ消失</td><td>D1 Time Travel（30 日）+ 日次 export、R2 は別アカウントへ additive ミラー。四半期にリストア訓練</td></tr>
       <tr><td>法務（電気通信事業・通信の秘密・個人情報）</td><td>提供形態を確認し、規約・プライバシー・社内規程を最低限用意。専門家に確認</td></tr>
       <tr><td>データ所在地</td><td>海外リージョンであることを明示。国内保存必須の顧客は断る</td></tr>
@@ -336,7 +397,7 @@
     </tbody>
   </table>
 
-  <h2><span class="num">08</span>判断基準</h2>
+  <h2><span class="num">09</span>判断基準</h2>
   <table>
     <thead><tr><th style="width:44%">状況</th><th>判断</th></tr></thead>
     <tbody>
@@ -347,7 +408,7 @@
     </tbody>
   </table>
 
-  <h2><span class="num">09</span>KPI</h2>
+  <h2><span class="num">10</span>KPI</h2>
   <table>
     <thead><tr><th>KPI</th><th class="num">目標</th><th>計測</th></tr></thead>
     <tbody>
@@ -359,10 +420,11 @@
     </tbody>
   </table>
 
-  <h2><span class="num">10</span>関連ドキュメント</h2>
+  <h2><span class="num">11</span>関連ドキュメント</h2>
   <ul>
     <li><a href="./low-effort-plan.md">low-effort-plan.md</a> — 採用中の収益方針（価格の正）</li>
     <li><a href="./modern-positioning.md">modern-positioning.md</a> — 「モダン」の定義と Phase 進捗</li>
+    <li><a href="./differentiation-marketing.md">differentiation-marketing.md</a> — 差別化・反論集・マーケティング計画</li>
     <li><a href="./competitive-analysis.md">competitive-analysis.md</a> — 競合とポジショニング</li>
     <li><a href="./hosting-onepager.md">hosting-onepager.md</a> — 顧客に渡す 1 枚</li>
     <li><a href="../operations/backup-restore.md">../operations/backup-restore.md</a> — バックアップ/リストア手順</li>
@@ -372,7 +434,7 @@
 
   <footer class="doc-foot">
     <p>
-      Mivra 事業計画書 v1.0 / 2026-12-05 / 社内用。
+      Mivra 事業計画書 v1.1 / 2026-12-06 / 社内用。
       数値は 2026-12 時点の概算で、正式な見積ではありません。
       法務・税務は専門家の確認を前提とします。
     </p>
