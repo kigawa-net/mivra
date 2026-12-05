@@ -66,6 +66,15 @@ export default function Mailboxes() {
   const [memberBusy, setMemberBusy] = useState(false);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  const clearFilters = () => {
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete('q');
+      next.delete('status');
+      return next;
+    });
+    setChecked(new Set());
+  };
   const [status, flash] = useFlash();
   const [memberStatus, flashMember] = useFlash(3000);
   const panelRef = useRef<HTMLElement | null>(null);
@@ -280,7 +289,7 @@ export default function Mailboxes() {
         </table>
       </TableWrap>
       {!list.loading && list.items.length === 0 && (search || statusFilter
-        ? <EmptyState icon="mailboxes" title="該当するメールボックスがありません。" />
+        ? <EmptyState icon="mailboxes" title="該当するメールボックスがありません。"><button type="button" onClick={clearFilters}>絞り込みを解除</button></EmptyState>
         : <EmptyState icon="mailboxes" title="メールボックスがありません。">{tenantId && <button type="button" className="primary" onClick={() => setShowCreate(true)}>＋ 新規作成</button>}</EmptyState>)}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
 

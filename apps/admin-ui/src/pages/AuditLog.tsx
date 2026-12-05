@@ -123,7 +123,11 @@ export default function AuditLog() {
           </tbody>
         </table>
       </TableWrap>
-      {!list.loading && list.items.length === 0 && <EmptyState icon="audit" title="該当する記録がありません。" />}
+      {!list.loading && list.items.length === 0 && (
+        <EmptyState icon="audit" title="該当する記録がありません。">
+          {Object.values(applied).some(Boolean) && <button type="button" onClick={() => applyFilters(BLANK)}>絞り込みを解除</button>}
+        </EmptyState>
+      )}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
     </section>
   );

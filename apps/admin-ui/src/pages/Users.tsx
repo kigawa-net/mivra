@@ -40,6 +40,15 @@ export default function Users() {
   const [error, setError] = useState('');
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  const clearFilters = () => {
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete('q');
+      next.delete('status');
+      return next;
+    });
+    setChecked(new Set());
+  };
   const [membershipUser, setMembershipUser] = useState<User | null>(null);
   const [memberships, setMemberships] = useState<UserMailbox[]>([]);
   const [membershipBusy, setMembershipBusy] = useState(false);
@@ -231,7 +240,7 @@ export default function Users() {
         </table>
       </TableWrap>
       {!list.loading && list.items.length === 0 && (search || statusFilter
-        ? <EmptyState icon="users" title="該当するユーザーがいません。" />
+        ? <EmptyState icon="users" title="該当するユーザーがいません。"><button type="button" onClick={clearFilters}>絞り込みを解除</button></EmptyState>
         : <EmptyState icon="users" title="ユーザーがありません。"><button type="button" className="primary" onClick={() => setShowCreate(true)}>＋ 新規作成</button></EmptyState>)}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
 
