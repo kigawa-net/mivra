@@ -1,15 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { api, type Mail, type Mailbox as MailboxInfo, type User } from '../api/client';
+import { api, type Label, type Mail, type Mailbox as MailboxInfo, type User } from '../api/client';
 import { formatBytes, listDate, senderLabel } from '../format';
+import { formatSnooze } from '../snooze';
 import { useResource } from '../hooks/useResource';
 import { usePushSubscription } from '../hooks/usePushSubscription';
 import { AutoReply } from './AutoReply';
+import { CommandPalette, type PaletteAction } from './CommandPalette';
 import { Compose, type ComposeDraft } from './Compose';
 import { Highlight } from './Highlight';
 import { FOLDERS } from '../folders';
+import { FilterSettings } from './FilterSettings';
 import { Icon } from './Icon';
 import { MessageView } from './MessageView';
+import { ScheduledSends } from './ScheduledSends';
+import { ShortcutsHelp } from './ShortcutsHelp';
+import { SwipeRow } from './SwipeRow';
+import { nextThemeMode, readThemeMode, setThemeMode } from '../theme';
 
 export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: User }) {
   const { mailboxId, messageId } = useParams();
@@ -17,6 +24,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const [params, setParams] = useSearchParams();
   const folder = FOLDERS.some(item => item.key === params.get('folder')) ? params.get('folder')! : 'inbox';
   const currentFolder = FOLDERS.find(item => item.key === folder)!;
+  const labelId = params.get('label') || undefined;
   const mailbox = mailboxes.find(item => item.id === mailboxId) ?? mailboxes[0];
   const [composing, setComposing] = useState(false);
   const [autoReplyOpen, setAutoReplyOpen] = useState(false);
@@ -48,7 +56,12 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     setToast({ text, undo });
     toastTimer.current = window.setTimeout(() => setToast(null), duration);
   }
-  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [scheduledOpen, setScheduledOpen] = useState(false);
+  const [filterSettingsOpen, setFilterSettingsOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
   const push = usePushSubscription();
   const [notifyPerm, setNotifyPerm] = useState(() =>
     typeof Notification !== 'undefined' && 'permission' in Notification ? Notification.permission : 'unsupported',
@@ -80,15 +93,20 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const load = useCallback((signal: AbortSignal) => api.messages(mailbox.id, folder, {
     signal,
     q: search || undefined,
+    label: labelId,
     unreadOnly,
     starredOnly,
     hasAttachmentOnly: appliedFilters.attachment,
     after: dayBoundaryIso(appliedFilters.after),
     until: dayBoundaryIso(appliedFilters.until, true),
-  }), [mailbox.id, folder, revision, search, unreadOnly, starredOnly, appliedFilters]);
-  const { data, loading, error } = useResource(load, `${mailbox.id}:${folder}:${search}:${unreadOnly}:${starredOnly}:${appliedFilters.after}:${appliedFilters.until}:${appliedFilters.attachment}`);
+  }), [mailbox.id, folder, revision, search, labelId, unreadOnly, starredOnly, appliedFilters]);
+  const { data, loading, error } = useResource(load, `${mailbox.id}:${folder}:${labelId ?? ''}:${search}:${unreadOnly}:${starredOnly}:${appliedFilters.after}:${appliedFilters.until}:${appliedFilters.attachment}`);
   const loadCounts = useCallback((signal: AbortSignal) => api.counts(mailbox.id, signal), [mailbox.id, revision]);
   const { data: counts } = useResource(loadCounts, mailbox.id);
+  const loadLabels = useCallback((signal: AbortSignal) => api.labels(mailbox.id, signal), [mailbox.id, revision]);
+  const { data: labelsData } = useResource(loadLabels, mailbox.id);
+  const labels = labelsData?.items ?? [];
+  const activeLabel = labelId ? labels.find(label => label.id === labelId) : undefined;
 
   // Show the inbox unread count in the tab title.
   const inboxUnread = counts?.inbox ?? 0;
@@ -105,7 +123,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     if (lastTopIdRef.current && lastTopIdRef.current !== topId && folder === 'inbox' && !search && !unreadOnly) {
       const newest = data?.items?.[0];
       const subject = newest?.subject || '新着メール';
-      showToast(subject);
+      showToast(`新着: ${subject}`);
       lastTopIdRef.current = topId;
       if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && newest) {
         try {
@@ -127,6 +145,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const fromOptions = useMemo(() => [mailbox.address, ...aliasAddresses], [mailbox.address, aliasAddresses]);
   const items = [...(data?.items ?? []), ...older];
   const selected = messageId ? items.find(item => item.message_id === messageId) : undefined;
+  const selectedLabelIds = selected?.label_ids ? selected.label_ids.split(',').filter(Boolean) : [];
   const selectedIndex = selected ? items.findIndex(item => item.message_id === selected.message_id) : -1;
   // Newer message = previous row in the list; older = next row.
   const openMail = (mail: Mail) => navigate(`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${encodeURIComponent(folder)}`);
@@ -282,7 +301,11 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   }
   async function openDraft(mail: Mail) {
     try {
-      const [details, body] = await Promise.all([api.details(mail.message_id), api.body(mail.message_id, 'text')]);
+      const [details, body, htmlBody] = await Promise.all([
+        api.details(mail.message_id),
+        api.body(mail.message_id, 'text'),
+        api.body(mail.message_id, 'html'),
+      ]);
       const addressesOf = (type: string) => details.addresses.filter(a => a.type === type).map(a => a.address).join(', ');
       const fromAddress = details.addresses.find(a => a.type === 'from')?.address;
       const attachments = await Promise.all(details.attachments
@@ -303,6 +326,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         bcc: addressesOf('bcc'),
         subject: details.message.subject ?? '',
         text: body.content,
+        html: htmlBody.content || undefined,
         attachments,
         inReplyTo: details.message.in_reply_to ?? undefined,
       });
@@ -310,7 +334,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   }
   // resetPaging=false for read/star updates: they don't change the list order, so keep
   // the pages already loaded instead of collapsing the list back to the first page.
-  async function act(mail: Mail, patch: { is_read?: number; is_starred?: number; folder?: string }, resetPaging = true) {
+  async function act(mail: Mail, patch: { is_read?: number; is_starred?: number; folder?: string; snoozed_until?: string | null }, resetPaging = true) {
     try {
       await api.updateMessage(mailbox.id, mail.id, patch);
       if (resetPaging) {
@@ -412,7 +436,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     } catch (err) { setPagingError(err instanceof Error ? err.message : '読み込みに失敗しました。'); }
     finally { setPaging(false); }
   }
-  const clearCompose = () => { setComposing(false); setReply(null); setDraft(null); setAutoReplyOpen(false); };
+  const clearCompose = () => { setComposing(false); setReply(null); setDraft(null); setAutoReplyOpen(false); setScheduledOpen(false); setFilterSettingsOpen(false); setSidebarOpen(false); };
   useEffect(() => {
     if (!composing && !reply && !draft) return;
     composeRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -426,9 +450,100 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     clearSelection();
     setParams({ folder: key });
   };
+  const selectLabel = (id: string) => {
+    clearCompose();
+    setOlder([]);
+    setHasMore(null);
+    setSearch('');
+    setSearchInput('');
+    setStarredOnly(false);
+    setUnreadOnly(false);
+    clearSelection();
+    setParams(id === labelId ? { folder } : { folder, label: id });
+  };
+  async function toggleSelectedLabel(label: Label) {
+    if (!selected) return;
+    const next = new Set(selectedLabelIds);
+    if (next.has(label.id)) next.delete(label.id);
+    else next.add(label.id);
+    try {
+      await api.setMessageLabels(mailbox.id, selected.id, [...next]);
+      setRevision(value => value + 1);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'ラベルを更新できませんでした。', null, 4000);
+    }
+  }
+  const openCompose = () => { clearCompose(); setComposing(true); };
+  const paletteActions: PaletteAction[] = [
+    { id: 'compose', label: '新しいメール', hint: 'c', keywords: 'compose new 作成', run: openCompose },
+    { id: 'search', label: 'メールを検索', hint: '/', keywords: 'search find', run: () => searchRef.current?.focus() },
+    ...FOLDERS.map((item) => ({
+      id: `folder-${item.key}`,
+      label: `${item.label}へ移動`,
+      keywords: `folder ${item.key}`,
+      run: () => selectFolder(item.key),
+    })),
+    ...(canManage ? [{
+      id: 'auto-reply',
+      label: '不在通知を設定',
+      keywords: 'vacation autoresponder',
+      run: () => { clearCompose(); setAutoReplyOpen(true); },
+    }] : []),
+    {
+      id: 'refresh',
+      label: '受信トレイを更新',
+      keywords: 'refresh reload',
+      run: () => { setOlder([]); setHasMore(null); setRevision(value => value + 1); },
+    },
+    {
+      id: 'theme',
+      label: 'テーマを切り替える',
+      keywords: 'theme dark light ダーク ライト',
+      run: () => setThemeMode(nextThemeMode(readThemeMode())),
+    },
+    { id: 'shortcuts', label: 'キーボードショートカット', hint: '?', keywords: 'keys help', run: () => setHelpOpen(true) },
+  ];
+
+  useEffect(() => {
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      const typing = !!target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+      if (event.key === 'Escape') {
+        if (paletteOpen) setPaletteOpen(false);
+        else if (helpOpen) setHelpOpen(false);
+        else if (filterSettingsOpen) setFilterSettingsOpen(false);
+        else if (scheduledOpen) setScheduledOpen(false);
+        else if (sidebarOpen) setSidebarOpen(false);
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setPaletteOpen(value => !value);
+        return;
+      }
+      if (typing || composerOpen || autoReplyOpen || scheduledOpen || filterSettingsOpen || helpOpen || paletteOpen) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key === 'c') { event.preventDefault(); openCompose(); }
+      else if (event.key === '/') { event.preventDefault(); searchRef.current?.focus(); }
+      else if (event.key === '?') { event.preventDefault(); setHelpOpen(true); }
+      else if (event.key === 'j' || event.key === 'k') {
+        if (folder === 'drafts' || items.length === 0) return;
+        event.preventDefault();
+        const current = items.findIndex(item => item.message_id === messageId);
+        const delta = event.key === 'j' ? 1 : -1;
+        const next = current < 0 ? 0 : Math.max(0, Math.min(items.length - 1, current + delta));
+        const targetMail = items[next];
+        if (targetMail) navigate(`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(targetMail.message_id)}?folder=${encodeURIComponent(folder)}`);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [paletteOpen, helpOpen, composerOpen, autoReplyOpen, scheduledOpen, filterSettingsOpen, sidebarOpen, items, messageId, folder, mailbox.id, navigate]);
+
   return <>
     {toast && <div className="toast" role="status">{toast.text}{toast.undo && <button type="button" onClick={() => { const undo = toast.undo!; setToast(null); void undoMove(undo); }}>元に戻す</button>}</div>}
-    <aside className="sidebar">
+    <aside className={sidebarOpen ? 'sidebar open' : 'sidebar'} id="mailbox-sidebar">
+      <button type="button" className="sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="メニューを閉じる"><Icon name="close" size={15} /></button>
       <p className="eyebrow">WORKSPACE</p><h2>メールボックス</h2>
       <nav aria-label="メールボックス">{mailboxes.map(item => <Link key={item.id} className={`mailbox-link ${item.id === mailbox.id ? 'selected' : ''}`} to={`/mailboxes/${encodeURIComponent(item.id)}`} aria-current={item.id === mailbox.id ? 'page' : undefined}><span className="at" aria-hidden="true">＠</span>{item.address}</Link>)}</nav>
       <div className="sidebar-actions">
@@ -436,6 +551,8 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         {canManage && <button type="button" className="auto-reply-button" onClick={() => { clearCompose(); setAutoReplyOpen(true); }}><Icon name="settings" size={14} />不在通知</button>}
       </div>
       {!canSend && <small className="muted">このメールボックスは閲覧専用です。</small>}
+      {canSend && <button type="button" className="auto-reply-button" onClick={() => { clearCompose(); setScheduledOpen(true); }}><Icon name="clock" size={14} />送信予約{counts?.scheduled ? ` (${counts.scheduled})` : ''}</button>}
+      {canManage && <button type="button" className="auto-reply-button" onClick={() => { clearCompose(); setFilterSettingsOpen(true); }}><Icon name="tag" size={14} />ラベルとフィルタ</button>}
       <nav className="folders" aria-label="フォルダー">{FOLDERS.map(item => <button
         key={item.key}
         type="button"
@@ -443,17 +560,24 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         className={item.key === folder && !search ? 'active' : ''}
         onClick={() => selectFolder(item.key)}
       ><Icon name={item.icon} size={16} /><span className="folder-label">{item.label}</span>{counts?.[item.key] ? <span className="badge" aria-label={`未読 ${counts[item.key]} 件`}>{counts[item.key]}</span> : null}</button>)}</nav>
+      {labels.length > 0 && <nav className="folders labels-nav" aria-label="ラベル">{labels.map(label => <button
+        key={label.id}
+        type="button"
+        aria-current={label.id === labelId ? 'page' : undefined}
+        className={label.id === labelId ? 'active' : ''}
+        onClick={() => selectLabel(label.id)}
+      ><span className="label-dot" style={{ background: label.color }} aria-hidden="true" /><span className="folder-label">{label.name}</span>{label.message_count ? <span className="badge">{label.message_count}</span> : null}</button>)}</nav>}
       <div className="quota">
         <div className="quota-row"><span>ストレージ</span><span>{quotaPercent}%</span></div>
         <progress className={quotaWarning || quotaFull ? 'quota-danger' : undefined} value={mailbox.used_bytes} max={mailbox.quota_bytes || 1} aria-label="ストレージ使用量" />
         <div className="quota-row"><span>{formatBytes(mailbox.used_bytes)} 使用</span><span>{formatBytes(mailbox.quota_bytes)}</span></div>
       </div>
     </aside>
-    <main className={`mail-content${(composing || reply || draft) || autoReplyOpen ? ' composing' : ''}`}>
+    <main className={`mail-content${(composing || reply || draft) || autoReplyOpen ? ' composing' : ''}`} id="mail-content" tabIndex={-1}>
       <div className="section-heading">
         <div>
           <p className="eyebrow">YOUR MAIL</p>
-          <h1>{search ? `検索: ${search}` : starredOnly ? `${currentFolder.label}・スターのみ` : currentFolder.label}</h1>
+          <h1>{search ? `検索: ${search}` : activeLabel ? activeLabel.name : starredOnly ? `${currentFolder.label}・スターのみ` : currentFolder.label}</h1>
           <p className="muted">{mailbox.address}{!search && unreadTotal > 0 ? ` ・ 未読 ${unreadTotal} 件` : ''}{filterSummary ? ` ・ ${filterSummary}` : ''}</p>
           {quotaFull
             ? <p className="quota-alert danger" role="alert">メールボックスがいっぱいです（{quotaPercent}%）。送信するには不要なメールを削除してください。</p>
@@ -462,17 +586,17 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
               : null}
         </div>
         <div className="toolbar">
-          <form className="search-form" role="search" onSubmit={(e) => { e.preventDefault(); setOlder([]); setHasMore(null); clearSelection(); setSearch(searchInput.trim()); }}>
+          <form className="search-form" role="search" onSubmit={(e) => { e.preventDefault(); setOlder([]); setHasMore(null); clearSelection(); setSearch(searchInput.trim()); if (labelId) setParams({ folder }); }}>
             <span className="search-field">
               <Icon name="search" size={15} />
-              <input value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="件名・送信者を検索" aria-label="件名を検索" />
+              <input ref={searchRef} value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="件名・宛先を検索（from: to: subject:）" aria-label="メールを検索" title="空白区切りで AND。from: to: cc: subject: で対象を絞れます。引用符で語句をまとめられます。" />
             </span>
             <button type="submit" disabled={loading || paging}>検索</button>
             {search && <button type="button" onClick={() => { setSearchInput(''); setSearch(''); }}><Icon name="close" size={14} />解除</button>}
           </form>
           <button type="button" onClick={() => setShowAdvanced(value => !value)} aria-expanded={showAdvanced} title="日付や添付の有無で絞り込む">詳細検索</button>
           <div className="toolbar-actions">
-            {!search && !starredOnly && <button onClick={() => void markAllRead()} disabled={loading || paging || !counts?.[folder]} title="このフォルダーをすべて既読にする"><Icon name="check" size={15} />すべて既読</button>}
+            {!search && !starredOnly && !currentFolder.virtual && <button onClick={() => void markAllRead()} disabled={loading || paging || !counts?.[folder]} title="このフォルダーをすべて既読にする"><Icon name="check" size={15} />すべて既読</button>}
             {folder === 'trash' && <button onClick={() => void emptyTrash()} disabled={loading || paging}><Icon name="trash" size={15} />ゴミ箱を空にする</button>}
             <button disabled={loading || paging} onClick={() => { setOlder([]); setHasMore(null); setRevision(value => value + 1); }} title="最新の状態に更新"><Icon name="refresh" size={15} />更新</button>
             {push.supported && push.vapidKey && (push.subscribed
@@ -494,7 +618,16 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         <button type="button" onClick={applyAdvanced}>絞り込む</button>
         <button type="button" onClick={clearAdvanced}>条件をクリア</button>
       </div>}
-      {autoReplyOpen ? <AutoReply mailbox={mailbox} onClose={() => setAutoReplyOpen(false)} /> : (composing || reply || draft) ? <div ref={composeRef} className="compose-anchor"><Compose
+      {filterSettingsOpen ? <FilterSettings
+        mailboxId={mailbox.id}
+        labels={labels}
+        onClose={() => setFilterSettingsOpen(false)}
+        onChanged={() => setRevision(value => value + 1)}
+      /> : scheduledOpen ? <ScheduledSends
+        mailboxId={mailbox.id}
+        onClose={() => setScheduledOpen(false)}
+        onChanged={() => setRevision(value => value + 1)}
+      /> : autoReplyOpen ? <AutoReply mailbox={mailbox} onClose={() => setAutoReplyOpen(false)} /> : (composing || reply || draft) ? <div ref={composeRef} className="compose-anchor"><Compose
         mailbox={mailbox}
         fromOptions={fromOptions}
         aliasesError={aliasesError ?? null}
@@ -525,7 +658,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
                 onChange={(event) => { if (event.target.value) void bulkMove(event.target.value); }}
               >
                 <option value="">移動…</option>
-                {FOLDERS.filter(item => item.key !== folder).map(item => (
+                {FOLDERS.filter(item => item.key !== folder && !item.virtual).map(item => (
                   <option key={item.key} value={item.key}>{item.label}</option>
                 ))}
               </select>
@@ -539,12 +672,17 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
           {!error && items.length === 0 && (!loading || data) && <div className="empty"><span className="empty-icon"><Icon name={search ? 'search' : starredOnly ? 'star' : currentFolder.icon} size={22} /></span><h3>{search ? '該当するメールがありません' : starredOnly ? 'スター付きのメールはありません' : unreadOnly ? '未読のメールはありません' : 'メールはありません'}</h3><p>{search ? '別のキーワードで検索してみてください。' : starredOnly ? 'メール一覧のスターを付けると、ここに表示されます。' : unreadOnly ? 'このフォルダーの未読はすべて既読になっています。' : currentFolder.empty}</p></div>}
           {items.map(mail => {
             const isSelected = mail.message_id === messageId;
-            return <div key={mail.id} className={`message-row ${isSelected ? 'selected' : ''} ${mail.is_read ? '' : 'unread'}`}>
+            return <SwipeRow
+              key={mail.id}
+              onSwipeLeft={folder === 'trash' ? undefined : () => void act(mail, { folder: 'trash' })}
+              onSwipeRight={() => void act(mail, { is_starred: mail.is_starred ? 0 : 1 }, false)}
+            >
+              <div className={`message-row ${isSelected ? 'selected' : ''} ${mail.is_read ? '' : 'unread'}`}>
               <input className="row-check" type="checkbox" checked={checked.has(mail.id)} onChange={() => toggleCheck(mail.id)} aria-label={`${mail.subject || '（件名なし）'}を選択`} />
               <Link className="message-link" aria-label={`${mail.subject || '（件名なし）'}（${mail.is_read ? '既読' : '未読'}）`} to={`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${folder}`} aria-current={isSelected ? 'page' : undefined} onClick={(event) => { if (folder === 'drafts') { event.preventDefault(); void openDraft(mail); } }}>
                 <span className="unread-dot" aria-hidden="true" />
                 <span className="message-main">
-                  <span className="message-top"><span className="subject-line"><span className="subject"><Highlight text={mail.subject || '（件名なし）'} query={search} /></span>{mail.attachment_count ? <span className="attachment-flag" title={`添付 ${mail.attachment_count} 件`} aria-label={`添付 ${mail.attachment_count} 件`}><Icon name="paperclip" size={11} />{mail.attachment_count}</span> : null}</span><time dateTime={mail.created_at}>{listDate(mail.created_at)}</time></span>
+                  <span className="message-top"><span className="subject-line"><span className="subject"><Highlight text={mail.subject || '（件名なし）'} query={search} /></span>{mail.attachment_count ? <span className="attachment-flag" title={`添付 ${mail.attachment_count} 件`} aria-label={`添付 ${mail.attachment_count} 件`}><Icon name="paperclip" size={11} />{mail.attachment_count}</span> : null}</span>{mail.snoozed_until ? <span className="snooze-label" title="スヌーズ中"><Icon name="clock" size={10} />{formatSnooze(mail.snoozed_until)}</span> : null}<time dateTime={mail.created_at}>{listDate(mail.created_at)}</time></span>
                   <span className="sender"><Highlight text={senderLabel(mail.from_address)} query={search} /></span>
                 </span>
               </Link>
@@ -561,13 +699,14 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
                       onChange={(event) => { if (event.target.value) void moveMail(mail, event.target.value); }}
                     >
                       <option value="">移動…</option>
-                      {FOLDERS.filter((item) => item.key !== folder).map((item) => (
+                      {FOLDERS.filter((item) => item.key !== folder && !item.virtual).map((item) => (
                         <option key={item.key} value={item.key}>{item.label}</option>
                       ))}
                     </select>
                   </span>}
               </div>
-            </div>;
+              </div>
+            </SwipeRow>;
           })}
           {data && (hasMore ?? data.hasMore) && <div className="list-footer"><button className="load-more" disabled={paging} onClick={() => void more()}>{paging ? '読み込み中…' : '以前のメールを読み込む'}</button></div>}
           {pagingError && <p className="error" role="alert">{pagingError}</p>}
@@ -583,9 +722,19 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
             aliasAddresses={aliasAddresses}
             isRead={selected?.is_read}
             isStarred={selected?.is_starred}
+            labels={labels}
+            assignedLabelIds={selectedLabelIds}
+            onToggleLabel={(label) => void toggleSelectedLabel(label)}
+            rawHref={selected ? `/api/v1/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(selected.id)}/raw` : undefined}
             onToggleRead={() => { if (selected) void act(selected, { is_read: selected.is_read ? 0 : 1 }, false); }}
             onToggleStar={() => { if (selected) void act(selected, { is_starred: selected.is_starred ? 0 : 1 }, false); }}
             onMove={(target) => void moveSelected(target)}
+            snoozedUntil={selected?.snoozed_until ?? null}
+            onSnooze={(until) => {
+              if (!selected) return;
+              void act(selected, { snoozed_until: until }, true);
+              showToast(until ? `スヌーズしました（${formatSnooze(until)}）` : 'スヌーズを解除しました', null, 4000);
+            }}
             onReply={(draft) => { setComposing(false); setReply(draft); }}
             onPrev={prevMail ? () => openMail(prevMail) : undefined}
             onNext={nextMail ? () => openMail(nextMail) : undefined}
@@ -593,6 +742,28 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         </section>
       </div>}
     </main>
+    <nav className="mobile-nav" aria-label="クイック操作">
+      <button type="button" className={folder === 'inbox' && !starredOnly && !scheduledOpen && !composerOpen ? 'active' : ''} onClick={() => { setStarredOnly(false); selectFolder('inbox'); }}>
+        <Icon name="inbox" size={19} /><span>受信</span>
+      </button>
+      <button type="button" className={starredOnly ? 'active' : ''} onClick={() => { selectFolder('inbox'); setStarredOnly(true); }}>
+        <Icon name="star" size={19} /><span>スター</span>
+      </button>
+      <button type="button" className="mobile-compose" onClick={openCompose} disabled={!canSend}>
+        <span className="mobile-fab"><Icon name="plus" size={22} /></span><span>作成</span>
+      </button>
+      <button type="button" onClick={() => { window.scrollTo({ top: 0, behavior: 'smooth' }); searchRef.current?.focus(); }}>
+        <Icon name="search" size={19} /><span>検索</span>
+      </button>
+      <button type="button" className={scheduledOpen ? 'active' : ''} onClick={() => { clearCompose(); setScheduledOpen(true); }}>
+        <Icon name="clock" size={19} /><span>予約</span>
+      </button>
+      <button type="button" className={sidebarOpen ? 'active' : ''} aria-expanded={sidebarOpen} aria-controls="mailbox-sidebar" onClick={() => { const next = !sidebarOpen; setSidebarOpen(next); if (next) window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
+        <Icon name="menu" size={19} /><span>フォルダ</span>
+      </button>
+    </nav>
+    <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} actions={paletteActions} />
+    <ShortcutsHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
   </>;
 }
 

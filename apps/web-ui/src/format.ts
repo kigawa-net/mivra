@@ -39,23 +39,68 @@ export interface HighlightPart {
   match: boolean;
 }
 
+/**
+ * The literal needles to highlight for a search box value. Field prefixes
+ * (`from:`, `to:`, `cc:`, `subject:`) are stripped and quoted spans are kept
+ * together, mirroring what the API searches for.
+ */
+export function searchNeedles(query: string): string[] {
+  const needles: string[] = [];
+  const add = (value: string) => {
+    const trimmed = value.trim();
+    if (trimmed && !needles.includes(trimmed)) needles.push(trimmed);
+  };
+  let current = '';
+  let quoted = false;
+  const flush = () => { add(current); current = ''; };
+  for (const char of query) {
+    if (char === '"') {
+      quoted = !quoted;
+      continue;
+    }
+    if (!quoted && /\s/.test(char)) {
+      flush();
+      continue;
+    }
+    current += char;
+  }
+  flush();
+  return needles.map((needle) => {
+    const match = /^(from|to|cc|subject):(.+)$/i.exec(needle);
+    return match ? match[2] : needle;
+  });
+}
+
 /** Split text into alternating plain/matched parts for case-insensitive highlighting. */
 export function highlightParts(text: string, query: string): HighlightPart[] {
-  const needle = query.trim();
-  if (!needle) return [{ text, match: false }];
+  return highlightPartsMany(text, [query]);
+}
+
+/** Highlight the first of several needles that matches at each position. */
+export function highlightPartsMany(text: string, needles: string[]): HighlightPart[] {
+  const targets = needles.map((needle) => needle.trim().toLowerCase()).filter(Boolean);
+  if (targets.length === 0) return [{ text, match: false }];
   const lowered = text.toLowerCase();
-  const target = needle.toLowerCase();
   const parts: HighlightPart[] = [];
   let index = 0;
-  for (;;) {
-    const hit = lowered.indexOf(target, index);
-    if (hit === -1) {
-      if (index < text.length) parts.push({ text: text.slice(index), match: false });
+  while (index < text.length) {
+    let best = -1;
+    let bestLength = 0;
+    for (const target of targets) {
+      const hit = lowered.indexOf(target, index);
+      if (hit === -1) continue;
+      if (best === -1 || hit < best || (hit === best && target.length > bestLength)) {
+        best = hit;
+        bestLength = target.length;
+      }
+    }
+    if (best === -1) {
+      parts.push({ text: text.slice(index), match: false });
       break;
     }
-    if (hit > index) parts.push({ text: text.slice(index, hit), match: false });
-    parts.push({ text: text.slice(hit, hit + target.length), match: true });
-    index = hit + target.length;
+    if (best > index) parts.push({ text: text.slice(index, best), match: false });
+    parts.push({ text: text.slice(best, best + bestLength), match: true });
+    index = best + bestLength;
   }
   return parts.length ? parts : [{ text, match: false }];
 }

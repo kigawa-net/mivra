@@ -2,6 +2,11 @@ import { queries, type MessageAddressRow } from '@mivra/database';
 import { generateUuidV7, type ReceiveQueueMessage, type SendQueueMessage } from '@mivra/domain';
 import { parseEmailAddress } from '@mivra/mail';
 import { buildVapidAuthorization, isSubscriptionGone, sendEmptyPush, type VapidKeys } from '@mivra/push';
+import {
+  deliverWebhook,
+  subscriptionListensTo,
+  type MessageReceivedEvent,
+} from '@mivra/workflow';
 import { StorageKeys, getR2ObjectText, putR2Object } from '@mivra/storage';
 import { autoReplySubject, buildAutoReplyMime, isAutomatedMessage, parseFromAddress } from './autoreply.js';
 
@@ -16,6 +21,8 @@ export interface Env {
   VAPID_SUBJECT?: string;
   /** Outbound queue used for vacation auto-replies; auto-reply is skipped when absent. */
   SEND_QUEUE?: Queue<SendQueueMessage>;
+  /** Absolute origin used to build links in webhook payloads (e.g. https://mivra.kigawa.net). */
+  PUBLIC_BASE_URL?: string;
 }
 
 interface MimePart {
@@ -71,15 +78,16 @@ export default {
           await putR2Object(env.MAIL_STORAGE, StorageKeys.messageBodyHtml(tenantId, messageId),
             parseResult.bodyHtml, { contentType: 'text/html; charset=utf-8' });
         }
-        await commitMessageMetadata(env, messageId, tenantId, r2RawKey, rawEml, parseResult);
+        const addresses = await commitMessageMetadata(env, messageId, tenantId, r2RawKey, rawEml, parseResult);
         await queries.updateMessageParseStatus(env.DB, messageId, 'ready',
           parseResult.subject ?? undefined, new TextEncoder().encode(rawEml).byteLength);
+        const notifyIds = await applyMailFilters(env, msg.body.mailboxIds ?? [], messageId, parseResult, addresses);
         console.log(JSON.stringify({ event: 'parse_completed', messageId }));
         // Vacation auto-replies are best effort and must never fail the parse.
         await sendAutoReplies(env, msg.body, rawEml, parseResult);
         // Wake subscribed browsers so a closed tab can still notify. Best
         // effort: a push failure must never fail the parse.
-        const pushTask = notifySubscribers(env, msg.body.mailboxIds ?? []).catch((error) => {
+        const pushTask = notifySubscribers(env, notifyIds).catch((error) => {
           console.error(JSON.stringify({
             event: 'push_fanout_failed',
             messageId,
@@ -88,6 +96,18 @@ export default {
         });
         if (typeof ctx.waitUntil === 'function') ctx.waitUntil(pushTask);
         else await pushTask;
+        // Workflow webhooks (n8n / Zapier / Make). Same rule as push: a dead
+        // endpoint must never fail the parse or bounce the message.
+        const webhookTask = notifyWorkflows(env, msg.body, messageId, notifyIds, parseResult, addresses)
+          .catch((error) => {
+            console.error(JSON.stringify({
+              event: 'workflow_fanout_failed',
+              messageId,
+              error: error instanceof Error ? error.message : String(error),
+            }));
+          });
+        if (typeof ctx.waitUntil === 'function') ctx.waitUntil(webhookTask);
+        else await webhookTask;
         msg.ack();
       } catch (error) {
         console.error(JSON.stringify({ event: 'parse_failed', messageId,
@@ -103,6 +123,115 @@ export default {
     }
   },
 };
+
+/**
+ * POST a `message.received` event to every enabled webhook on the mailboxes that
+ * should notify. Best effort: failures are recorded per subscription and never
+ * throw, so a broken workflow cannot bounce mail.
+ */
+async function notifyWorkflows(
+  env: Env,
+  body: ReceiveQueueMessage,
+  messageId: string,
+  notifyIds: string[],
+  parseResult: ParsedMessage,
+  addresses: MessageAddressRow[],
+): Promise<void> {
+  if (notifyIds.length === 0) return;
+  const from = addresses.find((address) => address.type === 'from') ?? null;
+  const to = addresses.filter((address) => address.type === 'to').map((address) => address.address);
+  const cc = addresses.filter((address) => address.type === 'cc').map((address) => address.address);
+  const allowInsecure = env.ENVIRONMENT !== 'production';
+
+  for (const mailboxId of notifyIds) {
+    let subscriptions;
+    try {
+      subscriptions = await queries.listEnabledWorkflowSubscriptionsForMailbox(env.DB, mailboxId);
+    } catch (error) {
+      console.error(JSON.stringify({
+        event: 'workflow_subscriptions_lookup_failed',
+        mailboxId,
+        error: error instanceof Error ? error.message : String(error),
+      }));
+      continue;
+    }
+    if (subscriptions.length === 0) continue;
+
+    const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+    if (!mailbox) continue;
+    const placement = await queries.findMailboxMessageByMessage(env.DB, mailboxId, messageId);
+    if (!placement) continue;
+    // A filter that archived or junked the message already silenced the push;
+    // the webhook follows the same rule.
+    if (placement.folder !== 'inbox') continue;
+
+    for (const subscription of subscriptions) {
+      if (!subscriptionListensTo(subscription.events, 'message.received')) continue;
+
+      const payload: MessageReceivedEvent = {
+        event: 'message.received',
+        version: 1,
+        deliveredAt: new Date().toISOString(),
+        tenant: { id: body.tenantId },
+        mailbox: { id: mailbox.id, address: mailbox.address },
+        message: {
+          id: messageId,
+          mailboxMessageId: placement.id,
+          subject: parseResult.subject,
+          from: from?.address ?? null,
+          fromName: from?.display_name ?? null,
+          to,
+          cc,
+          receivedAt: body.receivedAt,
+          sizeBytes: 0,
+          attachmentCount: parseResult.attachments.filter((attachment) => !attachment.isInline).length,
+          folder: 'inbox',
+        },
+        links: {
+          message: `${env.PUBLIC_BASE_URL ?? ''}/api/v1/messages/${messageId}`,
+          body: `${env.PUBLIC_BASE_URL ?? ''}/api/v1/messages/${messageId}/body`,
+          raw: `${env.PUBLIC_BASE_URL ?? ''}/api/v1/mailboxes/${mailboxId}/messages/${placement.id}/raw`,
+        },
+      };
+
+      const result = await deliverWebhook({
+        url: subscription.url,
+        secret: subscription.secret,
+        event: 'message.received',
+        payload,
+        allowInsecure,
+      });
+
+      const now = new Date().toISOString();
+      try {
+        await queries.recordWorkflowDelivery(env.DB, {
+          id: crypto.randomUUID(),
+          subscription_id: subscription.id,
+          tenant_id: subscription.tenant_id,
+          event: 'message.received',
+          status_code: result.statusCode,
+          attempt: 1,
+          error: result.error,
+          duration_ms: result.durationMs,
+          created_at: now,
+        });
+        if (result.ok) {
+          await queries.resetWorkflowSubscriptionFailure(env.DB, subscription.id, now);
+        } else {
+          await queries.markWorkflowSubscriptionFailure(
+            env.DB, subscription.id, result.error ?? 'Webhook failed', now, 10
+          );
+        }
+      } catch (error) {
+        console.error(JSON.stringify({
+          event: 'workflow_delivery_record_failed',
+          subscriptionId: subscription.id,
+          error: error instanceof Error ? error.message : String(error),
+        }));
+      }
+    }
+  }
+}
 
 /** Wake subscribed browsers for the given mailboxes. Best effort: never throws. */
 async function notifySubscribers(env: Env, mailboxIds: string[]): Promise<void> {
@@ -472,10 +601,73 @@ async function sendAutoReplies(
   }
 }
 
+/**
+ * Apply simple inbound rules ("from/subject contains … → label / move / star /
+ * read") once the parsed addresses are stored. Best effort: a broken rule or a
+ * database hiccup must never fail the parse and bounce the message.
+ *
+ * Returns the mailboxes that should still get a new-mail notification: a rule
+ * that archives or junks the message should also silence the push.
+ */
+async function applyMailFilters(
+  env: Env,
+  mailboxIds: string[],
+  messageId: string,
+  parseResult: ParsedMessage,
+  addresses: MessageAddressRow[],
+): Promise<string[]> {
+  const notifyIds: string[] = [];
+  for (const mailboxId of mailboxIds) {
+    try {
+      const filters = await queries.listEnabledMailFilters(env.DB, mailboxId);
+      if (filters.length === 0) {
+        notifyIds.push(mailboxId);
+        continue;
+      }
+      const placement = await queries.findMailboxMessageByMessage(env.DB, mailboxId, messageId);
+      if (!placement) {
+        notifyIds.push(mailboxId);
+        continue;
+      }
+      const patch: { folder?: string; is_starred?: boolean; is_read?: boolean } = {};
+      const now = new Date().toISOString();
+      for (const filter of filters) {
+        const needle = filter.value.toLowerCase();
+        const candidates = filter.field === 'subject'
+          ? [parseResult.subject ?? '']
+          : addresses
+            .filter((address) => address.type === filter.field)
+            .flatMap((address) => [address.address, address.display_name ?? '']);
+        if (!candidates.some((value) => value.toLowerCase().includes(needle))) continue;
+        if (filter.label_id) {
+          await queries.addMessageLabel(env.DB, placement.id, filter.label_id, now);
+        }
+        if (filter.move_to) patch.folder = filter.move_to;
+        if (filter.is_starred) patch.is_starred = true;
+        if (filter.is_read) patch.is_read = true;
+      }
+      if (Object.keys(patch).length > 0) {
+        await queries.updateMailboxMessage(env.DB, placement.id, patch);
+      }
+      if ((patch.folder ?? placement.folder ?? 'inbox') === 'inbox') notifyIds.push(mailboxId);
+    } catch (error) {
+      // A failed rule must not suppress the notification for the whole mailbox.
+      notifyIds.push(mailboxId);
+      console.error(JSON.stringify({
+        event: 'mail_filter_failed',
+        mailboxId,
+        messageId,
+        error: error instanceof Error ? error.message : String(error),
+      }));
+    }
+  }
+  return notifyIds;
+}
+
 async function commitMessageMetadata(
   env: Env, messageId: string, tenantId: string, r2RawKey: string,
   rawEml: string, parseResult: ParsedMessage
-): Promise<void> {
+): Promise<MessageAddressRow[]> {
   // Receiver normally creates the row first. Preserve it on parser retries.
   await env.DB.prepare(`INSERT INTO messages
     (id, tenant_id, r2_raw_key, message_id_header, subject, size_bytes, parse_status, created_at)
@@ -487,7 +679,8 @@ async function commitMessageMetadata(
 
   // Replace extracted metadata on retries rather than accumulating duplicate rows.
   await env.DB.prepare('DELETE FROM message_addresses WHERE message_id = ?').bind(messageId).run();
-  for (const address of parseMessageAddresses(rawEml, messageId)) {
+  const addresses = parseMessageAddresses(rawEml, messageId);
+  for (const address of addresses) {
     await queries.insertMessageAddress(env.DB, address);
   }
   await env.DB.prepare('DELETE FROM attachments WHERE message_id = ?').bind(messageId).run();
@@ -502,6 +695,7 @@ async function commitMessageMetadata(
       created_at: new Date().toISOString(),
     });
   }
+  return addresses;
 }
 
 function parseMessageAddresses(rawEml: string, messageId = ''): MessageAddressRow[] {

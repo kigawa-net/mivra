@@ -20,6 +20,13 @@ queue = "mivra-send-queue"
 max_batch_size = 10
 max_batch_timeout = 5
 
+[[queues.producers]]
+binding = "SEND_QUEUE"
+queue = "mivra-send-queue"
+
+[triggers]
+crons = ["* * * * *"]
+
 [vars]
 ENVIRONMENT = "development"
 AWS_REGION = "ap-northeast-1"
@@ -47,6 +54,13 @@ queue = "mivra-send-queue-staging"
 max_batch_size = 10
 max_batch_timeout = 5
 
+[[env.staging.queues.producers]]
+binding = "SEND_QUEUE"
+queue = "mivra-send-queue-staging"
+
+[env.staging.triggers]
+crons = ["* * * * *"]
+
 # Production Environment
 [env.production]
 name = "mivra-sender-production"
@@ -68,3 +82,10 @@ bucket_name = "mivra-mail-data-prod"
 queue = "mivra-send-queue-prod"
 max_batch_size = 10
 max_batch_timeout = 5
+
+[[env.production.queues.producers]]
+binding = "SEND_QUEUE"
+queue = "mivra-send-queue-prod"
+
+[env.production.triggers]
+crons = ["* * * * *"]

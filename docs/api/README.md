@@ -27,7 +27,10 @@ tenants, every other role is confined to the tenant in its session.
   mailbox of their tenant (`member_role: null` when not a member); others get their
   memberships.
 - `GET /api/v1/mailboxes/:id/messages?folder=inbox&limit=50&before=...` — Message list.
-  - `q=` searches every folder (subject or From address/display name).
+  - `q=` searches every folder (subject, or any of From/To/Cc/Bcc address and
+    display name). Terms are ANDed; `from:`, `to:`, `cc:`, and `subject:` narrow
+    a term to one field, and double quotes keep a phrase together. At most 8
+    terms of 100 characters each are used.
   - `unread=1` returns only unread messages; `starred=1` only starred ones.
   - `has_attachment=1` returns only messages with non-inline attachments.
   - `after=` / `until=` bound the placement time (ISO date-time; `after`
@@ -41,6 +44,26 @@ tenants, every other role is confined to the tenant in its session.
   (usable as `from` when sending).
 - `GET /api/v1/mailboxes/:id/contacts?q=` — Recipient suggestions (the user's address
   book merged with the tenant's mail history, at most 20).
+
+## Labels & filters
+
+- `GET /api/v1/mailboxes/:id/labels` — `{ items: [{ id, name, color, message_count }] }`.
+- `POST /api/v1/mailboxes/:id/labels` — `{ name, color? }` (owner/tenant admin).
+- `PATCH /api/v1/mailboxes/:id/labels/:labelId` — `{ name?, color? }` rename or
+  recolor (duplicate names are rejected).
+- `DELETE /api/v1/mailboxes/:id/labels/:labelId` — deletes the label and its links.
+- `PUT /api/v1/mailboxes/:id/messages/:mailboxMessageId/labels` — `{ labelIds }`
+  replaces the label set on one message.
+- `GET /api/v1/mailboxes/:id/filters` — inbound rules (owner/tenant admin).
+- `POST /api/v1/mailboxes/:id/filters` — `{ field: from|to|subject, value,
+  labelId?, moveTo?: inbox|archive|junk, isStarred?, isRead? }`; at least one action.
+- `PATCH /api/v1/mailboxes/:id/filters/:filterId` — partial update of the same
+  fields plus `enabled: false` to pause a rule without deleting it.
+- `DELETE /api/v1/mailboxes/:id/filters/:filterId` — removes the rule.
+
+Filters run in the parser after the MIME metadata is stored. A rule that moves mail
+to `archive` or `junk` also suppresses the new-mail push notification. Existing
+messages are not re-evaluated.
 
 ## Messages
 
@@ -56,6 +79,9 @@ tenants, every other role is confined to the tenant in its session.
 - `PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` — Per-message update:
   `is_read`, `is_starred` (boolean or 0/1) and/or `folder`
   (`inbox|sent|drafts|trash|junk|archive`).
+- `GET /api/v1/mailboxes/:id/messages/:mailboxMessageId/raw` — Downloads the original
+  RFC 5322 message (`message/rfc822`, `.eml`) from R2. Used by the reader's
+  元のメール button and the bulk export CLI (`tools/export`).
 - `DELETE /api/v1/mailboxes/:id/messages/:mailboxMessageId` — Permanently deletes a
   message that is **already in the trash** (otherwise 400). When no other mailbox
   references the message, its R2 objects are removed too.
@@ -108,6 +134,29 @@ tenants, every other role is confined to the tenant in its session.
 - `PATCH /api/v1/contacts/:id` — `{ email?, name? }` (unknown/foreign → 404,
   duplicate email → 400).
 - `DELETE /api/v1/contacts/:id` — Removes one of the current user's contacts.
+
+## Workflow integrations (n8n / Zapier / Make)
+
+API tokens and webhooks let a workflow tool react to incoming mail and call the
+REST API. See **[workflows.md](./workflows.md)** for the full guide. Summary:
+
+- `GET /api/v1/workflow/tokens` — List tokens (never returns the token or hash).
+- `POST /api/v1/workflow/tokens` — `{ name, expiresAt? }`. The plaintext token is
+  returned **once**; only its SHA-256 hash is stored. Tenant admin only.
+- `DELETE /api/v1/workflow/tokens/:tokenId` — Revoke.
+- `- Any endpoint accepts `Authorization: Bearer mvw_…` in place of the session
+  cookie. The token acts as its creator (same role and mailbox memberships).
+- `GET /api/v1/mailboxes/:id/webhooks` — List webhooks (`hasSecret`, never the secret).
+- `POST /api/v1/mailboxes/:id/webhooks` — `{ url, events?, secret?, description? }`.
+  `https` required in production; `http` is allowed for local testing.
+- `PATCH /api/v1/mailboxes/:id/webhooks/:webhookId` — Update; `enabled:false` pauses.
+- `DELETE /api/v1/mailboxes/:id/webhooks/:webhookId` — Remove.
+- `GET /api/v1/mailboxes/:id/webhooks/:webhookId/deliveries` — Last 20 attempts.
+
+Webhooks receive a metadata-only `message.received` POST (no body/attachments)
+with an optional `X-Mivra-Signature: sha256=<hex>`. A filter that archives or
+junks a message suppresses the webhook. After 10 consecutive failures the
+webhook disables itself; it never blocks inbound mail.
 
 ## Web Push
 

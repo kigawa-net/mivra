@@ -4,6 +4,7 @@ import { api, type User, type Mailbox as MailboxInfo } from './api/client';
 import { Mailbox } from './components/Mailbox';
 import { Icon } from './components/Icon';
 import { ContactBook } from './components/ContactBook';
+import { ThemeToggle } from './components/ThemeToggle';
 import { initialOf } from './format';
 import { useResource } from './hooks/useResource';
 import { useSession } from './hooks/useSession';
@@ -35,15 +36,20 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const displayName = user?.name || user?.email || '';
   return <div className="app">
+    {user && <a className="skip-link" href="#mail-content">メール本文へスキップ</a>}
     <header className="app-header">
       <Link to="/" className="brand"><span className="brand-mark">m</span>mivra<span className="brand-caption">MAIL WORKSPACE</span></Link>
-      {user && <div className="account">
-        <span className="account-name"><strong>{displayName}</strong>{user.name && <small>{user.email}</small>}</span>
-        <button type="button" className="icon-button" onClick={() => setSettingsOpen((open) => !open)} aria-expanded={settingsOpen} title="設定" aria-label="設定"><Icon name="settings" size={15} /></button>
-        <span className="avatar" aria-hidden="true">{initialOf(displayName)}</span>
-        <button onClick={() => void logout()} title="ログアウト"><Icon name="logout" size={15} /><span className="sr-only">ログアウト</span></button>
-      </div>}
+      <div className="header-actions">
+        <ThemeToggle />
+        {user && <div className="account">
+          <span className="account-name"><strong>{displayName}</strong>{user.name && <small>{user.email}</small>}</span>
+          <button type="button" className="icon-button" onClick={() => setSettingsOpen((open) => !open)} aria-expanded={settingsOpen} title="設定" aria-label="設定"><Icon name="settings" size={15} /></button>
+          <span className="avatar" aria-hidden="true">{initialOf(displayName)}</span>
+          <button onClick={() => void logout()} title="ログアウト"><Icon name="logout" size={15} /><span className="sr-only">ログアウト</span></button>
+        </div>}
+      </div>
     </header>
+
     {settingsOpen && user && <section className="settings-panel" aria-label="設定">
       <div className="settings-head"><h2>設定</h2><button type="button" onClick={() => setSettingsOpen(false)} aria-label="閉じる"><Icon name="close" size={15} /></button></div>
       <form onSubmit={(event) => {

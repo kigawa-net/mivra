@@ -4,13 +4,50 @@ import { generateUuidV7, NotFoundError, ForbiddenError, ValidationError, RateLim
 import { canReadMailbox, canSendMailbox, canManageMailbox, canAccessTenant, serializeSessionCookie } from '@mivra/auth';
 import { StorageKeys, getR2ObjectText, putR2Object } from '@mivra/storage';
 import { requireAuth } from './middleware/auth.js';
+import { handleWorkflowRequest } from './workflow-routes.js';
 import { buildOutboundMime, parseAttachments } from './send-mime.js';
+import { parseEmailAddress, sanitizeEmailHtml, parseSearchQuery } from '@mivra/mail';
+
+/**
+ * Authenticate a request with the session cookie, or with a workflow bearer
+ * token (`Authorization: Bearer mvw_…`) so n8n / Zapier / Make can call the API.
+ * A token reuses its issuer's role and mailbox memberships; no privilege is
+ * granted beyond what that user already has.
+ */
+export function authenticate(request: Request, env: Env) {
+  return requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET, {
+    db: env.DB,
+    allowWorkflowToken: true,
+  });
+}
 
 /** Sends allowed per mailbox in a rolling hour. */
 const SEND_RATE_LIMIT_PER_HOUR = 100;
 /** Queue delay that gives the sender an undo window. */
 const SEND_UNDO_SECONDS = 10;
-import { parseEmailAddress } from '@mivra/mail';
+/** Largest accepted draft body (plain text and HTML are each capped by this). */
+const MAX_DRAFT_BODY_LENGTH = 512 * 1024;
+/** How far ahead a message may be scheduled. */
+const MAX_SCHEDULE_DAYS = 365;
+
+/** Validate an optional `scheduledAt` and normalize it to ISO. */
+function parseScheduledAt(value: unknown): string | null {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string') {
+    throw new ValidationError('scheduledAt', 'scheduledAt must be an ISO date-time');
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    throw new ValidationError('scheduledAt', 'scheduledAt must be an ISO date-time');
+  }
+  if (date.getTime() <= Date.now() + 30_000) {
+    throw new ValidationError('scheduledAt', 'scheduledAt must be at least 30 seconds in the future');
+  }
+  if (date.getTime() > Date.now() + MAX_SCHEDULE_DAYS * 24 * 60 * 60 * 1000) {
+    throw new ValidationError('scheduledAt', 'scheduledAt is too far in the future');
+  }
+  return date.toISOString();
+}
 
 /** Resolve the From address for a send/draft: mailbox address or one of its aliases. */
 async function resolveFromAddress(
@@ -101,7 +138,7 @@ async function purgePlacement(
 }
 
 /** Validates the shape of a draft payload. Recipients may be empty for a draft. */
-function draftFields(body: Record<string, unknown>): { to: string[]; cc: string[]; bcc: string[]; subject: string; text: string } {
+function draftFields(body: Record<string, unknown>): { to: string[]; cc: string[]; bcc: string[]; subject: string; text: string; html?: string } {
   const list = (value: unknown, field: string): string[] => {
     if (value === undefined) return [];
     if (!Array.isArray(value) || value.some((item) => typeof item !== 'string' || !item.trim())) {
@@ -117,7 +154,19 @@ function draftFields(body: Record<string, unknown>): { to: string[]; cc: string[
   if (typeof text !== 'string') {
     throw new ValidationError('text', 'text must be a string');
   }
-  return { to: list(body.to, 'to'), cc: list(body.cc, 'cc'), bcc: list(body.bcc, 'bcc'), subject, text };
+  if (text.length > MAX_DRAFT_BODY_LENGTH) {
+    throw new ValidationError('text', 'text is too large');
+  }
+  const rawHtml = body.html;
+  if (rawHtml !== undefined && typeof rawHtml !== 'string') {
+    throw new ValidationError('html', 'html must be a string');
+  }
+  if (typeof rawHtml === 'string' && rawHtml.length > MAX_DRAFT_BODY_LENGTH) {
+    throw new ValidationError('html', 'html is too large');
+  }
+  const sanitized = rawHtml === undefined ? undefined : sanitizeEmailHtml(rawHtml);
+  const html = sanitized && sanitized.trim() ? sanitized : undefined;
+  return { to: list(body.to, 'to'), cc: list(body.cc, 'cc'), bcc: list(body.bcc, 'bcc'), subject, text, html };
 }
 
 /** Draft threading: keep the Message-ID a reply targets, when the composer sends one. */
@@ -231,9 +280,15 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       }, database === 'ok' ? 200 : 503);
     }
 
+    // Workflow integrations (n8n / Zapier / Make): tokens and webhooks.
+    {
+      const workflowResponse = await handleWorkflowRequest(request, env, authenticate);
+      if (workflowResponse) return workflowResponse;
+    }
+
     // 1. Current user profile: GET /api/v1/me
     if (path === '/api/v1/me' && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const user = await queries.findUserById(env.DB, session.userId);
       if (!user) {
         throw new NotFoundError('User', session.userId);
@@ -249,7 +304,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       });
     }
     if (path === '/api/v1/me' && method === 'PATCH') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const payload: unknown = await request.json().catch(() => null);
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
         throw new ValidationError('body', 'Request body must be a JSON object');
@@ -266,7 +321,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     //    A tenant_admin sees every mailbox of their tenant (same-tenant access is already
     //    allowed by canReadMailbox), everyone else sees only their memberships.
     if (path === '/api/v1/mailboxes' && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxes = session.role === 'tenant_admin' && session.tenantId
         ? await queries.getMailboxesForTenantUser(env.DB, session.tenantId, session.userId)
         : await queries.getMailboxesForUser(env.DB, session.userId);
@@ -276,7 +331,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3. Mailbox messages list: GET /api/v1/mailboxes/:id/messages
     const mailboxMessagesMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/messages$/);
     if (mailboxMessagesMatch && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxId = mailboxMessagesMatch[1];
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -295,8 +350,16 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       const folder = url.searchParams.get('folder') ?? 'inbox';
       const limit = Math.min(parseInt(url.searchParams.get('limit') ?? '50', 10), 100);
       const before = url.searchParams.get('before') ?? undefined;
-      // Trim and cap so a pathological query cannot blow up the LIKE pattern.
-      const search = (url.searchParams.get('q') ?? '').trim().slice(0, 100) || undefined;
+      // Parse `q` into field terms (`from:`, `to:`, `cc:`, `subject:` + free text).
+      // The parser caps term count/length so a pathological query stays bounded.
+      const searchTerms = parseSearchQuery(url.searchParams.get('q') ?? '');
+      const requestedLabel = (url.searchParams.get('label') ?? '').trim() || undefined;
+      const labelId = requestedLabel
+        ? (await queries.findLabel(env.DB, mailboxId, requestedLabel, mailbox.tenant_id))?.id
+        : undefined;
+      if (requestedLabel && !labelId) {
+        throw new ValidationError('label', 'Unknown label');
+      }
       const unreadOnly = url.searchParams.get('unread') === '1';
       const starredOnly = url.searchParams.get('starred') === '1';
       const hasAttachmentOnly = url.searchParams.get('has_attachment') === '1';
@@ -317,7 +380,8 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         folder,
         limit: limit + 1,
         beforeCreatedAt: before,
-        search,
+        searchTerms,
+        labelId,
         unreadOnly,
         starredOnly,
         hasAttachmentOnly,
@@ -331,7 +395,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
 
     // 3a0. Bulk mark messages read/unread: PATCH /api/v1/mailboxes/:id/messages
     if (mailboxMessagesMatch && method === 'PATCH') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxId = mailboxMessagesMatch[1];
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -367,7 +431,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3a. Unread counts per folder: GET /api/v1/mailboxes/:id/counts
     const countsMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/counts$/);
     if (countsMatch && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxId = countsMatch[1];
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -386,13 +450,389 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       for (const row of await queries.countUnreadByFolder(env.DB, mailboxId)) {
         counts[row.folder] = row.count;
       }
+      const scheduled = await queries.countScheduledSendJobs(env.DB, mailboxId, mailbox.tenant_id);
+      if (scheduled > 0) counts.scheduled = scheduled;
       return successResponse(counts);
+    }
+
+    // 3a1. Scheduled sends: GET /api/v1/mailboxes/:id/scheduled
+    const scheduledMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/scheduled$/);
+    if (scheduledMatch && method === 'GET') {
+      const session = await authenticate(request, env);
+      const mailboxId = scheduledMatch[1];
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canReadMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+
+      const items = await queries.listScheduledSendJobs(env.DB, mailboxId, mailbox.tenant_id);
+      return successResponse({ items });
+    }
+
+    // 3a2. Labels: GET/POST /api/v1/mailboxes/:id/labels
+    const labelsMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/labels$/);
+    if (labelsMatch && (method === 'GET' || method === 'POST')) {
+      const session = await authenticate(request, env);
+      const mailboxId = labelsMatch[1];
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canReadMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+
+      if (method === 'GET') {
+        return successResponse({ items: await queries.listLabels(env.DB, mailboxId, mailbox.tenant_id) });
+      }
+
+      if (!canManageMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have permission to manage labels.');
+      }
+      const payload: unknown = await request.json().catch(() => null);
+      const body = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? payload as Record<string, unknown>
+        : {};
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      if (!name || name.length > 50) {
+        throw new ValidationError('name', 'name must be 1-50 characters');
+      }
+      const color = typeof body.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.color)
+        ? body.color
+        : '#4f7cff';
+      const existing = await queries.listLabels(env.DB, mailboxId, mailbox.tenant_id);
+      if (existing.some((label) => label.name.toLowerCase() === name.toLowerCase())) {
+        throw new ValidationError('name', 'This label already exists');
+      }
+      const id = generateUuidV7();
+      const now = new Date().toISOString();
+      await queries.insertLabel(env.DB, {
+        id, tenant_id: mailbox.tenant_id, mailbox_id: mailboxId, name, color, created_at: now,
+      });
+      return successResponse({ id, name, color, message_count: 0 }, 201);
+    }
+
+    // 3a3. Edit a label: PATCH /api/v1/mailboxes/:id/labels/:labelId
+    const labelMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/labels\/([^/]+)$/);
+    if (labelMatch && method === 'PATCH') {
+      const session = await authenticate(request, env);
+      const [, mailboxId, labelId] = labelMatch;
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canManageMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have permission to manage labels.');
+      }
+      const existing = await queries.findLabel(env.DB, mailboxId, labelId, mailbox.tenant_id);
+      if (!existing) {
+        throw new NotFoundError('Label', labelId);
+      }
+
+      const payload: unknown = await request.json().catch(() => null);
+      const body = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? payload as Record<string, unknown>
+        : {};
+      const updates: { name?: string; color?: string } = {};
+      if (body.name !== undefined) {
+        const name = typeof body.name === 'string' ? body.name.trim() : '';
+        if (!name || name.length > 50) {
+          throw new ValidationError('name', 'name must be 1-50 characters');
+        }
+        const labels = await queries.listLabels(env.DB, mailboxId, mailbox.tenant_id);
+        if (labels.some((label) => label.id !== labelId && label.name.toLowerCase() === name.toLowerCase())) {
+          throw new ValidationError('name', 'This label already exists');
+        }
+        updates.name = name;
+      }
+      if (body.color !== undefined) {
+        if (typeof body.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(body.color)) {
+          throw new ValidationError('color', 'color must be a hex value like #4f7cff');
+        }
+        updates.color = body.color;
+      }
+      if (Object.keys(updates).length === 0) {
+        throw new ValidationError('body', 'No updatable fields');
+      }
+      await queries.updateLabel(env.DB, mailboxId, labelId, mailbox.tenant_id, updates);
+      return successResponse({ id: labelId, ...updates });
+    }
+
+    // 3a3. Delete a label: DELETE /api/v1/mailboxes/:id/labels/:labelId
+    if (labelMatch && method === 'DELETE') {
+      const session = await authenticate(request, env);
+      const [, mailboxId, labelId] = labelMatch;
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canManageMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have permission to manage labels.');
+      }
+      if (!await queries.findLabel(env.DB, mailboxId, labelId, mailbox.tenant_id)) {
+        throw new NotFoundError('Label', labelId);
+      }
+      await queries.deleteLabel(env.DB, mailboxId, labelId, mailbox.tenant_id);
+      return successResponse({ id: labelId });
+    }
+
+    // 3a4. Replace the labels of one message: PUT /api/v1/mailboxes/:id/messages/:messageId/labels
+    const messageLabelsMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/messages\/([^/]+)\/labels$/);
+    if (messageLabelsMatch && method === 'PUT') {
+      const session = await authenticate(request, env);
+      const [, mailboxId, messageRowId] = messageLabelsMatch;
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canReadMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const row = await queries.findMailboxMessage(env.DB, mailboxId, messageRowId);
+      if (!row) {
+        throw new NotFoundError('Message', messageRowId);
+      }
+
+      const payload: unknown = await request.json().catch(() => null);
+      const body = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? payload as Record<string, unknown>
+        : {};
+      if (!Array.isArray(body.labelIds) || body.labelIds.length > 50) {
+        throw new ValidationError('labelIds', 'labelIds must be an array of at most 50 ids');
+      }
+      const labelIds = Array.from(new Set(body.labelIds.filter((value): value is string => typeof value === 'string')));
+      for (const labelId of labelIds) {
+        if (!await queries.findLabel(env.DB, mailboxId, labelId, mailbox.tenant_id)) {
+          throw new ValidationError('labelIds', 'Unknown label');
+        }
+      }
+      await queries.setMessageLabels(env.DB, row.id, labelIds, new Date().toISOString());
+      return successResponse({ id: row.id, labelIds });
+    }
+
+    // 3a5. Simple inbound filters: GET/POST /api/v1/mailboxes/:id/filters
+    const filtersMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/filters$/);
+    if (filtersMatch && (method === 'GET' || method === 'POST')) {
+      const session = await authenticate(request, env);
+      const mailboxId = filtersMatch[1];
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canManageMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have permission to manage filters.');
+      }
+
+      if (method === 'GET') {
+        return successResponse({ items: await queries.listMailFilters(env.DB, mailboxId, mailbox.tenant_id) });
+      }
+
+      const payload: unknown = await request.json().catch(() => null);
+      const body = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? payload as Record<string, unknown>
+        : {};
+      const field = body.field;
+      if (field !== 'from' && field !== 'to' && field !== 'subject') {
+        throw new ValidationError('field', 'field must be from, to or subject');
+      }
+      const value = typeof body.value === 'string' ? body.value.trim() : '';
+      if (!value || value.length > 200) {
+        throw new ValidationError('value', 'value must be 1-200 characters');
+      }
+      let labelId: string | null = null;
+      if (body.labelId !== undefined && body.labelId !== null) {
+        if (typeof body.labelId !== 'string' || !await queries.findLabel(env.DB, mailboxId, body.labelId, mailbox.tenant_id)) {
+          throw new ValidationError('labelId', 'Unknown label');
+        }
+        labelId = body.labelId;
+      }
+      let moveTo: 'inbox' | 'archive' | 'junk' | null = null;
+      if (body.moveTo !== undefined && body.moveTo !== null) {
+        if (body.moveTo !== 'inbox' && body.moveTo !== 'archive' && body.moveTo !== 'junk') {
+          throw new ValidationError('moveTo', 'moveTo must be inbox, archive or junk');
+        }
+        moveTo = body.moveTo;
+      }
+      const isStarred = body.isStarred === true || body.isStarred === 1 ? 1 : 0;
+      const isRead = body.isRead === true || body.isRead === 1 ? 1 : 0;
+      if (!labelId && !moveTo && !isStarred && !isRead) {
+        throw new ValidationError('body', 'A filter needs at least one action');
+      }
+      const id = generateUuidV7();
+      const createdAt = new Date().toISOString();
+      await queries.insertMailFilter(env.DB, {
+        id, tenant_id: mailbox.tenant_id, mailbox_id: mailboxId, field, value,
+        label_id: labelId, move_to: moveTo, is_starred: isStarred, is_read: isRead,
+        enabled: 1, created_at: createdAt,
+      });
+      return successResponse({ id }, 201);
+    }
+
+    // 3a6. Edit a filter: PATCH /api/v1/mailboxes/:id/filters/:filterId
+    const filterUpdateMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/filters\/([^/]+)$/);
+    if (filterUpdateMatch && method === 'PATCH') {
+      const session = await authenticate(request, env);
+      const [, mailboxId, filterId] = filterUpdateMatch;
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canManageMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have permission to manage filters.');
+      }
+      const existing = (await queries.listMailFilters(env.DB, mailboxId, mailbox.tenant_id))
+        .find((filter) => filter.id === filterId);
+      if (!existing) {
+        throw new NotFoundError('Filter', filterId);
+      }
+
+      const payload: unknown = await request.json().catch(() => null);
+      const body = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? payload as Record<string, unknown>
+        : {};
+      const updates: {
+        field?: 'from' | 'to' | 'subject';
+        value?: string;
+        label_id?: string | null;
+        move_to?: 'inbox' | 'archive' | 'junk' | null;
+        is_starred?: number;
+        is_read?: number;
+        enabled?: number;
+      } = {};
+      const merged = { ...existing };
+
+      if (body.field !== undefined) {
+        if (body.field !== 'from' && body.field !== 'to' && body.field !== 'subject') {
+          throw new ValidationError('field', 'field must be from, to or subject');
+        }
+        updates.field = body.field;
+        merged.field = body.field;
+      }
+      if (body.value !== undefined) {
+        if (typeof body.value !== 'string' || !body.value.trim() || body.value.trim().length > 200) {
+          throw new ValidationError('value', 'value must be 1-200 characters');
+        }
+        updates.value = body.value.trim();
+        merged.value = updates.value;
+      }
+      if (body.labelId !== undefined) {
+        if (body.labelId === null) {
+          updates.label_id = null;
+          merged.label_id = null;
+        } else if (typeof body.labelId === 'string' && await queries.findLabel(env.DB, mailboxId, body.labelId, mailbox.tenant_id)) {
+          updates.label_id = body.labelId;
+          merged.label_id = body.labelId;
+        } else {
+          throw new ValidationError('labelId', 'Unknown label');
+        }
+      }
+      if (body.moveTo !== undefined) {
+        if (body.moveTo === null) {
+          updates.move_to = null;
+          merged.move_to = null;
+        } else if (body.moveTo === 'inbox' || body.moveTo === 'archive' || body.moveTo === 'junk') {
+          updates.move_to = body.moveTo;
+          merged.move_to = body.moveTo;
+        } else {
+          throw new ValidationError('moveTo', 'moveTo must be inbox, archive or junk');
+        }
+      }
+      for (const flag of ['isStarred', 'isRead'] as const) {
+        const raw = body[flag];
+        if (raw === undefined) continue;
+        if (raw !== true && raw !== false && raw !== 1 && raw !== 0) {
+          throw new ValidationError(flag, 'must be a boolean');
+        }
+        const column = flag === 'isStarred' ? 'is_starred' : 'is_read';
+        const value = raw === true || raw === 1 ? 1 : 0;
+        updates[column] = value;
+        merged[column] = value;
+      }
+      if (body.enabled !== undefined) {
+        if (body.enabled !== true && body.enabled !== false && body.enabled !== 1 && body.enabled !== 0) {
+          throw new ValidationError('enabled', 'must be a boolean');
+        }
+        updates.enabled = body.enabled === true || body.enabled === 1 ? 1 : 0;
+        merged.enabled = updates.enabled;
+      }
+      if (Object.keys(updates).length === 0) {
+        throw new ValidationError('body', 'No updatable fields');
+      }
+      if (!merged.label_id && !merged.move_to && !merged.is_starred && !merged.is_read) {
+        throw new ValidationError('body', 'A filter needs at least one action');
+      }
+
+      await queries.updateMailFilter(env.DB, mailboxId, filterId, mailbox.tenant_id, updates);
+      return successResponse({ id: filterId });
+    }
+
+    // 3a6. Delete a filter: DELETE /api/v1/mailboxes/:id/filters/:filterId
+    const filterMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/filters\/([^/]+)$/);
+    if (filterMatch && method === 'DELETE') {
+      const session = await authenticate(request, env);
+      const [, mailboxId, filterId] = filterMatch;
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canManageMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have permission to manage filters.');
+      }
+      const existing = await queries.listMailFilters(env.DB, mailboxId, mailbox.tenant_id);
+      if (!existing.some((filter) => filter.id === filterId)) {
+        throw new NotFoundError('Filter', filterId);
+      }
+      await queries.deleteMailFilter(env.DB, mailboxId, filterId, mailbox.tenant_id);
+      return successResponse({ id: filterId });
     }
 
     // 3a1. Aliases usable as From: GET /api/v1/mailboxes/:id/aliases
     const mailboxAliasesMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/aliases$/);
     if (mailboxAliasesMatch && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxId = mailboxAliasesMatch[1];
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -413,7 +853,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3a2. Mark every unread message in a folder as read: POST /api/v1/mailboxes/:id/read-all
     const readAllMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/read-all$/);
     if (readAllMatch && method === 'POST') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxId = readAllMatch[1];
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -443,7 +883,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3a3. Recipient suggestions from the tenant's mail history: GET /api/v1/mailboxes/:id/contacts?q=
     const contactsMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/contacts$/);
     if (contactsMatch && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxId = contactsMatch[1];
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -481,7 +921,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
 
     // 2b. Personal address book: GET/POST /api/v1/contacts, DELETE /api/v1/contacts/:id
     if (path === '/api/v1/contacts' && (method === 'GET' || method === 'POST')) {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       if (method === 'GET') {
         const query = (url.searchParams.get('q') ?? '').trim().slice(0, 100) || undefined;
         return successResponse(await queries.listContacts(env.DB, session.userId, query, 100));
@@ -517,12 +957,12 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     }
     const contactMatch = path.match(/^\/api\/v1\/contacts\/([^/]+)$/);
     if (contactMatch && method === 'DELETE') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       await queries.deleteContact(env.DB, contactMatch[1], session.userId);
       return successResponse({ id: contactMatch[1] });
     }
     if (contactMatch && method === 'PATCH') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const existing = await queries.findContactById(env.DB, contactMatch[1], session.userId);
       if (!existing) {
         throw new NotFoundError('Contact', contactMatch[1]);
@@ -559,7 +999,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3b. Update a message inside a mailbox: PATCH /api/v1/mailboxes/:mailboxId/messages/:id
     const mailboxMessageMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/messages\/([^/]+)$/);
     if (mailboxMessageMatch && method === 'PATCH') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const [, mailboxId, messageRowId] = mailboxMessageMatch;
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -584,7 +1024,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         throw new ValidationError('body', 'Request body must be a JSON object');
       }
       const body = payload as Record<string, unknown>;
-      const updates: { is_read?: boolean; is_starred?: boolean; folder?: string } = {};
+      const updates: { is_read?: boolean; is_starred?: boolean; folder?: string; snoozed_until?: string | null } = {};
       for (const flag of ['is_read', 'is_starred'] as const) {
         if (body[flag] === undefined) continue;
         if (body[flag] === true || body[flag] === 1) updates[flag] = true;
@@ -598,6 +1038,29 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         }
         updates.folder = body.folder;
       }
+      if (body.snoozed_until !== undefined) {
+        if (body.snoozed_until === null) {
+          updates.snoozed_until = null;
+        } else {
+          if (typeof body.snoozed_until !== 'string') {
+            throw new ValidationError('snoozed_until', 'snoozed_until must be an ISO date-time or null');
+          }
+          const until = new Date(body.snoozed_until);
+          if (Number.isNaN(until.getTime())) {
+            throw new ValidationError('snoozed_until', 'snoozed_until must be an ISO date-time');
+          }
+          if (until.getTime() <= Date.now()) {
+            throw new ValidationError('snoozed_until', 'snoozed_until must be in the future');
+          }
+          if (until.getTime() > Date.now() + 365 * 24 * 60 * 60 * 1000) {
+            throw new ValidationError('snoozed_until', 'snoozed_until is too far in the future');
+          }
+          if (row.folder === 'drafts' || row.folder === 'trash') {
+            throw new ValidationError('snoozed_until', 'Drafts and trashed messages cannot be snoozed');
+          }
+          updates.snoozed_until = until.toISOString();
+        }
+      }
       if (Object.keys(updates).length === 0) {
         throw new ValidationError('body', 'No updatable fields');
       }
@@ -608,7 +1071,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
 
     // 3c. Permanently delete a trashed message: DELETE /api/v1/mailboxes/:mailboxId/messages/:id
     if (mailboxMessageMatch && method === 'DELETE') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const [, mailboxId, messageRowId] = mailboxMessageMatch;
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -639,7 +1102,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3d. Empty the trash of one mailbox: POST /api/v1/mailboxes/:mailboxId/trash/empty
     const trashEmptyMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/trash\/empty$/);
     if (trashEmptyMatch && method === 'POST') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxId = trashEmptyMatch[1];
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -699,7 +1162,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3d2. Vacation auto-reply settings: GET/PATCH /api/v1/mailboxes/:id/auto-reply
     const autoReplyMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/auto-reply$/);
     if (autoReplyMatch && (method === 'GET' || method === 'PATCH')) {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxId = autoReplyMatch[1];
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -759,7 +1222,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 3e. Drafts: POST /api/v1/mailboxes/:id/drafts (create), PATCH .../drafts/:mailboxMessageId (update)
     const draftCreateMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/drafts$/);
     if (draftCreateMatch && method === 'POST') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxId = draftCreateMatch[1];
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -786,7 +1249,9 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       const id = generateUuidV7();
       const mailboxMessageId = generateUuidV7();
       const now = new Date().toISOString();
-      const size = new TextEncoder().encode(fields.text).length + attachmentBytes;
+      const size = new TextEncoder().encode(fields.text).length
+        + new TextEncoder().encode(fields.html ?? '').length
+        + attachmentBytes;
 
       await putR2Object(
         env.MAIL_STORAGE,
@@ -794,6 +1259,14 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         fields.text,
         { contentType: 'text/plain; charset=utf-8' }
       );
+      if (fields.html) {
+        await putR2Object(
+          env.MAIL_STORAGE,
+          StorageKeys.messageBodyHtml(mailbox.tenant_id, id),
+          fields.html,
+          { contentType: 'text/html; charset=utf-8' }
+        );
+      }
       await queries.insertMessage(env.DB, {
         id,
         tenant_id: mailbox.tenant_id,
@@ -823,7 +1296,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
 
     const draftUpdateMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/drafts\/([^/]+)$/);
     if (draftUpdateMatch && method === 'PATCH') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const [, mailboxId, draftId] = draftUpdateMatch;
 
       const mailbox = await queries.findMailboxById(env.DB, mailboxId);
@@ -856,7 +1329,9 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       const inReplyTo = draftInReplyTo(payload as Record<string, unknown>);
       const draftAttachments = decodeAttachments((payload as Record<string, unknown>).attachments);
       const attachmentBytes = draftAttachments.reduce((total, attachment) => total + attachment.bytes.length, 0);
-      const size = new TextEncoder().encode(fields.text).length + attachmentBytes;
+      const size = new TextEncoder().encode(fields.text).length
+        + new TextEncoder().encode(fields.html ?? '').length
+        + attachmentBytes;
 
       await putR2Object(
         env.MAIL_STORAGE,
@@ -864,6 +1339,17 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         fields.text,
         { contentType: 'text/plain; charset=utf-8' }
       );
+      const draftHtmlKey = StorageKeys.messageBodyHtml(mailbox.tenant_id, message.id);
+      if (fields.html) {
+        await putR2Object(
+          env.MAIL_STORAGE,
+          draftHtmlKey,
+          fields.html,
+          { contentType: 'text/html; charset=utf-8' }
+        );
+      } else {
+        await env.MAIL_STORAGE.delete(draftHtmlKey);
+      }
       await queries.updateMessageSubjectAndSize(env.DB, message.id, fields.subject || null, size, inReplyTo);
       await clearDraftAttachments(env, mailbox.tenant_id, message.id);
       await storeDraftAttachments(env, mailbox.tenant_id, message.id, draftAttachments, new Date().toISOString());
@@ -880,7 +1366,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 4. Message details: GET /api/v1/messages/:id
     const messageDetailsMatch = path.match(/^\/api\/v1\/messages\/([^/]+)$/);
     if (messageDetailsMatch && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const messageId = messageDetailsMatch[1];
 
       const details = await queries.getMessageDetails(env.DB, messageId);
@@ -895,10 +1381,56 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       return successResponse(details);
     }
 
+    // 4a. Raw RFC 5322 message for export: GET /api/v1/mailboxes/:id/messages/:id/raw
+    const rawMessageMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/messages\/([^/]+)\/raw$/);
+    if (rawMessageMatch && method === 'GET') {
+      const session = await authenticate(request, env);
+      const [, mailboxId, messageRowId] = rawMessageMatch;
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canReadMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const row = await queries.findMailboxMessage(env.DB, mailboxId, messageRowId);
+      if (!row) {
+        throw new NotFoundError('Message', messageRowId);
+      }
+      const message = await queries.findMessageById(env.DB, row.message_id, mailbox.tenant_id);
+      if (!message) {
+        throw new NotFoundError('Message', row.message_id);
+      }
+      const object = await env.MAIL_STORAGE.get(message.r2_raw_key);
+      if (!object) {
+        throw new NotFoundError('Message body', row.message_id);
+      }
+
+      // Keep the subject in the download name, with an ASCII fallback for old clients.
+      const subject = (message.subject ?? '').trim() || 'message';
+      const asciiBase = subject
+        .replace(/[^\x20-\x7E]/g, '_')
+        .replace(/["\\/\r\n]/g, '_')
+        .slice(0, 80) || 'message';
+      return new Response(object.body, {
+        headers: {
+          'Content-Type': 'message/rfc822',
+          'Content-Disposition': `attachment; filename="${asciiBase}.eml"; filename*=UTF-8''${encodeURIComponent(`${subject}.eml`)}`,
+          'Content-Length': String(object.size ?? message.size_bytes),
+          'Cache-Control': 'private, no-store',
+        },
+      });
+    }
+
     // 5. Message body text / HTML: GET /api/v1/messages/:id/body
     const messageBodyMatch = path.match(/^\/api\/v1\/messages\/([^/]+)\/body$/);
     if (messageBodyMatch && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const messageId = messageBodyMatch[1];
 
       const details = await queries.getMessageDetails(env.DB, messageId);
@@ -926,7 +1458,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 5a2. Other messages in the same conversation: GET /api/v1/messages/:id/thread
     const threadMatch = path.match(/^\/api\/v1\/messages\/([^/]+)\/thread$/);
     if (threadMatch && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const messageId = threadMatch[1];
 
       const details = await queries.getMessageDetails(env.DB, messageId);
@@ -946,7 +1478,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 5a3. Raw header block: GET /api/v1/messages/:id/headers (diagnostics)
     const messageHeadersMatch = path.match(/^\/api\/v1\/messages\/([^/]+)\/headers$/);
     if (messageHeadersMatch && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const messageId = messageHeadersMatch[1];
 
       const details = await queries.getMessageDetails(env.DB, messageId);
@@ -968,7 +1500,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 5b. Attachment download: GET /api/v1/messages/:id/attachments/:attachmentId
     const attachmentMatch = path.match(/^\/api\/v1\/messages\/([^/]+)\/attachments\/([^/]+)$/);
     if (attachmentMatch && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const [, messageId, attachmentId] = attachmentMatch;
 
       const details = await queries.getMessageDetails(env.DB, messageId);
@@ -1004,7 +1536,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
 
     // 6. Send email request: POST /api/v1/messages/send
     if (path === '/api/v1/messages/send' && method === 'POST') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const payload: unknown = await request.json().catch(() => null);
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
         throw new ValidationError('body', 'Request body must be a JSON object');
@@ -1054,6 +1586,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       }
       const clientRequestId = body.clientRequestId ?? null;
       const now = new Date().toISOString();
+      const scheduledAt = parseScheduledAt(body.scheduledAt);
       let fromAddress = await resolveFromAddress(env.DB, mailbox, body.from);
 
       // When sending from a draft without an explicit `from`, keep the draft's From.
@@ -1102,23 +1635,27 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
         ses_message_id: null,
         retry_count: 0,
         error_message: null,
+        scheduled_at: scheduledAt,
+        enqueued_at: scheduledAt ? null : now,
         created_at: now,
         updated_at: now,
       });
 
-      try {
-        await env.SEND_QUEUE.send({
-          sendJobId,
-          tenantId: mailbox.tenant_id,
-          mailboxId: mailbox.id,
-          clientRequestId,
-          queuedAt: now,
-        }, { delaySeconds: SEND_UNDO_SECONDS });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown queue error';
-        console.error({ event: 'send_enqueue_failed', sendJobId, error: message });
-        await queries.updateSendJobStatus(env.DB, sendJobId, 'failed', null, message);
-        throw error;
+      if (!scheduledAt) {
+        try {
+          await env.SEND_QUEUE.send({
+            sendJobId,
+            tenantId: mailbox.tenant_id,
+            mailboxId: mailbox.id,
+            clientRequestId,
+            queuedAt: now,
+          }, { delaySeconds: SEND_UNDO_SECONDS });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Unknown queue error';
+          console.error({ event: 'send_enqueue_failed', sendJobId, error: message });
+          await queries.updateSendJobStatus(env.DB, sendJobId, 'failed', null, message);
+          throw error;
+        }
       }
 
       // Keep a copy in this mailbox's Sent folder. The message is already queued, so a
@@ -1223,8 +1760,9 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
           success: true,
           data: {
             sendJobId,
-            status: 'queued',
-            undoSeconds: SEND_UNDO_SECONDS,
+            status: scheduledAt ? 'scheduled' : 'queued',
+            undoSeconds: scheduledAt ? undefined : SEND_UNDO_SECONDS,
+            scheduledAt: scheduledAt ?? undefined,
           },
         },
         202
@@ -1234,7 +1772,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 6b. Undo a queued send: POST /api/v1/messages/send/:sendJobId/cancel
     const cancelMatch = path.match(/^\/api\/v1\/messages\/send\/([^/]+)\/cancel$/);
     if (cancelMatch && method === 'POST') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const sendJobId = cancelMatch[1];
 
       const job = await queries.findSendJobById(env.DB, sendJobId);
@@ -1293,7 +1831,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
 
     // 9. Web Push: register the current browser/device endpoint
     if (path === '/api/v1/push/subscriptions' && method === 'POST') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const payload: unknown = await request.json().catch(() => null);
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
         throw new ValidationError('body', 'Request body must be a JSON object');
@@ -1330,7 +1868,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
 
     // 10. Web Push: remove the current browser/device endpoint
     if (path === '/api/v1/push/subscriptions' && method === 'DELETE') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const payload: unknown = await request.json().catch(() => null);
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
         throw new ValidationError('body', 'Request body must be a JSON object');
@@ -1346,7 +1884,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     // 11. Web Push: newest inbox message across accessible mailboxes.
     // The service worker calls this when a push wakes it up (cookies included).
     if (path === '/api/v1/push/latest' && method === 'GET') {
-      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const session = await authenticate(request, env);
       const mailboxes = session.role === 'tenant_admin' && session.tenantId
         ? await queries.getMailboxesForTenantUser(env.DB, session.tenantId, session.userId)
         : await queries.getMailboxesForUser(env.DB, session.userId);

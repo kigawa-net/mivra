@@ -1,10 +1,12 @@
 import { Fragment } from 'react';
-import { highlightParts } from '../format';
+import { highlightPartsMany, searchNeedles } from '../format';
 
-/** Renders text with query matches wrapped in <mark>. */
+/** Renders text with the search terms wrapped in <mark>. */
 export function Highlight({ text, query }: { text: string; query?: string }) {
   if (!query?.trim()) return <>{text}</>;
-  return <>{highlightParts(text, query).map((part, index) => part.match
+  const needles = searchNeedles(query);
+  if (needles.length === 0) return <>{text}</>;
+  return <>{highlightPartsMany(text, needles).map((part, index) => part.match
     ? <mark key={index}>{part.text}</mark>
     : <Fragment key={index}>{part.text}</Fragment>)}</>;
 }

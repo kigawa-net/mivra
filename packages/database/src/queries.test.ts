@@ -58,7 +58,7 @@ describe('Database Queries', () => {
     const results = await queries.listMailboxMessages(mockDb, 'mbx-1', { folder: 'inbox', limit: 10, beforeCreatedAt: '2026-01-01T00:00:00.000Z' });
 
     expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('AND mm.created_at < ?'));
-    expect(mockBind).toHaveBeenCalledWith('mbx-1', 'inbox', '2026-01-01T00:00:00.000Z', 10);
+    expect(mockBind).toHaveBeenCalledWith('mbx-1', 'inbox', expect.any(String), '2026-01-01T00:00:00.000Z', 10);
     expect(results).toHaveLength(1);
     expect(results[0].subject).toBe('Test Subject');
   });
@@ -72,7 +72,7 @@ describe('Database Queries', () => {
     await queries.listMailboxMessages(mockDb, 'mbx-1', { folder: 'inbox', limit: 10, unreadOnly: true });
 
     expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('mm.is_read = 0'));
-    expect(mockBind).toHaveBeenCalledWith('mbx-1', 'inbox', 10);
+    expect(mockBind).toHaveBeenCalledWith('mbx-1', 'inbox', expect.any(String), 10);
   });
 
   it('filters starred-only mailbox messages and counts attachments', async () => {
@@ -85,7 +85,61 @@ describe('Database Queries', () => {
 
     expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('mm.is_starred = 1'));
     expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('AS attachment_count'));
-    expect(mockBind).toHaveBeenCalledWith('mbx-1', 'inbox', 10);
+    expect(mockBind).toHaveBeenCalledWith('mbx-1', 'inbox', expect.any(String), 10);
+  });
+
+  it('lists only active snoozes in the virtual snoozed folder', async () => {
+    const mockAll = vi.fn().mockResolvedValue({ results: [] });
+    const mockBind = vi.fn().mockReturnValue({ all: mockAll });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    await queries.listMailboxMessages(mockDb, 'mbx-1', { folder: 'snoozed', limit: 10 });
+
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('mm.snoozed_until IS NOT NULL'));
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('mm.snoozed_until > ?'));
+    expect(mockBind).toHaveBeenCalledWith('mbx-1', expect.any(String), 10);
+  });
+
+  it('sets a snooze timestamp', async () => {
+    const mockRun = vi.fn().mockResolvedValue({ success: true });
+    const mockBind = vi.fn().mockReturnValue({ run: mockRun });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    await queries.updateMailboxMessage(mockDb, 'mm-1', { snoozed_until: '2026-12-05T00:00:00.000Z' });
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('snoozed_until = ?'));
+    expect(mockBind).toHaveBeenCalledWith('2026-12-05T00:00:00.000Z', 'mm-1');
+  });
+
+  it('lists due scheduled jobs and claims them once', async () => {
+    const results = [{ id: 'job-1' }];
+    const all = vi.fn().mockResolvedValue({ results });
+    const run = vi.fn().mockResolvedValue({ meta: { changes: 1 } });
+    const bind = vi.fn().mockReturnValue({ all, run });
+    const prepare = vi.fn().mockReturnValue({ bind });
+    const mockDb = { prepare } as unknown as D1Database;
+
+    const jobs = await queries.listDueScheduledSendJobs(mockDb, '2026-12-04T00:00:00.000Z', 10);
+    expect(jobs).toEqual(results);
+    expect(prepare).toHaveBeenCalledWith(expect.stringContaining('enqueued_at IS NULL'));
+
+    expect(await queries.claimScheduledSendJob(mockDb, 'job-1', '2026-12-04T00:00:00.000Z')).toBe(true);
+    expect(prepare).toHaveBeenCalledWith(expect.stringContaining('enqueued_at = ?'));
+  });
+
+  it('lists scheduled sends with their subject and recipients', async () => {
+    const results = [{ id: 'job-1', scheduled_at: '2026-12-05T00:00:00.000Z', subject: 'later', recipients: 'a@example.com' }];
+    const all = vi.fn().mockResolvedValue({ results });
+    const first = vi.fn().mockResolvedValue({ count: 1 });
+    const bind = vi.fn().mockReturnValue({ all, first });
+    const prepare = vi.fn().mockReturnValue({ bind });
+    const mockDb = { prepare } as unknown as D1Database;
+
+    expect(await queries.listScheduledSendJobs(mockDb, 'mbx-1', 'tenant', 10)).toEqual(results);
+    expect(prepare).toHaveBeenCalledWith(expect.stringContaining('GROUP_CONCAT'));
+    expect(await queries.countScheduledSendJobs(mockDb, 'mbx-1', 'tenant')).toBe(1);
+    expect(prepare).toHaveBeenCalledWith(expect.stringContaining('COUNT(*)'));
   });
 
   it('stamps trashed_at when a message enters the trash and clears it when it leaves', async () => {
@@ -134,7 +188,7 @@ describe('Database Queries', () => {
     expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('mm.created_at >= ?'));
     expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('mm.created_at < ?'));
     expect(mockBind).toHaveBeenCalledWith(
-      'mbx-1', 'inbox', '2026-11-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z', 10,
+      'mbx-1', 'inbox', expect.any(String), '2026-11-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z', 10,
     );
   });
 
@@ -343,3 +397,122 @@ describe('Admin list without tenant', () => {
   });
 });
 
+
+describe('Labels and filters', () => {
+  it('lists labels with counts and replaces a message label set', async () => {
+    const labels = [{ id: 'label-1', name: '顧客', color: '#4f7cff', message_count: 2 }];
+    const mockAll = vi.fn().mockResolvedValue({ results: labels });
+    const mockRun = vi.fn().mockResolvedValue({ success: true });
+    const mockBind = vi.fn().mockReturnValue({ all: mockAll, run: mockRun, first: vi.fn() });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    expect(await queries.listLabels(mockDb, 'box-1', 'tenant-1')).toEqual(labels);
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('FROM labels l'));
+
+    await queries.setMessageLabels(mockDb, 'row-1', ['label-1', 'label-2'], 'now');
+    expect(mockPrepare).toHaveBeenCalledWith('DELETE FROM mailbox_message_labels WHERE mailbox_message_id = ?');
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('INSERT OR IGNORE INTO mailbox_message_labels'));
+    expect(mockRun).toHaveBeenCalledTimes(3);
+  });
+
+  it('lists enabled filters for the parser', async () => {
+    const filters = [{ id: 'f1', field: 'from', value: '@example.com' }];
+    const mockAll = vi.fn().mockResolvedValue({ results: filters });
+    const mockDb = {
+      prepare: vi.fn().mockReturnValue({ bind: vi.fn().mockReturnValue({ all: mockAll }) }),
+    } as unknown as D1Database;
+
+    expect(await queries.listEnabledMailFilters(mockDb, 'box-1')).toEqual(filters);
+    expect(mockAll).toHaveBeenCalled();
+  });
+});
+
+describe('Filter updates', () => {
+  it('writes only the supplied columns, scoped to the mailbox and tenant', async () => {
+    const mockRun = vi.fn().mockResolvedValue({ success: true });
+    const mockBind = vi.fn().mockReturnValue({ run: mockRun });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    await queries.updateMailFilter(mockDb, 'box-1', 'filter-1', 'tenant-1', {
+      value: '@example.com', enabled: 0,
+    });
+
+    expect(mockPrepare).toHaveBeenCalledWith(
+      'UPDATE mail_filters SET value = ?, enabled = ? WHERE id = ? AND mailbox_id = ? AND tenant_id = ?'
+    );
+    expect(mockBind).toHaveBeenCalledWith('@example.com', 0, 'filter-1', 'box-1', 'tenant-1');
+  });
+
+  it('does nothing when there is nothing to update', async () => {
+    const prepare = vi.fn();
+    const mockDb = { prepare } as unknown as D1Database;
+    await queries.updateMailFilter(mockDb, 'box-1', 'filter-1', 'tenant-1', {});
+    expect(prepare).not.toHaveBeenCalled();
+  });
+});
+
+describe('Label updates', () => {
+  it('updates the supplied label columns scoped to the mailbox', async () => {
+    const mockRun = vi.fn().mockResolvedValue({ success: true });
+    const mockBind = vi.fn().mockReturnValue({ run: mockRun });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    await queries.updateLabel(mockDb, 'box-1', 'label-1', 'tenant-1', { name: '取引先', color: '#d98324' });
+    expect(mockPrepare).toHaveBeenCalledWith(
+      'UPDATE labels SET name = ?, color = ? WHERE id = ? AND mailbox_id = ? AND tenant_id = ?'
+    );
+    expect(mockBind).toHaveBeenCalledWith('取引先', '#d98324', 'label-1', 'box-1', 'tenant-1');
+  });
+});
+
+describe('Structured search', () => {
+  function setup() {
+    const mockAll = vi.fn().mockResolvedValue({ results: [] });
+    const mockBind = vi.fn().mockReturnValue({ all: mockAll });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    return { mockDb: { prepare: mockPrepare } as unknown as D1Database, mockPrepare, mockBind };
+  }
+
+  it('matches free text against the subject or any address field', async () => {
+    const { mockDb, mockPrepare, mockBind } = setup();
+    await queries.listMailboxMessages(mockDb, 'mbx-1', { folder: 'inbox', limit: 10, search: '請求' });
+    const sql = mockPrepare.mock.calls[0][0] as string;
+    expect(sql).toContain("m.subject LIKE ? ESCAPE '\\'");
+    expect(sql).toContain('ma.type IN (?, ?, ?, ?, ?)');
+    expect(mockBind).toHaveBeenCalledWith('mbx-1', '%請求%', 'from', 'to', 'cc', 'bcc', 'reply_to', '%請求%', '%請求%', expect.any(String), 10);
+  });
+
+  it('narrows to a single address field', async () => {
+    const { mockDb, mockPrepare, mockBind } = setup();
+    await queries.listMailboxMessages(mockDb, 'mbx-1', {
+      folder: 'inbox', limit: 10,
+      searchTerms: [{ field: 'to', value: 'me@example.com' }, { field: 'subject', value: '請求' }],
+    });
+    const sql = mockPrepare.mock.calls[0][0] as string;
+    expect(sql).toContain('ma.type IN (?)');
+    expect(sql).toContain("m.subject LIKE ? ESCAPE '\\'");
+    expect(sql).not.toContain('(?, ?, ?, ?, ?)');
+    expect(mockBind).toHaveBeenCalledWith('mbx-1', 'to', '%me@example.com%', '%me@example.com%', '%請求%', expect.any(String), 10);
+  });
+
+  it('escapes LIKE wildcards in the term', async () => {
+    const { mockDb, mockBind } = setup();
+    await queries.listMailboxMessages(mockDb, 'mbx-1', {
+      folder: 'inbox', limit: 10, searchTerms: [{ field: 'subject', value: '100%' }],
+    });
+    expect(mockBind).toHaveBeenCalledWith('mbx-1', '%100\\%%', expect.any(String), 10);
+  });
+
+  it('spans folders when searching and hides snoozed mail', async () => {
+    const { mockDb, mockPrepare } = setup();
+    await queries.listMailboxMessages(mockDb, 'mbx-1', {
+      folder: 'inbox', limit: 10, searchTerms: [{ field: 'any', value: 'x' }],
+    });
+    const sql = mockPrepare.mock.calls[0][0] as string;
+    expect(sql).not.toContain('mm.folder = ?');
+    expect(sql).toContain('mm.snoozed_until <= ?');
+  });
+});

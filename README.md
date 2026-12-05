@@ -77,8 +77,10 @@ and `X-Frame-Options: DENY`. The SPA shell also sends a **report-only** CSP
 keeps working); it can be enforced once the browser console shows no violations.
 
 The message list shows the From address; the search box (`?q=`) matches the
-subject or the From address/display name across every folder, and the matching
-text is highlighted in the list. 詳細検索 adds a
+subject and any address (From/To/Cc/Bcc) across every folder, and every matching
+term is highlighted in the list. Terms are ANDed and can be narrowed with
+`from:`, `to:`, `cc:`, or `subject:` plus free text (`from:billing subject:請求
+四半期`); double quotes keep a phrase together. 詳細検索 adds a
 JST date range and a 添付あり filter (`?after=&until=&has_attachment=1`). A ヘッダー情報 section in the reader fetches the raw header block
 (`GET /api/v1/messages/:id/headers`) for delivery/authentication debugging.
 Attachments are
@@ -93,8 +95,15 @@ a folder picker, and 返信 / 全員に返信 / 転送 buttons that open the com
 (`GET /api/v1/messages/:id/thread`). HTML mail can be viewed in a sandboxed
 iframe: scripts and remote resources are blocked unless the reader opts into
 loading external images, and links open in a new tab (`javascript:`/`data:` URLs
-are neutralized). URLs in plain-text bodies are linkified the same way. Inline images (`cid:`) are fetched with the session
-cookie and embedded as `data:` URLs (up to 2 MB). The composer can save drafts (`POST/PATCH
+are neutralized). The reader has a 元のメール button that downloads the original
+RFC 5322 `.eml` from R2; the `tools/export` CLI pages through a mailbox and saves
+every message as `.eml` for archiving or migration. URLs in plain-text bodies are linkified the same way. Inline images (`cid:`) are fetched with the session
+cookie and embedded as `data:` URLs (up to 2 MB). The composer supports rich text (bold, italic, underline, lists, quote, links)
+and stores the HTML with drafts; the server sanitizes it against an allowlist and
+sends a `multipart/alternative` message with a plain-text fallback. Keyboard
+shortcuts: `c` compose, `/` search, `j`/`k` next/previous message,
+`Cmd/Ctrl+K` command palette, `Cmd/Ctrl+Enter` send, and `?` lists them.
+The composer can save drafts (`POST/PATCH
 /api/v1/mailboxes/:id/drafts`); clicking a draft in the Drafts folder reopens it
 in the composer, and sending it deletes the draft. The composer autosaves about three
 seconds after the last edit (manual 下書き保存 also works), and a draft keeps the
@@ -105,6 +114,35 @@ are sent as `multipart/mixed` attachments (base64, up to 10 MB in total) and the
 sent copy keeps them downloadable. While the tab is visible and no editor is open
 the list refreshes every minute; the tab title shows the inbox unread count and a
 short toast announces new mail.
+
+On narrow screens the layout adds a fixed bottom bar (受信 / スター / 作成 / 検索 /
+予約 / フォルダ) and message rows accept touch swipes: swipe right to star, swipe
+left to move to the trash, while vertical scrolling stays native. The folder,
+label, and settings sidebar becomes a drawer toggled from フォルダ, so the message
+list stays in view on a phone. Escape closes the drawer, the command palette, and
+the compose/filter panels; app-wide keyboard shortcuts are ignored while one of
+those panels is open. The app is installable as a PWA (manifest, icons, standalone
+display). Its service worker caches the app shell and static assets so a reload
+while offline still opens the UI; API responses are never cached because mail must
+not outlive the session, so actions show the normal network error instead. Inter
+and Noto Sans JP are self-hosted as variable fonts (Fontsource, unicode-range
+subsets) so the typography no longer depends on the reader's OS and the UI still
+renders offline. Both themes pass axe-core's WCAG 2 A/AA checks on the inbox,
+reader, label/filter settings, and the mobile drawer (no violations at the time of
+writing).
+
+Labels are per mailbox (`GET/POST /api/v1/mailboxes/:id/labels`, `PATCH
+.../labels/:labelId` to rename/recolor, `DELETE .../labels/:labelId`; owners and
+tenant admins manage them). A message
+carries any number of labels through `PUT .../messages/:messageId/labels` with
+`{ labelIds }`, and the message list accepts `?label=<id>` to show one label across
+folders. Filters are simple inbound rules (`GET/POST .../filters`, `PATCH
+.../filters/:filterId`, `DELETE .../filters/:filterId`): a `from` / `to` /
+`subject` value containing a string adds a label, moves the message to `inbox` /
+`archive` / `junk`, marks it starred and/or read when it arrives. Rules can be
+edited or disabled (`{ enabled: false }`) without recreating them. They are
+evaluated by the parser once the MIME metadata is stored and do not apply
+retroactively.
 
 The mailbox owner can enable a vacation auto-reply (`GET/PATCH
 /api/v1/mailboxes/:id/auto-reply`): the parser queues one reply per sender per 24
@@ -133,7 +171,14 @@ you pick the From (`mailbox.address` or one of its aliases), and the composed
 /api/v1/messages/send` accepts the same `from` (drafts also store `from`, and a
 send from a draft without `from` keeps the draft's From). A raw MIME `send`
 must also carry a From that belongs to the mailbox. Sends are limited to 100 per
-mailbox in a rolling hour (`429` beyond that). A send is queued with a 10-second
+mailbox in a rolling hour (`429` beyond that). A send may carry `scheduledAt`
+(ISO date-time, at least 30 seconds and at most one year ahead): the job is
+stored with `scheduled_at` and the sender Worker's per-minute cron enqueues it
+when due; the Sent copy is created when the send is scheduled. A scheduled send
+can be cancelled with the same `POST /api/v1/messages/send/:sendJobId/cancel`
+endpoint until it is delivered. `GET /api/v1/mailboxes/:id/scheduled` lists the
+upcoming sends (subject, recipients, time) and the sidebar's 送信予約 panel
+cancels them. An immediate send is queued with a 10-second
 delay so the receipt screen can offer 送信取消 (`POST
 /api/v1/messages/send/:sendJobId/cancel`), which removes the Sent copy and the
 queued job before delivery. A disabled mailbox or a suspended
@@ -147,6 +192,10 @@ a message that is already in the trash: when no other mailbox references it, the
 R2 objects (raw, body text/HTML, attachments) are deleted too. `POST
 /api/v1/mailboxes/:id/trash/empty` purges up to 100 trashed messages per call and
 returns `{ deleted, remaining }` (the UI repeats the call until the trash is empty).
+Snoozing (`PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` with
+`snoozed_until`) hides a message from its folder until that time; the virtual
+`folder=snoozed` lists the upcoming snoozes, and the per-folder counts include a
+`snoozed` entry. Moving a message cancels its snooze.
 
 ```bash
 # Generate apps/web/public/index.html and hashed assets
@@ -241,6 +290,31 @@ invocations from `apps/web`. Generated `apps/web/public` files are ignored by Gi
 The Worker serves the shell at `/` and `/mailboxes/*`, static files at `/assets/*`,
 and preserves JSON responses for `/health` and `/api/*` (including API 404s).
 The UI supports mailbox/folder browsing, older messages, plain-text message bodies,
-attachment metadata, and sending email through the existing queue API. Attachments
-cannot be downloaded through the current API. A send confirmation means the job
-was queued, not that delivery has completed.
+attachment metadata, and sending email through the existing queue API. Attachment
+downloads use `GET /api/v1/messages/:id/attachments/:attachmentId`. A send
+confirmation means the job was queued, not that delivery has completed.
+
+## Documentation
+
+- [API specification](./docs/api/README.md)
+- [Workflow integrations (n8n / Zapier / Make)](./docs/api/workflows.md)
+- [Business plan (HTML)](./docs/business/plan.html) / [PDF](./docs/business/plan.pdf)
+- [Operations & runbook](./docs/operations/README.md)
+- [Backup & restore](./docs/operations/backup-restore.md)
+- [Backup CLI](./tools/backup/README.md)
+- [Mailbox export CLI](./tools/export/README.md)
+- [Hosting one-pager (customer-facing)](./docs/business/hosting-onepager.md)
+- [Low-effort hosting plan](./docs/business/low-effort-plan.md)
+- [Modern positioning & roadmap](./docs/business/modern-positioning.md)
+
+## License
+
+Mivra is free software licensed under the **GNU Affero General Public License v3.0
+or later** (AGPL-3.0-or-later). See [LICENSE](./LICENSE) for the full text.
+
+Copyright (C) 2026 kigawa-net
+
+Because Mivra is offered as a network service, section 13 of the AGPL applies:
+if you run a modified version for remote users, you must offer them the
+Corresponding Source of your version. Running an unmodified copy requires no
+additional action.

@@ -17,6 +17,11 @@ import type {
   DeliveryEventRow,
   PushSubscriptionRow,
   MailboxAutoReplyRow,
+  LabelRow,
+  MailFilterRow,
+  WorkflowTokenRow,
+  WorkflowSubscriptionRow,
+  WorkflowDeliveryRow,
 } from './schema.js';
 
 /**
@@ -98,6 +103,88 @@ export type Queries = {
   insertContact: (db: D1Database, contact: ContactRow) => Promise<void>;
   updateContact: (db: D1Database, id: string, ownerUserId: string, updates: { email?: string; name?: string | null }) => Promise<void>;
   deleteContact: (db: D1Database, id: string, ownerUserId: string) => Promise<void>;
+  listLabels: (db: D1Database, mailboxId: string, tenantId: string) => Promise<(LabelRow & { message_count: number })[]>;
+  findLabel: (db: D1Database, mailboxId: string, id: string, tenantId: string) => Promise<LabelRow | null>;
+  insertLabel: (db: D1Database, label: LabelRow) => Promise<void>;
+  updateLabel: (
+    db: D1Database,
+    mailboxId: string,
+    id: string,
+    tenantId: string,
+    updates: { name?: string; color?: string }
+  ) => Promise<void>;
+  deleteLabel: (db: D1Database, mailboxId: string, id: string, tenantId: string) => Promise<void>;
+  listMessageLabels: (db: D1Database, mailboxMessageId: string) => Promise<LabelRow[]>;
+  setMessageLabels: (db: D1Database, mailboxMessageId: string, labelIds: string[], now: string) => Promise<void>;
+  addMessageLabel: (db: D1Database, mailboxMessageId: string, labelId: string, now: string) => Promise<void>;
+  listMailFilters: (db: D1Database, mailboxId: string, tenantId: string) => Promise<MailFilterRow[]>;
+  listEnabledMailFilters: (db: D1Database, mailboxId: string) => Promise<MailFilterRow[]>;
+  insertMailFilter: (db: D1Database, filter: MailFilterRow) => Promise<void>;
+  updateMailFilter: (
+    db: D1Database,
+    mailboxId: string,
+    id: string,
+    tenantId: string,
+    updates: {
+      field?: MailFilterRow['field'];
+      value?: string;
+      label_id?: string | null;
+      move_to?: MailFilterRow['move_to'];
+      is_starred?: number;
+      is_read?: number;
+      enabled?: number;
+    }
+  ) => Promise<void>;
+  deleteMailFilter: (db: D1Database, mailboxId: string, id: string, tenantId: string) => Promise<void>;
+  insertWorkflowToken: (db: D1Database, token: WorkflowTokenRow) => Promise<void>;
+  findWorkflowTokenByHash: (db: D1Database, tokenHash: string) => Promise<WorkflowTokenRow | null>;
+  listWorkflowTokens: (db: D1Database, tenantId: string) => Promise<WorkflowTokenRow[]>;
+  deleteWorkflowToken: (db: D1Database, tenantId: string, id: string) => Promise<void>;
+  touchWorkflowToken: (db: D1Database, id: string, usedAt: string) => Promise<void>;
+  listWorkflowSubscriptions: (
+    db: D1Database,
+    mailboxId: string,
+    tenantId: string
+  ) => Promise<WorkflowSubscriptionRow[]>;
+  findWorkflowSubscription: (
+    db: D1Database,
+    mailboxId: string,
+    id: string,
+    tenantId: string
+  ) => Promise<WorkflowSubscriptionRow | null>;
+  listEnabledWorkflowSubscriptionsForMailbox: (
+    db: D1Database,
+    mailboxId: string
+  ) => Promise<WorkflowSubscriptionRow[]>;
+  insertWorkflowSubscription: (db: D1Database, row: WorkflowSubscriptionRow) => Promise<void>;
+  updateWorkflowSubscription: (
+    db: D1Database,
+    mailboxId: string,
+    id: string,
+    tenantId: string,
+    updates: {
+      url?: string;
+      secret?: string | null;
+      events?: string;
+      enabled?: number;
+      description?: string | null;
+    }
+  ) => Promise<void>;
+  deleteWorkflowSubscription: (db: D1Database, mailboxId: string, id: string, tenantId: string) => Promise<void>;
+  recordWorkflowDelivery: (db: D1Database, row: WorkflowDeliveryRow) => Promise<void>;
+  resetWorkflowSubscriptionFailure: (db: D1Database, id: string, deliveredAt: string) => Promise<void>;
+  markWorkflowSubscriptionFailure: (
+    db: D1Database,
+    id: string,
+    error: string,
+    attemptedAt: string,
+    disableAt: number
+  ) => Promise<void>;
+  listWorkflowDeliveries: (
+    db: D1Database,
+    subscriptionId: string,
+    limit?: number
+  ) => Promise<WorkflowDeliveryRow[]>;
   insertAuditLog: (db: D1Database, entry: AuditLogRow) => Promise<void>;
   deleteAuditLogBefore: (db: D1Database, cutoff: string) => Promise<void>;
   listAuditLog: (
@@ -106,7 +193,7 @@ export type Queries = {
     beforeCreatedAt?: string,
     filters?: { action?: string; actor?: string; targetId?: string; from?: string; to?: string }
   ) => Promise<AuditLogRow[]>;
-  listMailboxMessages: (db: D1Database, mailboxId: string, options: ListMailboxMessagesOptions) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status']; from_address: string | null; attachment_count: number })[]>;
+  listMailboxMessages: (db: D1Database, mailboxId: string, options: ListMailboxMessagesOptions) => Promise<(MailboxMessageRow & { subject: string | null; size_bytes: number; parse_status: MessageRow['parse_status']; from_address: string | null; attachment_count: number; label_ids: string | null })[]>;
   getMessageDetails: (db: D1Database, messageId: string) => Promise<{ message: MessageRow; addresses: MessageAddressRow[]; attachments: AttachmentRow[] } | null>;
   insertMessage: (db: D1Database, message: MessageRow) => Promise<void>;
   listThreadMessages: (
@@ -123,10 +210,20 @@ export type Queries = {
   findSendJobByClientRequestId: (db: D1Database, mailboxId: string, clientRequestId: string) => Promise<SendJobRow | null>;
   insertSendJob: (db: D1Database, job: SendJobRow) => Promise<void>;
   countSendJobsSince: (db: D1Database, mailboxId: string, since: string) => Promise<number>;
+  listDueScheduledSendJobs: (db: D1Database, now: string, limit?: number) => Promise<SendJobRow[]>;
+  claimScheduledSendJob: (db: D1Database, jobId: string, now: string) => Promise<boolean>;
+  releaseScheduledSendJob: (db: D1Database, jobId: string) => Promise<void>;
+  listScheduledSendJobs: (
+    db: D1Database,
+    mailboxId: string,
+    tenantId: string,
+    limit?: number
+  ) => Promise<{ id: string; scheduled_at: string; subject: string | null; recipients: string | null }[]>;
+  countScheduledSendJobs: (db: D1Database, mailboxId: string, tenantId: string) => Promise<number>;
   updateSendJobStatus: (db: D1Database, jobId: string, status: SendJobRow['status'], sesMessageId?: string | null, errorMessage?: string | null) => Promise<void>;
   insertDeliveryEvent: (db: D1Database, event: DeliveryEventRow) => Promise<void>;
   countMailboxMessages: (db: D1Database, mailboxId: string, folder: string) => Promise<number>;
-  updateMailboxMessage: (db: D1Database, mailboxMessageId: string, updates: { is_read?: boolean; is_starred?: boolean; folder?: string; deleted_at?: string | null }) => Promise<void>;
+  updateMailboxMessage: (db: D1Database, mailboxMessageId: string, updates: { is_read?: boolean; is_starred?: boolean; folder?: string; deleted_at?: string | null; snoozed_until?: string | null }) => Promise<void>;
   findMailboxMessage: (db: D1Database, mailboxId: string, id: string) => Promise<MailboxMessageRow | null>;
   findMailboxMessageByMessage: (db: D1Database, mailboxId: string, messageId: string) => Promise<MailboxMessageRow | null>;
   deleteMailboxMessage: (db: D1Database, id: string) => Promise<void>;
@@ -274,12 +371,23 @@ export interface ImportMessageInput {
   importedAt: string;
 }
 
+export interface MailboxSearchTerm {
+  /** `any` matches the subject and every address (From/To/Cc/Bcc). */
+  field: 'any' | 'from' | 'to' | 'cc' | 'subject';
+  value: string;
+}
+
 export interface ListMailboxMessagesOptions {
   folder: string;
   limit?: number;
   /** Pagination cursor: return placements older than this timestamp. */
   beforeCreatedAt?: string;
+  /** Free-text search of the subject and From address/display name. */
   search?: string;
+  /** Structured search terms (ANDed). Takes precedence over `search`. */
+  searchTerms?: MailboxSearchTerm[];
+  /** Only messages carrying this label (spans folders like a search). */
+  labelId?: string;
   unreadOnly?: boolean;
   starredOnly?: boolean;
   /** Only messages that have at least one non-inline attachment. */
@@ -705,6 +813,386 @@ export const queries: Queries = {
     await db.prepare('DELETE FROM contacts WHERE id = ? AND owner_user_id = ?').bind(id, ownerUserId).run();
   },
 
+  // Labels & simple inbound filters
+  async listLabels(db: D1Database, mailboxId: string, tenantId: string) {
+    const res = await db
+      .prepare(
+        `SELECT l.*,
+           (SELECT COUNT(*) FROM mailbox_message_labels ml
+            INNER JOIN mailbox_messages mm ON mm.id = ml.mailbox_message_id
+            WHERE ml.label_id = l.id AND mm.deleted_at IS NULL AND mm.folder != 'trash') AS message_count
+         FROM labels l
+         WHERE l.mailbox_id = ? AND l.tenant_id = ?
+         ORDER BY l.name COLLATE NOCASE ASC`
+      )
+      .bind(mailboxId, tenantId)
+      .all<LabelRow & { message_count: number }>();
+    return res.results;
+  },
+
+  async findLabel(db: D1Database, mailboxId: string, id: string, tenantId: string): Promise<LabelRow | null> {
+    return await db
+      .prepare('SELECT * FROM labels WHERE id = ? AND mailbox_id = ? AND tenant_id = ?')
+      .bind(id, mailboxId, tenantId)
+      .first<LabelRow>();
+  },
+
+  async insertLabel(db: D1Database, label: LabelRow): Promise<void> {
+    await db
+      .prepare(
+        'INSERT INTO labels (id, tenant_id, mailbox_id, name, color, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+      )
+      .bind(label.id, label.tenant_id, label.mailbox_id, label.name, label.color, label.created_at)
+      .run();
+  },
+
+  async deleteLabel(db: D1Database, mailboxId: string, id: string, tenantId: string): Promise<void> {
+    await db
+      .prepare('DELETE FROM labels WHERE id = ? AND mailbox_id = ? AND tenant_id = ?')
+      .bind(id, mailboxId, tenantId)
+      .run();
+  },
+
+  async updateLabel(
+    db: D1Database,
+    mailboxId: string,
+    id: string,
+    tenantId: string,
+    updates: { name?: string; color?: string }
+  ): Promise<void> {
+    const sets: string[] = [];
+    const params: string[] = [];
+    if (updates.name !== undefined) {
+      sets.push('name = ?');
+      params.push(updates.name);
+    }
+    if (updates.color !== undefined) {
+      sets.push('color = ?');
+      params.push(updates.color);
+    }
+    if (sets.length === 0) return;
+    params.push(id, mailboxId, tenantId);
+    await db
+      .prepare(`UPDATE labels SET ${sets.join(', ')} WHERE id = ? AND mailbox_id = ? AND tenant_id = ?`)
+      .bind(...params)
+      .run();
+  },
+
+  async listMessageLabels(db: D1Database, mailboxMessageId: string): Promise<LabelRow[]> {
+    const res = await db
+      .prepare(
+        `SELECT l.* FROM labels l
+         INNER JOIN mailbox_message_labels ml ON ml.label_id = l.id
+         WHERE ml.mailbox_message_id = ?
+         ORDER BY l.name COLLATE NOCASE ASC`
+      )
+      .bind(mailboxMessageId)
+      .all<LabelRow>();
+    return res.results;
+  },
+
+  async setMessageLabels(db: D1Database, mailboxMessageId: string, labelIds: string[], now: string): Promise<void> {
+    // Replace the set atomically enough for a single user action. Labels are
+    // validated by the caller against the mailbox before reaching here.
+    await db.prepare('DELETE FROM mailbox_message_labels WHERE mailbox_message_id = ?').bind(mailboxMessageId).run();
+    for (const labelId of labelIds) {
+      await db
+        .prepare(
+          'INSERT OR IGNORE INTO mailbox_message_labels (mailbox_message_id, label_id, created_at) VALUES (?, ?, ?)'
+        )
+        .bind(mailboxMessageId, labelId, now)
+        .run();
+    }
+  },
+
+  async addMessageLabel(db: D1Database, mailboxMessageId: string, labelId: string, now: string): Promise<void> {
+    await db
+      .prepare(
+        'INSERT OR IGNORE INTO mailbox_message_labels (mailbox_message_id, label_id, created_at) VALUES (?, ?, ?)'
+      )
+      .bind(mailboxMessageId, labelId, now)
+      .run();
+  },
+
+  async listMailFilters(db: D1Database, mailboxId: string, tenantId: string): Promise<MailFilterRow[]> {
+    const res = await db
+      .prepare('SELECT * FROM mail_filters WHERE mailbox_id = ? AND tenant_id = ? ORDER BY created_at ASC')
+      .bind(mailboxId, tenantId)
+      .all<MailFilterRow>();
+    return res.results;
+  },
+
+  async listEnabledMailFilters(db: D1Database, mailboxId: string): Promise<MailFilterRow[]> {
+    const res = await db
+      .prepare('SELECT * FROM mail_filters WHERE mailbox_id = ? AND enabled = 1 ORDER BY created_at ASC')
+      .bind(mailboxId)
+      .all<MailFilterRow>();
+    return res.results;
+  },
+
+  async insertMailFilter(db: D1Database, filter: MailFilterRow): Promise<void> {
+    await db
+      .prepare(
+        `INSERT INTO mail_filters
+         (id, tenant_id, mailbox_id, field, value, label_id, move_to, is_starred, is_read, enabled, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        filter.id,
+        filter.tenant_id,
+        filter.mailbox_id,
+        filter.field,
+        filter.value,
+        filter.label_id,
+        filter.move_to,
+        filter.is_starred,
+        filter.is_read,
+        filter.enabled,
+        filter.created_at
+      )
+      .run();
+  },
+
+  async deleteMailFilter(db: D1Database, mailboxId: string, id: string, tenantId: string): Promise<void> {
+    await db
+      .prepare('DELETE FROM mail_filters WHERE id = ? AND mailbox_id = ? AND tenant_id = ?')
+      .bind(id, mailboxId, tenantId)
+      .run();
+  },
+
+  // Workflow integration queries (n8n / Zapier / Make).
+
+  async insertWorkflowToken(db: D1Database, token: WorkflowTokenRow): Promise<void> {
+    await db
+      .prepare(
+        `INSERT INTO workflow_tokens
+           (id, tenant_id, name, prefix, token_hash, created_by, last_used_at, expires_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        token.id, token.tenant_id, token.name, token.prefix, token.token_hash,
+        token.created_by, token.last_used_at, token.expires_at, token.created_at
+      )
+      .run();
+  },
+
+  async findWorkflowTokenByHash(db: D1Database, tokenHash: string): Promise<WorkflowTokenRow | null> {
+    return await db
+      .prepare('SELECT * FROM workflow_tokens WHERE token_hash = ?')
+      .bind(tokenHash)
+      .first<WorkflowTokenRow>();
+  },
+
+  async listWorkflowTokens(db: D1Database, tenantId: string): Promise<WorkflowTokenRow[]> {
+    const res = await db
+      .prepare('SELECT * FROM workflow_tokens WHERE tenant_id = ? ORDER BY created_at DESC')
+      .bind(tenantId)
+      .all<WorkflowTokenRow>();
+    return res.results;
+  },
+
+  async deleteWorkflowToken(db: D1Database, tenantId: string, id: string): Promise<void> {
+    await db
+      .prepare('DELETE FROM workflow_tokens WHERE id = ? AND tenant_id = ?')
+      .bind(id, tenantId)
+      .run();
+  },
+
+  async touchWorkflowToken(db: D1Database, id: string, usedAt: string): Promise<void> {
+    await db
+      .prepare('UPDATE workflow_tokens SET last_used_at = ? WHERE id = ?')
+      .bind(usedAt, id)
+      .run();
+  },
+
+  async listWorkflowSubscriptions(
+    db: D1Database,
+    mailboxId: string,
+    tenantId: string
+  ): Promise<WorkflowSubscriptionRow[]> {
+    const res = await db
+      .prepare(
+        'SELECT * FROM workflow_subscriptions WHERE mailbox_id = ? AND tenant_id = ? ORDER BY created_at DESC'
+      )
+      .bind(mailboxId, tenantId)
+      .all<WorkflowSubscriptionRow>();
+    return res.results;
+  },
+
+  async findWorkflowSubscription(
+    db: D1Database,
+    mailboxId: string,
+    id: string,
+    tenantId: string
+  ): Promise<WorkflowSubscriptionRow | null> {
+    return await db
+      .prepare(
+        'SELECT * FROM workflow_subscriptions WHERE id = ? AND mailbox_id = ? AND tenant_id = ?'
+      )
+      .bind(id, mailboxId, tenantId)
+      .first<WorkflowSubscriptionRow>();
+  },
+
+  async listEnabledWorkflowSubscriptionsForMailbox(
+    db: D1Database,
+    mailboxId: string
+  ): Promise<WorkflowSubscriptionRow[]> {
+    const res = await db
+      .prepare('SELECT * FROM workflow_subscriptions WHERE mailbox_id = ? AND enabled = 1')
+      .bind(mailboxId)
+      .all<WorkflowSubscriptionRow>();
+    return res.results;
+  },
+
+  async insertWorkflowSubscription(db: D1Database, row: WorkflowSubscriptionRow): Promise<void> {
+    await db
+      .prepare(
+        `INSERT INTO workflow_subscriptions
+           (id, tenant_id, mailbox_id, url, secret, events, enabled, description,
+            failure_count, last_delivery_at, last_error, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        row.id, row.tenant_id, row.mailbox_id, row.url, row.secret, row.events, row.enabled,
+        row.description, row.failure_count, row.last_delivery_at, row.last_error,
+        row.created_at, row.updated_at
+      )
+      .run();
+  },
+
+  async updateWorkflowSubscription(
+    db: D1Database,
+    mailboxId: string,
+    id: string,
+    tenantId: string,
+    updates: {
+      url?: string;
+      secret?: string | null;
+      events?: string;
+      enabled?: number;
+      description?: string | null;
+    }
+  ): Promise<void> {
+    const sets: string[] = [];
+    const values: unknown[] = [];
+    if (updates.url !== undefined) { sets.push('url = ?'); values.push(updates.url); }
+    if (updates.secret !== undefined) { sets.push('secret = ?'); values.push(updates.secret); }
+    if (updates.events !== undefined) { sets.push('events = ?'); values.push(updates.events); }
+    if (updates.enabled !== undefined) { sets.push('enabled = ?'); values.push(updates.enabled); }
+    if (updates.description !== undefined) { sets.push('description = ?'); values.push(updates.description); }
+    if (sets.length === 0) return;
+    sets.push('updated_at = ?');
+    values.push(new Date().toISOString(), id, mailboxId, tenantId);
+    await db
+      .prepare(`UPDATE workflow_subscriptions SET ${sets.join(', ')} WHERE id = ? AND mailbox_id = ? AND tenant_id = ?`)
+      .bind(...values)
+      .run();
+  },
+
+  async deleteWorkflowSubscription(
+    db: D1Database,
+    mailboxId: string,
+    id: string,
+    tenantId: string
+  ): Promise<void> {
+    await db
+      .prepare('DELETE FROM workflow_subscriptions WHERE id = ? AND mailbox_id = ? AND tenant_id = ?')
+      .bind(id, mailboxId, tenantId)
+      .run();
+  },
+
+  async recordWorkflowDelivery(db: D1Database, row: WorkflowDeliveryRow): Promise<void> {
+    await db
+      .prepare(
+        `INSERT INTO workflow_deliveries
+           (id, subscription_id, tenant_id, event, status_code, attempt, error, duration_ms, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        row.id, row.subscription_id, row.tenant_id, row.event, row.status_code,
+        row.attempt, row.error, row.duration_ms, row.created_at
+      )
+      .run();
+  },
+
+  async resetWorkflowSubscriptionFailure(db: D1Database, id: string, deliveredAt: string): Promise<void> {
+    await db
+      .prepare(
+        `UPDATE workflow_subscriptions
+           SET failure_count = 0, last_delivery_at = ?, last_error = NULL, updated_at = ?
+         WHERE id = ?`
+      )
+      .bind(deliveredAt, deliveredAt, id)
+      .run();
+  },
+
+  async markWorkflowSubscriptionFailure(
+    db: D1Database,
+    id: string,
+    error: string,
+    attemptedAt: string,
+    disableAt: number
+  ): Promise<void> {
+    // Disable itself once the failure streak reaches the caller's threshold, so a
+    // dead endpoint stops costing invocations (and stops hiding real mail events).
+    await db
+      .prepare(
+        `UPDATE workflow_subscriptions
+           SET failure_count = failure_count + 1,
+               last_error = ?,
+               last_delivery_at = ?,
+               enabled = CASE WHEN failure_count + 1 >= ? THEN 0 ELSE enabled END,
+               updated_at = ?
+         WHERE id = ?`
+      )
+      .bind(error, attemptedAt, disableAt, attemptedAt, id)
+      .run();
+  },
+
+  async listWorkflowDeliveries(
+    db: D1Database,
+    subscriptionId: string,
+    limit = 20
+  ): Promise<WorkflowDeliveryRow[]> {
+    const res = await db
+      .prepare(
+        'SELECT * FROM workflow_deliveries WHERE subscription_id = ? ORDER BY created_at DESC LIMIT ?'
+      )
+      .bind(subscriptionId, limit)
+      .all<WorkflowDeliveryRow>();
+    return res.results;
+  },
+
+  async updateMailFilter(
+    db: D1Database,
+    mailboxId: string,
+    id: string,
+    tenantId: string,
+    updates: {
+      field?: MailFilterRow['field'];
+      value?: string;
+      label_id?: string | null;
+      move_to?: MailFilterRow['move_to'];
+      is_starred?: number;
+      is_read?: number;
+      enabled?: number;
+    }
+  ): Promise<void> {
+    const sets: string[] = [];
+    const params: (string | number | null)[] = [];
+    for (const [column, value] of Object.entries(updates)) {
+      if (value === undefined) continue;
+      sets.push(`${column} = ?`);
+      params.push(value as string | number | null);
+    }
+    if (sets.length === 0) return;
+    params.push(id, mailboxId, tenantId);
+    await db
+      .prepare(`UPDATE mail_filters SET ${sets.join(', ')} WHERE id = ? AND mailbox_id = ? AND tenant_id = ?`)
+      .bind(...params)
+      .run();
+  },
+
   // Admin audit log
   async insertAuditLog(db: D1Database, entry: AuditLogRow): Promise<void> {
     await db
@@ -772,6 +1260,7 @@ export const queries: Queries = {
       parse_status: MessageRow['parse_status'];
       from_address: string | null;
       attachment_count: number;
+      label_ids: string | null;
     })[]
   > {
     const {
@@ -779,29 +1268,69 @@ export const queries: Queries = {
       limit = 50,
       beforeCreatedAt,
       search,
+      searchTerms,
+      labelId,
       unreadOnly = false,
       starredOnly = false,
       hasAttachmentOnly = false,
       after,
       until,
     } = options;
+    const now = new Date().toISOString();
     // A search spans every folder of the mailbox; otherwise the folder narrows the list.
     const conditions = ['mm.mailbox_id = ?', 'mm.deleted_at IS NULL'];
     const params: (string | number)[] = [mailboxId];
-    if (search) {
-      // Subject or the From address/display name of the message.
-      conditions.push(`(
-        m.subject LIKE ?
-        OR EXISTS (
-          SELECT 1 FROM message_addresses ma
-          WHERE ma.message_id = m.id AND ma.type = 'from'
-            AND (ma.address LIKE ? OR ma.display_name LIKE ?)
-        )
+    const terms = searchTerms ?? (search ? [{ field: 'any' as const, value: search }] : []);
+    for (const term of terms) {
+      const like = likePattern(term.value);
+      if (term.field === 'subject') {
+        conditions.push("m.subject LIKE ? ESCAPE '\\'");
+        params.push(like);
+        continue;
+      }
+      const types = term.field === 'any'
+        ? ['from', 'to', 'cc', 'bcc', 'reply_to']
+        : [term.field];
+      const placeholders = types.map(() => '?').join(', ');
+      const addressMatch = `EXISTS (
+        SELECT 1 FROM message_addresses ma
+        WHERE ma.message_id = m.id AND ma.type IN (${placeholders})
+          AND (ma.address LIKE ? ESCAPE '\\' OR ma.display_name LIKE ? ESCAPE '\\')
+      )`;
+      if (term.field === 'any') {
+        // Free text matches the subject or any address field, so either is enough.
+        conditions.push(`(m.subject LIKE ? ESCAPE '\\' OR ${addressMatch})`);
+        params.push(like, ...types, like, like);
+      } else {
+        conditions.push(addressMatch);
+        params.push(...types, like, like);
+      }
+    }
+    const hasSearch = terms.length > 0;
+    if (labelId) {
+      // A label is a cross-folder view, so it does not narrow by folder.
+      conditions.push(`EXISTS (
+        SELECT 1 FROM mailbox_message_labels ml
+        WHERE ml.mailbox_message_id = mm.id AND ml.label_id = ?
       )`);
-      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+      params.push(labelId);
+    }
+    if (!hasSearch && !labelId) {
+      if (folder === 'snoozed') {
+        // Virtual folder: messages whose snooze has not expired yet, whatever their folder.
+        conditions.push("mm.folder != 'trash'");
+      } else {
+        conditions.push('mm.folder = ?');
+        params.push(folder);
+      }
+    }
+    // Snoozed messages stay hidden from their folder until the timestamp passes.
+    if (folder === 'snoozed' && !hasSearch) {
+      conditions.push('mm.snoozed_until IS NOT NULL', 'mm.snoozed_until > ?');
+      params.push(now);
     } else {
-      conditions.push('mm.folder = ?');
-      params.push(folder);
+      conditions.push('(mm.snoozed_until IS NULL OR mm.snoozed_until <= ?)');
+      params.push(now);
     }
     if (unreadOnly) {
       conditions.push('mm.is_read = 0');
@@ -830,7 +1359,9 @@ export const queries: Queries = {
          WHERE ma.message_id = m.id AND ma.type = 'from'
          LIMIT 1) AS from_address,
         (SELECT COUNT(*) FROM attachments att
-         WHERE att.message_id = m.id AND att.is_inline = 0) AS attachment_count
+         WHERE att.message_id = m.id AND att.is_inline = 0) AS attachment_count,
+        (SELECT GROUP_CONCAT(ml.label_id) FROM mailbox_message_labels ml
+         WHERE ml.mailbox_message_id = mm.id) AS label_ids
       FROM mailbox_messages mm
       INNER JOIN messages m ON m.id = mm.message_id
       WHERE ${conditions.join(' AND ')}
@@ -854,6 +1385,7 @@ export const queries: Queries = {
           parse_status: MessageRow['parse_status'];
           from_address: string | null;
           attachment_count: number;
+          label_ids: string | null;
         }
       >();
 
@@ -1012,7 +1544,7 @@ export const queries: Queries = {
   async insertSendJob(db: D1Database, job: SendJobRow): Promise<void> {
     await db
       .prepare(
-        'INSERT INTO send_jobs (id, tenant_id, mailbox_id, client_request_id, status, ses_message_id, retry_count, error_message, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO send_jobs (id, tenant_id, mailbox_id, client_request_id, status, ses_message_id, retry_count, error_message, scheduled_at, enqueued_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       )
       .bind(
         job.id,
@@ -1023,10 +1555,73 @@ export const queries: Queries = {
         job.ses_message_id,
         job.retry_count,
         job.error_message,
+        job.scheduled_at ?? null,
+        job.enqueued_at ?? null,
         job.created_at,
         job.updated_at
       )
       .run();
+  },
+
+  async listDueScheduledSendJobs(db: D1Database, now: string, limit = 50): Promise<SendJobRow[]> {
+    const res = await db
+      .prepare(
+        `SELECT * FROM send_jobs
+         WHERE status = 'queued' AND scheduled_at IS NOT NULL AND scheduled_at <= ? AND enqueued_at IS NULL
+         ORDER BY scheduled_at ASC
+         LIMIT ?`
+      )
+      .bind(now, limit)
+      .all<SendJobRow>();
+    return res.results;
+  },
+
+  /** Atomically claim a due job so overlapping cron runs enqueue it once. */
+  async claimScheduledSendJob(db: D1Database, jobId: string, now: string): Promise<boolean> {
+    const result = await db
+      .prepare(
+        "UPDATE send_jobs SET enqueued_at = ?, updated_at = ? WHERE id = ? AND status = 'queued' AND enqueued_at IS NULL"
+      )
+      .bind(now, now, jobId)
+      .run();
+    return (result.meta?.changes ?? 0) > 0;
+  },
+
+  async releaseScheduledSendJob(db: D1Database, jobId: string): Promise<void> {
+    await db
+      .prepare('UPDATE send_jobs SET enqueued_at = NULL WHERE id = ?')
+      .bind(jobId)
+      .run();
+  },
+
+  async listScheduledSendJobs(db: D1Database, mailboxId: string, tenantId: string, limit = 50) {
+    const res = await db
+      .prepare(
+        `SELECT sj.id, sj.scheduled_at, m.subject,
+           (SELECT GROUP_CONCAT(ma.address, ', ') FROM message_addresses ma
+            WHERE ma.message_id = sj.sent_message_id AND ma.type = 'to') AS recipients
+         FROM send_jobs sj
+         LEFT JOIN messages m ON m.id = sj.sent_message_id
+         WHERE sj.mailbox_id = ? AND sj.tenant_id = ? AND sj.status = 'queued'
+           AND sj.scheduled_at IS NOT NULL AND sj.enqueued_at IS NULL
+         ORDER BY sj.scheduled_at ASC
+         LIMIT ?`
+      )
+      .bind(mailboxId, tenantId, limit)
+      .all<{ id: string; scheduled_at: string; subject: string | null; recipients: string | null }>();
+    return res.results;
+  },
+
+  async countScheduledSendJobs(db: D1Database, mailboxId: string, tenantId: string): Promise<number> {
+    const row = await db
+      .prepare(
+        `SELECT COUNT(*) as count FROM send_jobs
+         WHERE mailbox_id = ? AND tenant_id = ? AND status = 'queued'
+           AND scheduled_at IS NOT NULL AND enqueued_at IS NULL`
+      )
+      .bind(mailboxId, tenantId)
+      .first<{ count: number }>();
+    return row?.count ?? 0;
   },
 
   async updateSendJobStatus(
@@ -1150,16 +1745,29 @@ export const queries: Queries = {
   },
 
   async countUnreadByFolder(db: D1Database, mailboxId: string): Promise<{ folder: string; count: number }[]> {
+    const now = new Date().toISOString();
     const res = await db
       .prepare(
         `SELECT folder, COUNT(*) as count
          FROM mailbox_messages
          WHERE mailbox_id = ? AND is_read = 0 AND deleted_at IS NULL
+           AND (snoozed_until IS NULL OR snoozed_until <= ?)
          GROUP BY folder`
       )
-      .bind(mailboxId)
+      .bind(mailboxId, now)
       .all<{ folder: string; count: number }>();
-    return res.results;
+    const snoozed = await db
+      .prepare(
+        `SELECT COUNT(*) as count
+         FROM mailbox_messages
+         WHERE mailbox_id = ? AND deleted_at IS NULL AND folder != 'trash'
+           AND snoozed_until IS NOT NULL AND snoozed_until > ?`
+      )
+      .bind(mailboxId, now)
+      .first<{ count: number }>();
+    const rows = res.results.slice();
+    if (snoozed?.count) rows.push({ folder: 'snoozed', count: snoozed.count });
+    return rows;
   },
 
   async countTrashMessages(db: D1Database, mailboxId: string): Promise<number> {
@@ -1194,6 +1802,7 @@ export const queries: Queries = {
       is_starred?: boolean;
       folder?: string;
       deleted_at?: string | null;
+      snoozed_until?: string | null;
     }
   ): Promise<void> {
     const updatesClause: string[] = [];
@@ -1210,6 +1819,8 @@ export const queries: Queries = {
     if (updates.folder !== undefined) {
       updatesClause.push('folder = ?');
       bindParams.push(updates.folder);
+      // A move cancels any snooze.
+      updatesClause.push('snoozed_until = NULL');
       // Retention starts when a message enters the trash; leaving it clears the stamp.
       if (updates.folder === 'trash') {
         updatesClause.push('trashed_at = COALESCE(trashed_at, ?)');
@@ -1217,6 +1828,10 @@ export const queries: Queries = {
       } else {
         updatesClause.push('trashed_at = NULL');
       }
+    }
+    if (updates.snoozed_until !== undefined) {
+      updatesClause.push('snoozed_until = ?');
+      bindParams.push(updates.snoozed_until);
     }
     if (updates.deleted_at !== undefined) {
       updatesClause.push('deleted_at = ?');

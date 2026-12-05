@@ -13,7 +13,11 @@ describe('mivra-parser Worker', () => {
     const mockRun = vi.fn().mockResolvedValue({ success: true });
     const mockDb = {
       prepare: vi.fn().mockReturnValue({
-        bind: vi.fn().mockReturnValue({ run: mockRun }),
+        bind: vi.fn().mockReturnValue({
+          run: mockRun,
+          all: vi.fn().mockResolvedValue({ results: [] }),
+          first: vi.fn().mockResolvedValue(null),
+        }),
       }),
     } as unknown as D1Database;
 
@@ -72,7 +76,13 @@ describe('vacation auto-reply', () => {
   function setup(rawEml: string) {
     const mockRun = vi.fn().mockResolvedValue({ success: true });
     const mockDb = {
-      prepare: vi.fn().mockReturnValue({ bind: vi.fn().mockReturnValue({ run: mockRun }) }),
+      prepare: vi.fn().mockReturnValue({
+        bind: vi.fn().mockReturnValue({
+          run: mockRun,
+          all: vi.fn().mockResolvedValue({ results: [] }),
+          first: vi.fn().mockResolvedValue(null),
+        }),
+      }),
     } as unknown as D1Database;
     const mockPut = vi.fn().mockResolvedValue({ key: 'sample' });
     const mockGet = vi.fn().mockResolvedValue({ text: vi.fn().mockResolvedValue(rawEml) });
@@ -172,5 +182,51 @@ describe('decodeMimeWords', () => {
 
   it('leaves malformed encoded-words unchanged', () => {
     expect(decodeMimeWords('=?NO-SUCH?B?AAA?=')).toBe('=?NO-SUCH?B?AAA?=');
+  });
+});
+
+describe('inbound filters', () => {
+  it('applies a matching rule and skips a non-matching one', async () => {
+    const rawEml = 'Subject: Invoice 42\r\nFrom: Billing <billing@example.com>\r\n\r\nbody';
+    const mockDb = {
+      prepare: vi.fn().mockReturnValue({
+        bind: vi.fn().mockReturnValue({
+          run: vi.fn().mockResolvedValue({ success: true }),
+          all: vi.fn().mockResolvedValue({ results: [] }),
+          first: vi.fn().mockResolvedValue(null),
+        }),
+      }),
+    } as unknown as D1Database;
+    const mockStorage = {
+      get: vi.fn().mockResolvedValue({ text: vi.fn().mockResolvedValue(rawEml) }),
+      put: vi.fn().mockResolvedValue({ key: 'sample' }),
+    } as unknown as R2Bucket;
+    const env = { DB: mockDb, MAIL_STORAGE: mockStorage, ENVIRONMENT: 'test' } as Env;
+
+    vi.spyOn(queries, 'listEnabledMailFilters').mockResolvedValue([
+      { id: 'f1', mailbox_id: 'mbx', field: 'from', value: '@example.com', label_id: 'label-1', move_to: 'archive', is_starred: 1, is_read: 0, enabled: 1 },
+      { id: 'f2', mailbox_id: 'mbx', field: 'subject', value: 'nope', label_id: 'label-2', move_to: null, is_starred: 0, is_read: 0, enabled: 1 },
+    ] as never);
+    vi.spyOn(queries, 'findMailboxMessageByMessage').mockResolvedValue({ id: 'row-1' } as never);
+    const addLabel = vi.spyOn(queries, 'addMessageLabel').mockResolvedValue(undefined);
+    const update = vi.spyOn(queries, 'updateMailboxMessage').mockResolvedValue(undefined);
+
+    const ack = vi.fn();
+    const retry = vi.fn();
+    const batch = {
+      messages: [{
+        id: 'msg-1', timestamp: new Date(),
+        body: { messageId: 'm1', tenantId: 't1', mailboxIds: ['mbx'], r2RawKey: 'raw.eml', receivedAt: new Date().toISOString() } as ReceiveQueueMessage,
+        ack, retry,
+      }],
+      ackAll: vi.fn(), retryAll: vi.fn(),
+    } as unknown as MessageBatch<ReceiveQueueMessage>;
+
+    await parser.queue(batch, env, { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext);
+
+    expect(ack).toHaveBeenCalled();
+    expect(addLabel).toHaveBeenCalledWith(expect.anything(), 'row-1', 'label-1', expect.any(String));
+    expect(addLabel).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith(expect.anything(), 'row-1', { folder: 'archive', is_starred: true });
   });
 });

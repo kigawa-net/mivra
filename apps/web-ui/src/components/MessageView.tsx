@@ -1,9 +1,12 @@
 import { Fragment, useCallback, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
+import type { Label } from '../api/client';
 import { FOLDERS } from '../folders';
 import { formatBytes, initialOf, senderLabel } from '../format';
 import { useResource } from '../hooks/useResource';
+import { inHours, nextMonday, tomorrowMorning } from '../snooze';
 import type { ComposeDraft } from './Compose';
 import { Icon } from './Icon';
 
@@ -29,7 +32,7 @@ export function resolveReplyFrom(
   return mailboxAddress;
 }
 
-export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses, isRead, isStarred, onToggleRead, onToggleStar, onMove, onReply, onPrev, onNext }: {
+export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses, isRead, isStarred, snoozedUntil, labels, assignedLabelIds, onToggleLabel, rawHref, onToggleRead, onToggleStar, onMove, onSnooze, onReply, onPrev, onNext }: {
   id: string;
   mailboxId: string;
   folder?: string;
@@ -37,9 +40,16 @@ export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses
   aliasAddresses?: string[];
   isRead?: number | boolean | null;
   isStarred?: number | boolean | null;
+  snoozedUntil?: string | null;
+  labels?: Label[];
+  assignedLabelIds?: string[];
+  onToggleLabel?: (label: Label) => void;
+  /** Download URL for the original RFC 5322 message. */
+  rawHref?: string;
   onToggleRead?: () => void;
   onToggleStar?: () => void;
   onMove?: (folder: string) => void;
+  onSnooze?: (until: string | null) => void;
   onReply: (draft: ComposeDraft) => void;
   /** Move through the loaded list without going back to it. */
   onPrev?: () => void;
@@ -186,9 +196,11 @@ export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses
       </span>}
       <span className="reader-actions">
         <button type="button" onClick={printMessage} title="このメールを印刷"><Icon name="print" size={14} />印刷</button>
+        {rawHref && <a href={rawHref} download title="元のメール（.eml）をダウンロード"><Icon name="download" size={14} />元のメール</a>}
         {onToggleRead && <button type="button" onClick={onToggleRead} title={isRead ? '未読に戻す' : '既読にする'}><Icon name={isRead ? 'mail' : 'mailOpen'} size={14} />{isRead ? '未読にする' : '既読にする'}</button>}
         {onToggleStar && <button type="button" onClick={onToggleStar} aria-pressed={Boolean(isStarred)} className={isStarred ? 'starred' : ''} title={isStarred ? 'スターを外す' : 'スターを付ける'}><Icon name={isStarred ? 'starFilled' : 'star'} size={14} />{isStarred ? 'スター解除' : 'スター'}</button>}
-        {onMove && <span className="move-control" title="フォルダへ移動"><Icon name="move" size={14} /><select aria-label="フォルダへ移動" value="" onChange={(event) => { const target = event.target.value; if (target) onMove(target); }}><option value="">移動…</option>{FOLDERS.filter((item) => item.key !== folder && item.key !== 'drafts').map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></span>}
+        {onMove && <span className="move-control" title="フォルダへ移動"><Icon name="move" size={14} /><select aria-label="フォルダへ移動" value="" onChange={(event) => { const target = event.target.value; if (target) onMove(target); }}><option value="">移動…</option>{FOLDERS.filter((item) => item.key !== folder && item.key !== 'drafts' && !item.virtual).map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></span>}
+        {onSnooze && <span className="move-control" title="スヌーズ"><Icon name="clock" size={14} /><select aria-label="スヌーズ" value="" onChange={(event) => { const value = event.target.value; if (!value) return; onSnooze(value === 'clear' ? null : value); event.target.value = ''; }}><option value="">スヌーズ…</option><option value={inHours(1)}>1時間後</option><option value={inHours(3)}>3時間後</option><option value={tomorrowMorning()}>明日の朝</option><option value={nextMonday()}>来週の月曜</option>{snoozedUntil ? <option value="clear">スヌーズ解除</option> : null}</select></span>}
         <button onClick={() => onReply(replyDraft(details, body.content, selfAddress, aliasAddresses ?? []))}><Icon name="reply" size={14} />返信</button>
         <button onClick={() => onReply(replyAllDraft(details, body.content, selfAddress, aliasAddresses ?? []))}><Icon name="replyAll" size={14} />全員に返信</button>
         <button onClick={() => onReply(forwardDraft(details, body.content, selfAddress, aliasAddresses ?? []))}><Icon name="forward" size={14} />転送</button>
@@ -197,6 +209,21 @@ export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses
     {(to || cc) && <div className="reader-recipients">
       {to && <div><span>宛先</span>{to}</div>}
       {cc && <div><span>Cc</span>{cc}</div>}
+    </div>}
+    {labels && labels.length > 0 && <div className="reader-labels" aria-label="ラベル">
+      <span>ラベル</span>
+      {labels.map((label) => {
+        const assigned = assignedLabelIds?.includes(label.id) ?? false;
+        return <button
+          key={label.id}
+          type="button"
+          className={`label-chip ${assigned ? 'on' : ''}`}
+          style={{ '--label-color': label.color } as CSSProperties}
+          aria-pressed={assigned}
+          onClick={() => onToggleLabel?.(label)}
+          disabled={!onToggleLabel}
+        >{assigned && <Icon name="check" size={11} />}{label.name}</button>;
+      })}
     </div>}
     {thread.length > 1 && <section className="thread-list">
       <h3>スレッド ({thread.length})</h3>

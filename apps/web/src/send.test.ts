@@ -55,6 +55,32 @@ describe('send endpoint MIME persistence', () => {
     expect(insert.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0]);
   });
 
+  it('schedules a send without enqueueing it', async () => {
+    const { env, request, insert, send } = setup();
+    const scheduledAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const response = await handleApiRequest(request({
+      mailboxId: 'mailbox', to: ['user@example.com'], subject: 'later', text: 'hello', scheduledAt,
+    }), env);
+    expect(response.status).toBe(202);
+    expect(insert.mock.calls[0][1]).toMatchObject({ status: 'queued', scheduled_at: scheduledAt, enqueued_at: null });
+    expect(send).not.toHaveBeenCalled();
+    const data = ((await response.json()) as { data: { status: string; scheduledAt: string; undoSeconds?: number } }).data;
+    expect(data.status).toBe('scheduled');
+    expect(data.scheduledAt).toBe(scheduledAt);
+    expect(data.undoSeconds).toBeUndefined();
+  });
+
+  it('rejects a scheduledAt in the past', async () => {
+    const { env, request, insert, send } = setup();
+    const response = await handleApiRequest(request({
+      mailboxId: 'mailbox', to: ['user@example.com'], text: 'hello',
+      scheduledAt: new Date(Date.now() - 1000).toISOString(),
+    }), env);
+    expect(response.status).toBe(400);
+    expect(insert).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it('puts the sender profile name in the From header', async () => {
     const { env, request, put } = setup();
     const response = await handleApiRequest(request({ mailboxId: 'mailbox', to: ['user@example.com'], subject: 'hi', text: 'body' }), env);

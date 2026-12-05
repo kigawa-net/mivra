@@ -1,5 +1,12 @@
 # Mivra Operations & Runbook
 
+Related docs:
+
+- [Backup & restore runbook](./backup-restore.md) — D1 Time Travel/export, R2 mirror, restore and drill.
+- [Backup CLI](../../tools/backup/README.md) — the checked-in daily backup script.
+- [External-domain ingest](./external-domain-ingest.md) — relaying mail from another Cloudflare account.
+- [Sakura migration](./sakura-migration.md) / [cutover](./sakura-cutover.md) — a concrete migration.
+
 ## GitHub Actions deployment credentials
 
 The deploy workflow sends every push to `main` and `develop` to the `staging` GitHub environment. A manual `workflow_dispatch` run deploys the selected ref to `production`. Both environments rely on two GitHub Actions **Secrets**:
@@ -7,7 +14,7 @@ The deploy workflow sends every push to `main` and `develop` to the `staging` Gi
 | Secret | Meaning |
 | --- | --- |
 | `CLOUDFLARE_API_TOKEN` | Least-privilege Cloudflare API token (Workers Scripts:Edit, D1:Edit, and read access to the account) |
-| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID used by Wrangler (`e9f30fd43ef4cc3d46050e34dad5c811`) |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID used by Wrangler (from the Cloudflare dashboard) |
 
 ```bash
 # Rotate the token without echoing it into shell history
@@ -22,7 +29,7 @@ To deploy manually without GitHub Actions:
 
 ```bash
 export CLOUDFLARE_API_TOKEN=...
-export CLOUDFLARE_ACCOUNT_ID=e9f30fd43ef4cc3d46050e34dad5c811
+export CLOUDFLARE_ACCOUNT_ID=<your-account-id>
 pnpm --filter mivra-web exec wrangler deploy --env production
 pnpm --filter mivra-admin exec wrangler deploy --env production
 ```
@@ -39,6 +46,19 @@ pnpm wrangler d1 migrations apply mivra-db --local
 pnpm wrangler d1 migrations apply mivra-db-staging --remote
 pnpm wrangler d1 migrations apply mivra-db-production --remote
 ```
+
+## Scheduled send
+
+`POST /api/v1/messages/send` accepts `scheduledAt`. The job is stored with
+`scheduled_at` and `enqueued_at = NULL`, and the **sender Worker's per-minute
+cron** enqueues it when due. This requires:
+
+- migrations `012_snooze.sql` and `013_scheduled_send.sql` applied
+- the `SEND_QUEUE` producer binding on `mivra-sender` (present in `wrangler.toml`)
+- the `[triggers] crons = ["* * * * *"]` entry on each environment
+
+A scheduled send can be cancelled with the normal cancel endpoint until the
+sender picks it up. The Sent-folder copy is created at scheduling time.
 
 ## Secret Management
 

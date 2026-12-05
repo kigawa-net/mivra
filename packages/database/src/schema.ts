@@ -111,6 +111,8 @@ export interface MailboxMessageRow {
   created_at: string;
   /** When the message last moved into the trash (NULL outside the trash / legacy rows). */
   trashed_at?: string | null;
+  /** Future timestamp while the message is snoozed (hidden from its folder). */
+  snoozed_until?: string | null;
 }
 
 export interface MessageAddressRow {
@@ -144,6 +146,10 @@ export interface SendJobRow {
   error_message: string | null;
   /** Message row of the Sent-folder copy (used to undo a queued send). */
   sent_message_id?: string | null;
+  /** When a scheduled job should be delivered (NULL for normal sends). */
+  scheduled_at?: string | null;
+  /** Set by the sender cron once the job has been placed on the queue. */
+  enqueued_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -192,4 +198,75 @@ export interface ContactRow {
   name: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** A per-mailbox label (Gmail-like tag). */
+export interface LabelRow {
+  id: string; // UUIDv7
+  tenant_id: string;
+  mailbox_id: string;
+  name: string;
+  color: string;
+  created_at: string;
+}
+
+/**
+ * A tenant-scoped API token used by workflow tools (n8n / Zapier / Make).
+ * Only the SHA-256 hash is stored; `prefix` is the readable head of the token.
+ */
+export interface WorkflowTokenRow {
+  id: string; // UUIDv7
+  tenant_id: string;
+  name: string;
+  prefix: string;
+  token_hash: string;
+  created_by: string;
+  last_used_at: string | null;
+  expires_at: string | null;
+  created_at: string;
+}
+
+/** A webhook that receives one POST when mail arrives in a mailbox. */
+export interface WorkflowSubscriptionRow {
+  id: string; // UUIDv7
+  tenant_id: string;
+  mailbox_id: string;
+  url: string;
+  secret: string | null;
+  events: string;
+  enabled: number; // 0 or 1
+  description: string | null;
+  failure_count: number;
+  last_delivery_at: string | null;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** One webhook delivery attempt, retained for debugging. */
+export interface WorkflowDeliveryRow {
+  id: string; // UUIDv7
+  subscription_id: string;
+  tenant_id: string;
+  event: string;
+  status_code: number;
+  attempt: number;
+  error: string | null;
+  duration_ms: number | null;
+  created_at: string;
+}
+
+/** A simple inbound rule: one "contains" condition plus optional actions. */
+export interface MailFilterRow {
+  id: string; // UUIDv7
+  tenant_id: string;
+  mailbox_id: string;
+  field: 'from' | 'to' | 'subject';
+  value: string;
+  label_id: string | null;
+  move_to: 'inbox' | 'archive' | 'junk' | null;
+  is_starred: number;
+  is_read: number;
+  enabled: number;
+  created_at: string;
 }
