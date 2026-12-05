@@ -9,7 +9,7 @@ import { Icon, type IconName } from '../Icon';
 const CARDS: { key: keyof Stats; label: string; icon: IconName; to: string }[] = [
   { key: 'tenants', label: 'テナント', icon: 'tenants', to: '/tenants' },
   { key: 'users', label: 'ユーザー', icon: 'users', to: '/users' },
-  { key: 'suspendedUsers', label: '停止ユーザー', icon: 'alert', to: '/users' },
+  { key: 'suspendedUsers', label: '停止ユーザー', icon: 'alert', to: '/users?status=suspended' },
   { key: 'domains', label: 'ドメイン', icon: 'domains', to: '/domains' },
   { key: 'mailboxes', label: 'メールボックス', icon: 'mailboxes', to: '/mailboxes' },
   { key: 'messages', label: 'メッセージ', icon: 'inbox', to: '/mailboxes' },
