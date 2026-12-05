@@ -22,6 +22,14 @@ export default function Aliases() {
   };
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  const clearFilters = () => {
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete('q');
+      return next;
+    });
+    setChecked(new Set());
+  };
   const list = usePagedList<Alias>('/aliases', { tenantId, q: search || undefined, limit: '50' }, tenantId !== '');
   const mailboxes = usePagedList<Mailbox>('/mailboxes', { tenantId, limit: '100' }, tenantId !== '');
   const [source, setSource] = useState('');
@@ -140,7 +148,7 @@ export default function Aliases() {
         </TableWrap>
       ) : <EmptyState icon="tenants" title="テナントを選択してください。" />}
       {tenantId && !list.loading && list.items.length === 0 && (search
-        ? <EmptyState icon="aliases" title="該当するエイリアスがありません。" />
+        ? <EmptyState icon="aliases" title="該当するエイリアスがありません。"><button type="button" onClick={clearFilters}>絞り込みを解除</button></EmptyState>
         : <EmptyState icon="aliases" title="エイリアスがありません。"><button type="button" className="primary" onClick={() => setShowCreate(true)}>＋ 新規作成</button></EmptyState>)}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
     </section>

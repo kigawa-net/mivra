@@ -37,6 +37,15 @@ export default function Domains() {
   const [error, setError] = useState('');
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  const clearFilters = () => {
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete('q');
+      next.delete('status');
+      return next;
+    });
+    setChecked(new Set());
+  };
   const [status, flash] = useFlash();
 
   const tenantName = (id: string) => tenants.items.find((tenant) => tenant.id === id)?.name;
@@ -143,7 +152,7 @@ export default function Domains() {
         </table>
       </TableWrap>
       {!list.loading && list.items.length === 0 && (search || statusFilter
-        ? <EmptyState icon="domains" title="該当するドメインがありません。" />
+        ? <EmptyState icon="domains" title="該当するドメインがありません。"><button type="button" onClick={clearFilters}>絞り込みを解除</button></EmptyState>
         : <EmptyState icon="domains" title="ドメインがありません。">{tenantId && <button type="button" className="primary" onClick={() => setShowCreate(true)}>＋ 新規作成</button>}</EmptyState>)}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
     </section>
