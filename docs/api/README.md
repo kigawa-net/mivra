@@ -56,6 +56,9 @@ tenants, every other role is confined to the tenant in its session.
 - `PATCH /api/v1/mailboxes/:id/messages/:mailboxMessageId` — Per-message update:
   `is_read`, `is_starred` (boolean or 0/1) and/or `folder`
   (`inbox|sent|drafts|trash|junk|archive`).
+- `GET /api/v1/mailboxes/:id/messages/:mailboxMessageId/raw` — Downloads the original
+  RFC 5322 message (`message/rfc822`, `.eml`) from R2. Used by the reader's
+  元のメール button and the bulk export CLI (`tools/export`).
 - `DELETE /api/v1/mailboxes/:id/messages/:mailboxMessageId` — Permanently deletes a
   message that is **already in the trash** (otherwise 400). When no other mailbox
   references the message, its R2 objects are removed too.

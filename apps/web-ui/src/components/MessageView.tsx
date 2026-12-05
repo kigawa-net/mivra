@@ -32,7 +32,7 @@ export function resolveReplyFrom(
   return mailboxAddress;
 }
 
-export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses, isRead, isStarred, snoozedUntil, labels, assignedLabelIds, onToggleLabel, onToggleRead, onToggleStar, onMove, onSnooze, onReply }: {
+export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses, isRead, isStarred, snoozedUntil, labels, assignedLabelIds, onToggleLabel, rawHref, onToggleRead, onToggleStar, onMove, onSnooze, onReply }: {
   id: string;
   mailboxId: string;
   folder?: string;
@@ -44,6 +44,8 @@ export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses
   labels?: Label[];
   assignedLabelIds?: string[];
   onToggleLabel?: (label: Label) => void;
+  /** Download URL for the original RFC 5322 message. */
+  rawHref?: string;
   onToggleRead?: () => void;
   onToggleStar?: () => void;
   onMove?: (folder: string) => void;
@@ -187,6 +189,7 @@ export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses
       <time dateTime={details.message.created_at}>{new Date(details.message.created_at).toLocaleString('ja-JP')}</time>
       <span className="reader-actions">
         <button type="button" onClick={printMessage} title="このメールを印刷"><Icon name="print" size={14} />印刷</button>
+        {rawHref && <a href={rawHref} download title="元のメール（.eml）をダウンロード"><Icon name="download" size={14} />元のメール</a>}
         {onToggleRead && <button type="button" onClick={onToggleRead} title={isRead ? '未読に戻す' : '既読にする'}><Icon name={isRead ? 'mail' : 'mailOpen'} size={14} />{isRead ? '未読にする' : '既読にする'}</button>}
         {onToggleStar && <button type="button" onClick={onToggleStar} aria-pressed={Boolean(isStarred)} className={isStarred ? 'starred' : ''} title={isStarred ? 'スターを外す' : 'スターを付ける'}><Icon name={isStarred ? 'starFilled' : 'star'} size={14} />{isStarred ? 'スター解除' : 'スター'}</button>}
         {onMove && <span className="move-control" title="フォルダへ移動"><Icon name="move" size={14} /><select aria-label="フォルダへ移動" value="" onChange={(event) => { const target = event.target.value; if (target) onMove(target); }}><option value="">移動…</option>{FOLDERS.filter((item) => item.key !== folder && item.key !== 'drafts' && !item.virtual).map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></span>}

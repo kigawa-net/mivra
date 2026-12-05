@@ -1207,6 +1207,52 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       return successResponse(details);
     }
 
+    // 4a. Raw RFC 5322 message for export: GET /api/v1/mailboxes/:id/messages/:id/raw
+    const rawMessageMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/messages\/([^/]+)\/raw$/);
+    if (rawMessageMatch && method === 'GET') {
+      const session = await requireAuth(request, env.COOKIE_NAME, env.SESSION_SECRET);
+      const [, mailboxId, messageRowId] = rawMessageMatch;
+
+      const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+      if (!mailbox) {
+        throw new NotFoundError('Mailbox', mailboxId);
+      }
+      if (!canAccessTenant(session.role, session.tenantId, mailbox.tenant_id)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const memberRole = await queries.verifyUserMailboxAccess(env.DB, session.userId, mailboxId);
+      if (!canReadMailbox(session.role, memberRole)) {
+        throw new ForbiddenError('You do not have access to this mailbox.');
+      }
+      const row = await queries.findMailboxMessage(env.DB, mailboxId, messageRowId);
+      if (!row) {
+        throw new NotFoundError('Message', messageRowId);
+      }
+      const message = await queries.findMessageById(env.DB, row.message_id, mailbox.tenant_id);
+      if (!message) {
+        throw new NotFoundError('Message', row.message_id);
+      }
+      const object = await env.MAIL_STORAGE.get(message.r2_raw_key);
+      if (!object) {
+        throw new NotFoundError('Message body', row.message_id);
+      }
+
+      // Keep the subject in the download name, with an ASCII fallback for old clients.
+      const subject = (message.subject ?? '').trim() || 'message';
+      const asciiBase = subject
+        .replace(/[^\x20-\x7E]/g, '_')
+        .replace(/["\\/\r\n]/g, '_')
+        .slice(0, 80) || 'message';
+      return new Response(object.body, {
+        headers: {
+          'Content-Type': 'message/rfc822',
+          'Content-Disposition': `attachment; filename="${asciiBase}.eml"; filename*=UTF-8''${encodeURIComponent(`${subject}.eml`)}`,
+          'Content-Length': String(object.size ?? message.size_bytes),
+          'Cache-Control': 'private, no-store',
+        },
+      });
+    }
+
     // 5. Message body text / HTML: GET /api/v1/messages/:id/body
     const messageBodyMatch = path.match(/^\/api\/v1\/messages\/([^/]+)\/body$/);
     if (messageBodyMatch && method === 'GET') {

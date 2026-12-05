@@ -1115,3 +1115,46 @@ describe('labels and filters', () => {
     expect((await call('/api/v1/mailboxes/box-1/filters', 'POST', { field: 'subject', value: 'hi' })).status).toBe(400);
   });
 });
+
+describe('raw message export', () => {
+  function rawRequest(get: ReturnType<typeof vi.fn>) {
+    const localEnv = { ...env, MAIL_STORAGE: { get } } as unknown as Env;
+    return handleApiRequest(
+      new Request('https://mail.example.com/api/v1/mailboxes/box-1/messages/row-1/raw'),
+      localEnv,
+    );
+  }
+
+  it('downloads the raw RFC 5322 message for a mailbox reader', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    vi.spyOn(queries, 'findMailboxMessage').mockResolvedValue({ id: 'row-1', mailbox_id: 'box-1', message_id: 'message-1' } as never);
+    vi.spyOn(queries, 'findMessageById').mockResolvedValue({
+      id: 'message-1', tenant_id: 'tenant-b', subject: '四半期のご報告', r2_raw_key: 'raw-key', size_bytes: 20,
+    } as never);
+    const get = vi.fn().mockResolvedValue({ body: 'Subject: hi\r\n\r\nbody', size: 20 });
+    session('mailbox_member', 'tenant-b');
+
+    const response = await rawRequest(get);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Type')).toBe('message/rfc822');
+    expect(response.headers.get('Content-Disposition')).toContain('.eml');
+    expect(await response.text()).toContain('Subject: hi');
+    expect(get).toHaveBeenCalledWith('raw-key');
+  });
+
+  it('denies another tenant', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    session('mailbox_member', 'tenant-a');
+    expect((await rawRequest(vi.fn())).status).toBe(403);
+  });
+
+  it('returns 404 when the raw object is missing', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('member');
+    vi.spyOn(queries, 'findMailboxMessage').mockResolvedValue({ id: 'row-1', mailbox_id: 'box-1', message_id: 'message-1' } as never);
+    vi.spyOn(queries, 'findMessageById').mockResolvedValue({ id: 'message-1', r2_raw_key: 'raw-key' } as never);
+    session('mailbox_member', 'tenant-b');
+    expect((await rawRequest(vi.fn().mockResolvedValue(null))).status).toBe(404);
+  });
+});

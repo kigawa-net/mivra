@@ -93,7 +93,9 @@ a folder picker, and 返信 / 全員に返信 / 転送 buttons that open the com
 (`GET /api/v1/messages/:id/thread`). HTML mail can be viewed in a sandboxed
 iframe: scripts and remote resources are blocked unless the reader opts into
 loading external images, and links open in a new tab (`javascript:`/`data:` URLs
-are neutralized). URLs in plain-text bodies are linkified the same way. Inline images (`cid:`) are fetched with the session
+are neutralized). The reader has a 元のメール button that downloads the original
+RFC 5322 `.eml` from R2; the `tools/export` CLI pages through a mailbox and saves
+every message as `.eml` for archiving or migration. URLs in plain-text bodies are linkified the same way. Inline images (`cid:`) are fetched with the session
 cookie and embedded as `data:` URLs (up to 2 MB). The composer supports rich text (bold, italic, underline, lists, quote, links)
 and stores the HTML with drafts; the server sanitizes it against an allowlist and
 sends a `multipart/alternative` message with a plain-text fallback. Keyboard
@@ -287,6 +289,7 @@ confirmation means the job was queued, not that delivery has completed.
 - [Operations & runbook](./docs/operations/README.md)
 - [Backup & restore](./docs/operations/backup-restore.md)
 - [Backup CLI](./tools/backup/README.md)
+- [Mailbox export CLI](./tools/export/README.md)
 - [Hosting one-pager (customer-facing)](./docs/business/hosting-onepager.md)
 - [Low-effort hosting plan](./docs/business/low-effort-plan.md)
 - [Modern positioning & roadmap](./docs/business/modern-positioning.md)

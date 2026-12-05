@@ -600,6 +600,21 @@ mark { background: var(--mark-bg); color: inherit; border-radius: 2px; padding: 
 .reader-actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; flex: 1 1 100%; }
 .reader-actions button { font-size: 12px; padding: 6px 10px; }
 .reader-actions button.starred { color: var(--gold); }
+.reader-actions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.reader-actions a:hover { background: var(--surface-2); }
 
 .reader-recipients {
   display: grid;

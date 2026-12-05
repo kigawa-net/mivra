@@ -654,6 +654,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
             labels={labels}
             assignedLabelIds={selectedLabelIds}
             onToggleLabel={(label) => void toggleSelectedLabel(label)}
+            rawHref={selected ? `/api/v1/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(selected.id)}/raw` : undefined}
             onToggleRead={() => { if (selected) void act(selected, { is_read: selected.is_read ? 0 : 1 }, false); }}
             onToggleStar={() => { if (selected) void act(selected, { is_starred: selected.is_starred ? 0 : 1 }, false); }}
             onMove={(target) => void moveSelected(target)}
