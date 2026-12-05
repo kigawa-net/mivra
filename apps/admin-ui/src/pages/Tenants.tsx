@@ -145,7 +145,10 @@ export default function Tenants() {
                 <td><CopyCode value={t.id} /></td>
                 <td>
                   {editing === t.id
-                    ? <input value={draftName} onChange={(e) => setDraftName(e.target.value)} />
+                    ? <input autoFocus value={draftName} title="Enter で保存、Esc でキャンセル" onChange={(e) => setDraftName(e.target.value)} onKeyDown={(e) => {
+                      if (e.key === 'Enter') { e.preventDefault(); saveName(); }
+                      else if (e.key === 'Escape') setEditing(null);
+                    }} />
                     : t.name}
                 </td>
                 <td><StatusSelect value={t.status} options={STATUSES} onChange={(s) => void setStatus(t.id, s)} /></td>

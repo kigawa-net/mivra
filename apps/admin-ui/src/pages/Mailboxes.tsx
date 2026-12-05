@@ -269,7 +269,10 @@ export default function Mailboxes() {
                   <Usage used={m.used_bytes} quota={m.quota_bytes} />{' '}
                   {editingQuota === m.id ? (
                     <>
-                      <input className="quota-input" type="number" min="1" step="1" value={quotaDraft} onChange={(e) => setQuotaDraft(e.target.value)} />{' '}
+                      <input className="quota-input" type="number" min="1" step="1" autoFocus value={quotaDraft} title="Enter で保存、Esc でキャンセル" onChange={(e) => setQuotaDraft(e.target.value)} onKeyDown={(e) => {
+                        if (e.key === 'Enter') { e.preventDefault(); saveQuota(m.id); }
+                        else if (e.key === 'Escape') setEditingQuota(null);
+                      }} />{' '}
                       <button className="primary" onClick={() => saveQuota(m.id)}>保存</button>{' '}
                       <button onClick={() => setEditingQuota(null)}>キャンセル</button>
                     </>

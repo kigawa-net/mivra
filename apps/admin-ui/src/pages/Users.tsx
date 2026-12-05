@@ -201,7 +201,10 @@ export default function Users() {
               <tr key={u.id}>
                 <td className="check-col"><input type="checkbox" checked={checked.has(u.id)} onChange={() => toggleCheck(u.id)} aria-label={`${u.email}を選択`} /></td>
                 <td>{u.email}</td>
-                <td><input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></td>
+                <td><input autoFocus value={draft.name} title="Enter で保存、Esc でキャンセル" onChange={(e) => setDraft({ ...draft, name: e.target.value })} onKeyDown={(e) => {
+                  if (e.key === 'Enter') { e.preventDefault(); saveEdit(); }
+                  else if (e.key === 'Escape') setEditing(null);
+                }} /></td>
                 <td>
                   <select value={draft.tenant_id} onChange={(e) => setDraft({ ...draft, tenant_id: e.target.value })}>
                     <option value="">（なし）</option>
