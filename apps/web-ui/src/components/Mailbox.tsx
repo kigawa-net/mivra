@@ -11,6 +11,7 @@ import { Compose, type ComposeDraft } from './Compose';
 import { Highlight } from './Highlight';
 import { FOLDERS } from '../folders';
 import { FilterSettings } from './FilterSettings';
+import { WorkflowSettings } from './WorkflowSettings';
 import { Icon } from './Icon';
 import { MessageView } from './MessageView';
 import { ScheduledSends } from './ScheduledSends';
@@ -60,6 +61,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const [helpOpen, setHelpOpen] = useState(false);
   const [scheduledOpen, setScheduledOpen] = useState(false);
   const [filterSettingsOpen, setFilterSettingsOpen] = useState(false);
+  const [workflowOpen, setWorkflowOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const push = usePushSubscription();
@@ -436,7 +438,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     } catch (err) { setPagingError(err instanceof Error ? err.message : '読み込みに失敗しました。'); }
     finally { setPaging(false); }
   }
-  const clearCompose = () => { setComposing(false); setReply(null); setDraft(null); setAutoReplyOpen(false); setScheduledOpen(false); setFilterSettingsOpen(false); setSidebarOpen(false); };
+  const clearCompose = () => { setComposing(false); setReply(null); setDraft(null); setAutoReplyOpen(false); setScheduledOpen(false); setFilterSettingsOpen(false); setWorkflowOpen(false); setSidebarOpen(false); };
   useEffect(() => {
     if (!composing && !reply && !draft) return;
     composeRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -511,6 +513,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       if (event.key === 'Escape') {
         if (paletteOpen) setPaletteOpen(false);
         else if (helpOpen) setHelpOpen(false);
+        else if (workflowOpen) setWorkflowOpen(false);
         else if (filterSettingsOpen) setFilterSettingsOpen(false);
         else if (scheduledOpen) setScheduledOpen(false);
         else if (sidebarOpen) setSidebarOpen(false);
@@ -521,7 +524,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         setPaletteOpen(value => !value);
         return;
       }
-      if (typing || composerOpen || autoReplyOpen || scheduledOpen || filterSettingsOpen || helpOpen || paletteOpen) return;
+      if (typing || composerOpen || autoReplyOpen || scheduledOpen || filterSettingsOpen || workflowOpen || helpOpen || paletteOpen) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key === 'c') { event.preventDefault(); openCompose(); }
       else if (event.key === '/') { event.preventDefault(); searchRef.current?.focus(); }
@@ -538,7 +541,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [paletteOpen, helpOpen, composerOpen, autoReplyOpen, scheduledOpen, filterSettingsOpen, sidebarOpen, items, messageId, folder, mailbox.id, navigate]);
+  }, [paletteOpen, helpOpen, composerOpen, autoReplyOpen, scheduledOpen, filterSettingsOpen, workflowOpen, sidebarOpen, items, messageId, folder, mailbox.id, navigate]);
 
   return <>
     {toast && <div className="toast" role="status">{toast.text}{toast.undo && <button type="button" onClick={() => { const undo = toast.undo!; setToast(null); void undoMove(undo); }}>元に戻す</button>}</div>}
@@ -553,6 +556,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       {!canSend && <small className="muted">このメールボックスは閲覧専用です。</small>}
       {canSend && <button type="button" className="auto-reply-button" onClick={() => { clearCompose(); setScheduledOpen(true); }}><Icon name="clock" size={14} />送信予約{counts?.scheduled ? ` (${counts.scheduled})` : ''}</button>}
       {canManage && <button type="button" className="auto-reply-button" onClick={() => { clearCompose(); setFilterSettingsOpen(true); }}><Icon name="tag" size={14} />ラベルとフィルタ</button>}
+      {canManage && <button type="button" className="auto-reply-button" onClick={() => { clearCompose(); setWorkflowOpen(true); }}><Icon name="settings" size={14} />外部連携</button>}
       <nav className="folders" aria-label="フォルダー">{FOLDERS.map(item => <button
         key={item.key}
         type="button"
@@ -618,7 +622,10 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         <button type="button" onClick={applyAdvanced}>絞り込む</button>
         <button type="button" onClick={clearAdvanced}>条件をクリア</button>
       </div>}
-      {filterSettingsOpen ? <FilterSettings
+      {workflowOpen ? <WorkflowSettings
+        mailboxId={mailbox.id}
+        onClose={() => setWorkflowOpen(false)}
+      /> : filterSettingsOpen ? <FilterSettings
         mailboxId={mailbox.id}
         labels={labels}
         onClose={() => setFilterSettingsOpen(false)}
