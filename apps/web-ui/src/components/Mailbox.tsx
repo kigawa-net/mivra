@@ -370,9 +370,11 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     <aside className="sidebar">
       <p className="eyebrow">WORKSPACE</p><h2>メールボックス</h2>
       <nav aria-label="メールボックス">{mailboxes.map(item => <Link key={item.id} className={`mailbox-link ${item.id === mailbox.id ? 'selected' : ''}`} to={`/mailboxes/${encodeURIComponent(item.id)}`} aria-current={item.id === mailbox.id ? 'page' : undefined}><span className="at" aria-hidden="true">＠</span>{item.address}</Link>)}</nav>
-      <button className="primary compose-button" disabled={!canSend} onClick={() => { setAutoReplyOpen(false); setReply(null); setDraft(null); setComposing(true); }}><Icon name="plus" size={16} />新しいメール</button>
+      <div className="sidebar-actions">
+        <button className="primary compose-button" disabled={!canSend} onClick={() => { setAutoReplyOpen(false); setReply(null); setDraft(null); setComposing(true); }}><Icon name="plus" size={16} />新しいメール</button>
+        {canManage && <button type="button" className="auto-reply-button" onClick={() => { clearCompose(); setAutoReplyOpen(true); }}><Icon name="settings" size={14} />不在通知</button>}
+      </div>
       {!canSend && <small className="muted">このメールボックスは閲覧専用です。</small>}
-      {canManage && <button type="button" className="auto-reply-button" onClick={() => { clearCompose(); setAutoReplyOpen(true); }}><Icon name="settings" size={14} />不在通知</button>}
       <nav className="folders" aria-label="フォルダー">{FOLDERS.map(item => <button
         key={item.key}
         type="button"
