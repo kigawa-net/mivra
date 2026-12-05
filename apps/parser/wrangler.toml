@@ -35,6 +35,7 @@ ENVIRONMENT = "development"
 # VAPID_PUBLIC_KEY = "<paste the generated public key>"
 # VAPID_PRIVATE_KEY = "<paste the generated private JWK>"
 VAPID_SUBJECT = "mailto:admin@example.com"
+PUBLIC_BASE_URL = "http://localhost:8787"
 
 # Staging Environment
 [env.staging]
@@ -44,6 +45,7 @@ ENVIRONMENT = "staging"
 # Staging VAPID identity (private key lives in the VAPID_PRIVATE_KEY secret).
 VAPID_PUBLIC_KEY = "BKydsvULySA1o9tu1_FG43IrvNw68qVsLd3LWOovKt_r394ktU-T5dYfjMgRt7a9HmlclDvUbQdE2tMfBxZamFc"
 VAPID_SUBJECT = "mailto:admin@example.com"
+PUBLIC_BASE_URL = "https://mivra-staging.kigawa.net"
 # VAPID_PRIVATE_KEY is a Worker secret (wrangler secret put VAPID_PRIVATE_KEY --env staging).
 
 [[env.staging.d1_databases]]
@@ -72,6 +74,7 @@ ENVIRONMENT = "production"
 # Production VAPID identity (private key lives in the VAPID_PRIVATE_KEY secret).
 VAPID_PUBLIC_KEY = "BFO2R0fLUvbA8IAAe964U-urSd2mBb7RS9y6tsNafCU7H4Z4WPyC0sgViGpMyyFvi3WIDxFuxHh42LvqZZcv29Y"
 VAPID_SUBJECT = "mailto:admin@example.com"
+PUBLIC_BASE_URL = "https://mivra.kigawa.net"
 # VAPID_PRIVATE_KEY is a Worker secret (wrangler secret put VAPID_PRIVATE_KEY --env production).
 
 [[env.production.d1_databases]]

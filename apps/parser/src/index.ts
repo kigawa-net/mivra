@@ -2,6 +2,11 @@ import { queries, type MessageAddressRow } from '@mivra/database';
 import { generateUuidV7, type ReceiveQueueMessage, type SendQueueMessage } from '@mivra/domain';
 import { parseEmailAddress } from '@mivra/mail';
 import { buildVapidAuthorization, isSubscriptionGone, sendEmptyPush, type VapidKeys } from '@mivra/push';
+import {
+  deliverWebhook,
+  subscriptionListensTo,
+  type MessageReceivedEvent,
+} from '@mivra/workflow';
 import { StorageKeys, getR2ObjectText, putR2Object } from '@mivra/storage';
 import { autoReplySubject, buildAutoReplyMime, isAutomatedMessage, parseFromAddress } from './autoreply.js';
 
@@ -16,6 +21,8 @@ export interface Env {
   VAPID_SUBJECT?: string;
   /** Outbound queue used for vacation auto-replies; auto-reply is skipped when absent. */
   SEND_QUEUE?: Queue<SendQueueMessage>;
+  /** Absolute origin used to build links in webhook payloads (e.g. https://mivra.kigawa.net). */
+  PUBLIC_BASE_URL?: string;
 }
 
 interface MimePart {
@@ -89,6 +96,18 @@ export default {
         });
         if (typeof ctx.waitUntil === 'function') ctx.waitUntil(pushTask);
         else await pushTask;
+        // Workflow webhooks (n8n / Zapier / Make). Same rule as push: a dead
+        // endpoint must never fail the parse or bounce the message.
+        const webhookTask = notifyWorkflows(env, msg.body, messageId, notifyIds, parseResult, addresses)
+          .catch((error) => {
+            console.error(JSON.stringify({
+              event: 'workflow_fanout_failed',
+              messageId,
+              error: error instanceof Error ? error.message : String(error),
+            }));
+          });
+        if (typeof ctx.waitUntil === 'function') ctx.waitUntil(webhookTask);
+        else await webhookTask;
         msg.ack();
       } catch (error) {
         console.error(JSON.stringify({ event: 'parse_failed', messageId,
@@ -104,6 +123,115 @@ export default {
     }
   },
 };
+
+/**
+ * POST a `message.received` event to every enabled webhook on the mailboxes that
+ * should notify. Best effort: failures are recorded per subscription and never
+ * throw, so a broken workflow cannot bounce mail.
+ */
+async function notifyWorkflows(
+  env: Env,
+  body: ReceiveQueueMessage,
+  messageId: string,
+  notifyIds: string[],
+  parseResult: ParsedMessage,
+  addresses: MessageAddressRow[],
+): Promise<void> {
+  if (notifyIds.length === 0) return;
+  const from = addresses.find((address) => address.type === 'from') ?? null;
+  const to = addresses.filter((address) => address.type === 'to').map((address) => address.address);
+  const cc = addresses.filter((address) => address.type === 'cc').map((address) => address.address);
+  const allowInsecure = env.ENVIRONMENT !== 'production';
+
+  for (const mailboxId of notifyIds) {
+    let subscriptions;
+    try {
+      subscriptions = await queries.listEnabledWorkflowSubscriptionsForMailbox(env.DB, mailboxId);
+    } catch (error) {
+      console.error(JSON.stringify({
+        event: 'workflow_subscriptions_lookup_failed',
+        mailboxId,
+        error: error instanceof Error ? error.message : String(error),
+      }));
+      continue;
+    }
+    if (subscriptions.length === 0) continue;
+
+    const mailbox = await queries.findMailboxById(env.DB, mailboxId);
+    if (!mailbox) continue;
+    const placement = await queries.findMailboxMessageByMessage(env.DB, mailboxId, messageId);
+    if (!placement) continue;
+    // A filter that archived or junked the message already silenced the push;
+    // the webhook follows the same rule.
+    if (placement.folder !== 'inbox') continue;
+
+    for (const subscription of subscriptions) {
+      if (!subscriptionListensTo(subscription.events, 'message.received')) continue;
+
+      const payload: MessageReceivedEvent = {
+        event: 'message.received',
+        version: 1,
+        deliveredAt: new Date().toISOString(),
+        tenant: { id: body.tenantId },
+        mailbox: { id: mailbox.id, address: mailbox.address },
+        message: {
+          id: messageId,
+          mailboxMessageId: placement.id,
+          subject: parseResult.subject,
+          from: from?.address ?? null,
+          fromName: from?.display_name ?? null,
+          to,
+          cc,
+          receivedAt: body.receivedAt,
+          sizeBytes: 0,
+          attachmentCount: parseResult.attachments.filter((attachment) => !attachment.isInline).length,
+          folder: 'inbox',
+        },
+        links: {
+          message: `${env.PUBLIC_BASE_URL ?? ''}/api/v1/messages/${messageId}`,
+          body: `${env.PUBLIC_BASE_URL ?? ''}/api/v1/messages/${messageId}/body`,
+          raw: `${env.PUBLIC_BASE_URL ?? ''}/api/v1/mailboxes/${mailboxId}/messages/${placement.id}/raw`,
+        },
+      };
+
+      const result = await deliverWebhook({
+        url: subscription.url,
+        secret: subscription.secret,
+        event: 'message.received',
+        payload,
+        allowInsecure,
+      });
+
+      const now = new Date().toISOString();
+      try {
+        await queries.recordWorkflowDelivery(env.DB, {
+          id: crypto.randomUUID(),
+          subscription_id: subscription.id,
+          tenant_id: subscription.tenant_id,
+          event: 'message.received',
+          status_code: result.statusCode,
+          attempt: 1,
+          error: result.error,
+          duration_ms: result.durationMs,
+          created_at: now,
+        });
+        if (result.ok) {
+          await queries.resetWorkflowSubscriptionFailure(env.DB, subscription.id, now);
+        } else {
+          await queries.markWorkflowSubscriptionFailure(
+            env.DB, subscription.id, result.error ?? 'Webhook failed', now, 10
+          );
+        }
+      } catch (error) {
+        console.error(JSON.stringify({
+          event: 'workflow_delivery_record_failed',
+          subscriptionId: subscription.id,
+          error: error instanceof Error ? error.message : String(error),
+        }));
+      }
+    }
+  }
+}
 
 /** Wake subscribed browsers for the given mailboxes. Best effort: never throws. */
 async function notifySubscribers(env: Env, mailboxIds: string[]): Promise<void> {
