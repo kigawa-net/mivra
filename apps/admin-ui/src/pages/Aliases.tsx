@@ -22,6 +22,14 @@ export default function Aliases() {
   };
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  const clearFilters = () => {
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete('q');
+      return next;
+    });
+    setChecked(new Set());
+  };
   const list = usePagedList<Alias>('/aliases', { tenantId, q: search || undefined, limit: '50' }, tenantId !== '');
   const mailboxes = usePagedList<Mailbox>('/mailboxes', { tenantId, limit: '100' }, tenantId !== '');
   const [source, setSource] = useState('');
@@ -83,8 +91,9 @@ export default function Aliases() {
     }, 'エイリアスを作成しました');
   };
 
-  const remove = (id: string) => {
-    void run(async () => { await api('DELETE', `/aliases/${id}`); await list.reload(); }, 'エイリアスを削除しました');
+  const remove = (alias: Alias) => {
+    if (!window.confirm(`${alias.source_address} を削除しますか？`)) return;
+    void run(async () => { await api('DELETE', `/aliases/${alias.id}`); await list.reload(); }, 'エイリアスを削除しました');
   };
 
   return (
@@ -120,8 +129,8 @@ export default function Aliases() {
         <button type="button" onClick={() => setChecked(new Set())} disabled={bulkBusy}>解除</button>
       </BulkBar>}
       {tenantId ? (
-        <TableWrap>
-          <table>
+      <TableWrap>
+          <table className="stack-table has-check">
             <thead><tr>
               <th className="check-col"><input type="checkbox" checked={list.items.length > 0 && list.items.every((a) => checked.has(a.id))} onChange={toggleCheckAll} disabled={list.loading || list.items.length === 0} aria-label="表示中のエイリアスをすべて選択" /></th>
               <th>受け取るアドレス</th><th>届け先</th><th>作成日時</th><th /></tr></thead>
@@ -129,10 +138,10 @@ export default function Aliases() {
               {list.items.map((a) => (
                 <tr key={a.id}>
                   <td className="check-col"><input type="checkbox" checked={checked.has(a.id)} onChange={() => toggleCheck(a.id)} aria-label={`${a.source_address}を選択`} /></td>
-                  <td>{a.source_address}</td>
-                  <td>{a.mailbox_address}</td>
-                  <td>{formatDateTime(a.created_at)}</td>
-                  <td><div className="row-actions"><button className="danger" onClick={() => remove(a.id)}>削除</button></div></td>
+                  <td data-label="受け取るアドレス">{a.source_address}</td>
+                  <td data-label="届け先">{a.mailbox_address}</td>
+                  <td data-label="作成日時">{formatDateTime(a.created_at)}</td>
+                  <td className="actions-col"><div className="row-actions"><button className="danger" onClick={() => remove(a)}>削除</button></div></td>
                 </tr>
               ))}
             </tbody>
@@ -140,7 +149,7 @@ export default function Aliases() {
         </TableWrap>
       ) : <EmptyState icon="tenants" title="テナントを選択してください。" />}
       {tenantId && !list.loading && list.items.length === 0 && (search
-        ? <EmptyState icon="aliases" title="該当するエイリアスがありません。" />
+        ? <EmptyState icon="aliases" title="該当するエイリアスがありません。"><button type="button" onClick={clearFilters}>絞り込みを解除</button></EmptyState>
         : <EmptyState icon="aliases" title="エイリアスがありません。"><button type="button" className="primary" onClick={() => setShowCreate(true)}>＋ 新規作成</button></EmptyState>)}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
     </section>

@@ -66,6 +66,15 @@ export default function Mailboxes() {
   const [memberBusy, setMemberBusy] = useState(false);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  const clearFilters = () => {
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete('q');
+      next.delete('status');
+      return next;
+    });
+    setChecked(new Set());
+  };
   const [status, flash] = useFlash();
   const [memberStatus, flashMember] = useFlash(3000);
   const panelRef = useRef<HTMLElement | null>(null);
@@ -245,7 +254,7 @@ export default function Mailboxes() {
         <button type="button" onClick={() => setChecked(new Set())} disabled={bulkBusy}>解除</button>
       </BulkBar>}
       <TableWrap>
-        <table>
+        <table className="stack-table has-check">
           <thead><tr>
             <th className="check-col"><input type="checkbox" checked={list.items.length > 0 && list.items.every((m) => checked.has(m.id))} onChange={toggleCheckAll} disabled={list.loading || list.items.length === 0} aria-label="表示中のメールボックスをすべて選択" /></th>
             <th>アドレス</th><th>テナント</th><th>状態</th><th>使用量</th><th /></tr></thead>
@@ -253,14 +262,17 @@ export default function Mailboxes() {
             {list.items.map((m) => (
               <tr key={m.id}>
                 <td className="check-col"><input type="checkbox" checked={checked.has(m.id)} onChange={() => toggleCheck(m.id)} aria-label={`${m.address}を選択`} /></td>
-                <td>{m.address}</td>
-                <td>{tenantName(m.tenant_id) ?? m.tenant_id.slice(0, 8)}</td>
-                <td><StatusSelect value={m.status} options={STATUSES} onChange={(s) => void setStatus(m.id, s)} /></td>
-                <td>
+                <td data-label="アドレス">{m.address}</td>
+                <td data-label="テナント">{tenantName(m.tenant_id) ?? m.tenant_id.slice(0, 8)}</td>
+                <td data-label="状態"><StatusSelect label={`${m.address} の状態`} value={m.status} options={STATUSES} onChange={(s) => void setStatus(m.id, s)} /></td>
+                <td data-label="使用量">
                   <Usage used={m.used_bytes} quota={m.quota_bytes} />{' '}
                   {editingQuota === m.id ? (
                     <>
-                      <input className="quota-input" type="number" min="1" step="1" value={quotaDraft} onChange={(e) => setQuotaDraft(e.target.value)} />{' '}
+                      <input className="quota-input" type="number" min="1" step="1" autoFocus value={quotaDraft} title="Enter で保存、Esc でキャンセル" onChange={(e) => setQuotaDraft(e.target.value)} onKeyDown={(e) => {
+                        if (e.key === 'Enter') { e.preventDefault(); saveQuota(m.id); }
+                        else if (e.key === 'Escape') setEditingQuota(null);
+                      }} />{' '}
                       <button className="primary" onClick={() => saveQuota(m.id)}>保存</button>{' '}
                       <button onClick={() => setEditingQuota(null)}>キャンセル</button>
                     </>
@@ -268,7 +280,7 @@ export default function Mailboxes() {
                     <button onClick={() => { setEditingQuota(m.id); setQuotaDraft(String(Math.round(m.quota_bytes / GIB))); }}>容量変更</button>
                   )}
                 </td>
-                <td>
+                <td className="actions-col">
                   <div className="row-actions">
                     <button onClick={() => void openMembers(m)} disabled={memberBusy}>{selected?.id === m.id ? '閉じる' : 'メンバー'}</button>
                     <button className="danger" onClick={() => remove(m)}>削除</button>
@@ -280,7 +292,7 @@ export default function Mailboxes() {
         </table>
       </TableWrap>
       {!list.loading && list.items.length === 0 && (search || statusFilter
-        ? <EmptyState icon="mailboxes" title="該当するメールボックスがありません。" />
+        ? <EmptyState icon="mailboxes" title="該当するメールボックスがありません。"><button type="button" onClick={clearFilters}>絞り込みを解除</button></EmptyState>
         : <EmptyState icon="mailboxes" title="メールボックスがありません。">{tenantId && <button type="button" className="primary" onClick={() => setShowCreate(true)}>＋ 新規作成</button>}</EmptyState>)}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
 
@@ -306,13 +318,13 @@ export default function Mailboxes() {
             <button className="primary" type="submit" disabled={memberBusy || !memberUserId}>追加</button>
           </form>
           <TableWrap>
-            <table>
+            <table className="stack-table">
               <thead><tr><th>メール</th><th>名前</th><th>ロール</th><th /></tr></thead>
               <tbody>
                 {members.map((m) => (
                   <tr key={m.id}>
-                    <td>{m.email}</td><td>{m.name ?? ''}</td><td>{m.role}</td>
-                    <td><div className="row-actions"><button className="danger" onClick={() => removeMember(m.user_id)} disabled={memberBusy}>解除</button></div></td>
+                    <td data-label="メール">{m.email}</td><td data-label="名前">{m.name ?? ''}</td><td data-label="ロール">{m.role}</td>
+                    <td className="actions-col"><div className="row-actions"><button className="danger" onClick={() => removeMember(m.user_id)} disabled={memberBusy}>解除</button></div></td>
                   </tr>
                 ))}
               </tbody>
@@ -323,13 +335,13 @@ export default function Mailboxes() {
           <h3 className="panel-subheading">エイリアス: {selected.address}</h3>
           {aliases.length > 0 ? (
             <TableWrap>
-              <table>
+              <table className="stack-table">
                 <thead><tr><th>受け取るアドレス</th><th>作成日時</th></tr></thead>
                 <tbody>
                   {aliases.map((alias) => (
                     <tr key={alias.id}>
-                      <td>{alias.source_address}</td>
-                      <td>{formatDateTime(alias.created_at)}</td>
+                      <td data-label="受け取るアドレス">{alias.source_address}</td>
+                      <td data-label="作成日時">{formatDateTime(alias.created_at)}</td>
                     </tr>
                   ))}
                 </tbody>

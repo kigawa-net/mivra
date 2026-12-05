@@ -9,7 +9,7 @@ import { Icon, type IconName } from '../Icon';
 const CARDS: { key: keyof Stats; label: string; icon: IconName; to: string }[] = [
   { key: 'tenants', label: 'テナント', icon: 'tenants', to: '/tenants' },
   { key: 'users', label: 'ユーザー', icon: 'users', to: '/users' },
-  { key: 'suspendedUsers', label: '停止ユーザー', icon: 'alert', to: '/users' },
+  { key: 'suspendedUsers', label: '停止ユーザー', icon: 'alert', to: '/users?status=suspended' },
   { key: 'domains', label: 'ドメイン', icon: 'domains', to: '/domains' },
   { key: 'mailboxes', label: 'メールボックス', icon: 'mailboxes', to: '/mailboxes' },
   { key: 'messages', label: 'メッセージ', icon: 'inbox', to: '/mailboxes' },
@@ -68,15 +68,15 @@ export default function Dashboard() {
           ? <p className="muted">読み込み中…</p>
           : recent.length > 0
             ? <TableWrap>
-              <table>
+              <table className="stack-table">
                 <thead><tr><th>日時</th><th>実行者</th><th>操作</th><th>対象</th></tr></thead>
                 <tbody>
                   {recent.map((entry) => (
                     <tr key={entry.id}>
-                      <td>{formatDateTime(entry.created_at)}</td>
-                      <td><Link className="filter-link" to={`/audit?${new URLSearchParams({ actor: entry.actor_email })}`} title="監査ログをこの実行者で絞り込む">{entry.actor_email}</Link></td>
-                      <td><Link className="filter-link" to={`/audit?${new URLSearchParams({ action: entry.action })}`} title="監査ログをこの操作で絞り込む"><code>{entry.action}</code></Link></td>
-                      <td>{entry.target_id ? <CopyCode value={entry.target_id} label={`…${entry.target_id.slice(-8)}`} /> : '—'}</td>
+                      <td data-label="日時">{formatDateTime(entry.created_at)}</td>
+                      <td data-label="実行者"><Link className="filter-link" to={`/audit?${new URLSearchParams({ actor: entry.actor_email })}`} title="監査ログをこの実行者で絞り込む">{entry.actor_email}</Link></td>
+                      <td data-label="操作"><Link className="filter-link" to={`/audit?${new URLSearchParams({ action: entry.action })}`} title="監査ログをこの操作で絞り込む"><code>{entry.action}</code></Link></td>
+                      <td data-label="対象">{entry.target_id ? <CopyCode value={entry.target_id} label={`…${entry.target_id.slice(-8)}`} /> : '—'}</td>
                     </tr>
                   ))}
                 </tbody>

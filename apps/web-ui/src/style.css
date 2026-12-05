@@ -597,19 +597,24 @@ mark { background: var(--mark-bg); color: inherit; border-radius: 2px; padding: 
 
 .reader-meta {
   display: flex;
-  align-items: flex-start;
   flex-wrap: wrap;
-  gap: 12px;
+  align-items: flex-start;
+  gap: 8px 12px;
   padding-bottom: 16px;
   margin-bottom: 16px;
   border-bottom: 1px solid var(--border);
 }
-.reader-meta-main { flex: 1 1 240px; min-width: 0; display: grid; gap: 1px; }
+/* Keep the sender readable; the time and action row wrap below instead of squeezing it. */
+.reader-meta-main { flex: 1 1 220px; min-width: 0; display: grid; gap: 1px; }
 .reader-meta-main strong { font-size: 13.5px; font-weight: 650; overflow-wrap: anywhere; }
 .reader-meta-main span { font-size: 11.5px; color: var(--faint); overflow-wrap: anywhere; }
 .reader-meta-main button { justify-self: start; margin-top: 3px; padding: 2px 8px; font-size: 10.5px; }
 .reader-meta-main .contact-added { color: var(--accent); font-size: 10.5px; }
-.reader-meta time { font-size: 11.5px; color: var(--faint); white-space: nowrap; padding-top: 2px; }
+.reader-meta time { font-size: 11.5px; color: var(--faint); white-space: nowrap; padding-top: 2px; margin-left: 42px; }
+.reader-pager { display: inline-flex; gap: 2px; margin-right: 4px; margin-left: auto; }
+.reader-pager button { width: 30px; height: 30px; padding: 0; border-radius: var(--radius-sm); color: var(--muted); }
+.reader-pager button:hover:not(:disabled) { color: var(--accent); background: var(--surface-3); }
+.reader-pager button:disabled { opacity: .35; }
 .reader-actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; flex: 1 1 100%; }
 .reader-actions button { font-size: 12px; padding: 6px 10px; }
 .reader-actions button.starred { color: var(--gold); }
@@ -757,6 +762,7 @@ mark { background: var(--mark-bg); color: inherit; border-radius: 2px; padding: 
 /* ---------------------------------------------------------------------------
    Compose
 --------------------------------------------------------------------------- */
+.compose-anchor { scroll-margin-top: calc(var(--header-h) + 12px); }
 .compose {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1097,14 +1103,76 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   .reader { padding: 20px 18px 26px; }
   .reader-title h2 { font-size: 19px; }
   .reader-meta { flex-wrap: wrap; }
-  .reader-meta time { order: 3; width: 100%; padding-left: 54px; }
+  .reader-meta time { order: 3; width: auto; padding-left: 54px; }
   .reader-actions { width: 100%; justify-content: flex-start; padding-left: 54px; }
+  /* Date on the left, next/previous on the right, as one row. */
+  .reader-pager { order: 4; margin: 0 0 0 auto; }
+  .reader-pager button { width: 40px; height: 40px; }
   .compose { padding: 20px 18px; border-radius: var(--radius-md); }
   .field-row { grid-template-columns: 1fr; }
   .detail-back { padding: 10px 14px; }
   .toast { left: 12px; right: 12px; max-width: none; top: calc(var(--header-h) + 8px); }
   .welcome { margin: 6vh auto; padding: 24px 18px; }
   .welcome h1 { font-size: 25px; }
+
+  /* Touch: comfortable hit areas, and 16px inputs so iOS does not zoom on focus. */
+  .message-actions { gap: 2px; padding-right: 4px; }
+  .message-actions button, .move-control { width: 36px; height: 36px; }
+  .row-check { width: 18px; height: 18px; margin: 0 0 0 12px; }
+  .list-toolbar { gap: 8px 12px; padding: 10px 12px; }
+  .list-toolbar button, .list-toolbar .bulk-move { min-height: 36px; padding: 6px 11px; font-size: 12px; }
+  .list-toolbar .inline-check { min-height: 36px; }
+  .inline-check input { width: 18px; height: 18px; }
+  .toolbar-actions button { min-height: 38px; }
+  .search-form button { min-height: 38px; }
+  .settings-panel button { min-height: 36px; }
+  .account button { min-height: 34px; }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  textarea,
+  select { font-size: 16px; }
+  .contact-form input, .contact-edit input, .advanced-search input[type="date"] { font-size: 12px; }
+}
+
+@media (max-width: 760px) {
+  /* Reading a message: show the reader alone instead of the list above it. */
+  .mail-panels.reading { grid-template-rows: minmax(0, 1fr); }
+  .mail-panels.reading .message-list { display: none; }
+  .mail-panels.reading .message-detail { min-height: calc(100vh - var(--header-h) - 24px); }
+}
+
+@media (max-width: 760px) {
+  /* Composing: drop the list heading/toolbar so the form starts at the top. */
+  .mail-content.composing > .section-heading { display: none; }
+  .mail-content.composing { padding-top: 12px; }
+  .compose, .auto-reply { padding: 18px 16px; border-radius: var(--radius-md); }
+  .compose .section-heading { margin-bottom: 14px; }
+}
+
+@media (max-width: 760px) {
+  .sidebar { padding: 10px 12px 12px; gap: 8px; }
+  .sidebar-actions { display: flex; gap: 8px; margin: 2px 0 0; }
+  .sidebar-actions > button { flex: 1 1 0; margin: 0; min-height: 44px; }
+  .sidebar .compose-button { margin: 0; }
+
+  /* Trim the list heading so the first message appears sooner. */
+  .mail-content { padding: 14px 12px 18px; }
+  .mail-content > .section-heading { margin-bottom: 10px; gap: 10px; }
+  .mail-content > .section-heading .eyebrow { display: none; }
+  .mail-content > .section-heading h1 { font-size: 19px; margin-bottom: 2px; }
+  .mail-content > .section-heading .muted { font-size: 11.5px; }
+  .toolbar { gap: 8px; }
+  .search-form { gap: 6px; }
+  .toolbar-actions { gap: 6px; }
+  .toolbar-actions button { min-height: 36px; padding: 7px 10px; font-size: 12px; }
+}
+
+@media (max-width: 430px) {
+  /* Leave room for the actions; the avatar already identifies the account. */
+  .account-name { display: none; }
+  .section-heading h1 { font-size: 20px; }
+  .mailbox-link { font-size: 12px; }
+  .folders button { font-size: 12px; }
+  .reader-actions button { flex: 1 1 auto; justify-content: center; }
 }
 
 @media (hover: none) {
@@ -1125,7 +1193,21 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   box-shadow: var(--shadow-pop);
   overflow-wrap: anywhere;
   animation: toast-in .2s ease;
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
+.toast button {
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(255, 255, 255, .5);
+  background: transparent;
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.toast button:hover:not(:disabled) { background: rgba(255, 255, 255, .16); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(-6px); } }
 
 /* Icon-sized wrapper so the native folder picker blends with the row actions. */

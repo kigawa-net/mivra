@@ -494,6 +494,154 @@ a.stat:hover .stat-arrow, a.stat:focus-visible .stat-arrow { opacity: 1; }
   .inline-form { padding: 14px; }
 }
 
+/* Stack table rows into cards on phones so long addresses stay readable
+   instead of forcing a horizontal scroll. */
+@media (max-width: 640px) {
+  .table-wrap { overflow: visible; border: 0; background: transparent; box-shadow: none; }
+  .stack-table { min-width: 0; display: block; }
+  .stack-table:not(.has-check) thead { display: none; }
+  /* Keep the single select-all control (the header checkbox) usable in card layout. */
+  .stack-table.has-check thead { display: block; background: transparent; }
+  .stack-table.has-check thead tr { display: flex; margin: 0 0 2px; }
+  .stack-table.has-check thead th { display: none; }
+  .stack-table.has-check thead th.check-col {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    width: auto;
+    padding: 2px 2px 10px;
+    border: 0;
+    background: transparent;
+  }
+  .stack-table.has-check thead th.check-col input { width: 18px; height: 18px; margin: 0; }
+  .stack-table.has-check thead th.check-col::after {
+    content: "表示中をすべて選択";
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+    letter-spacing: 0;
+    text-transform: none;
+    white-space: nowrap;
+  }
+  .stack-table tbody { display: grid; gap: 10px; }
+  .stack-table tbody tr {
+    display: grid;
+    gap: 7px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+  }
+  .stack-table.has-check tbody tr { padding-right: 46px; }
+  .stack-table td {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+    padding: 0;
+    border: 0;
+    font-size: 12.5px;
+  }
+  .stack-table td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .02em;
+    line-height: 1.35;
+  }
+  .stack-table td.check-col {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    display: block;
+  }
+  .stack-table tbody tr { position: relative; }
+  .stack-table td.check-col input { width: 18px; height: 18px; }
+  .stack-table td.actions-col { grid-template-columns: minmax(0, 1fr); }
+  .stack-table td.actions-col .row-actions { justify-content: flex-start; gap: 8px; }
+  .stack-table td.actions-col .row-actions button { padding: 6px 12px; font-size: 12px; }
+  .stack-table .row-links { flex-wrap: wrap; }
+  .stack-table td select { max-width: 100%; }
+  /* Cards read left-to-right; the desktop right alignment of the last cell looks odd here. */
+  .stack-table td:last-child { text-align: left; }
+  .stack-table td > button,
+  .stack-table td > .copy-code { justify-self: start; }
+  .stack-table td > .copy-code code { font-size: 11.5px; }
+}
+
+/* Show every menu item without a sideways scroll once the sidebar collapses. */
+@media (max-width: 900px) {
+  .sidebar { padding: 10px 12px 8px; }
+  .sidebar nav {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px;
+    overflow: visible;
+  }
+  .sidebar nav a {
+    flex-direction: column;
+    gap: 3px;
+    padding: 8px 4px;
+    font-size: 11px;
+    line-height: 1.25;
+    white-space: normal;
+    text-align: center;
+    border-radius: 10px;
+  }
+  .sidebar nav a svg { width: 18px; height: 18px; }
+}
+
+/* Touch-friendly controls: 16px inputs stop iOS from zooming on focus. */
+@media (max-width: 640px) {
+  input, select, textarea { font-size: 16px; min-height: 42px; padding: 9px 12px; }
+  button { min-height: 40px; padding: 9px 14px; font-size: 13px; }
+  .status { min-height: 34px; font-size: 12px; }
+  .page-actions { width: 100%; }
+  .page-actions button { flex: 1 1 0; white-space: nowrap; min-width: 0; }
+  .bulk-bar { gap: 6px; }
+  .bulk-bar button { min-height: 34px; padding: 6px 12px; font-size: 12px; }
+  .inline-form button { min-height: 40px; }
+  .search-box button { min-width: 64px; }
+  .range-presets button { min-height: 34px; }
+  .load-more { min-height: 40px; }
+  .panel-heading { flex-wrap: wrap; }
+  .panel-heading button { min-height: 34px; }
+  .usage { width: 100%; max-width: 220px; }
+}
+
+/* Audit filters: a disclosure on phones, always shown on wider screens. */
+.filter-toggle { display: none; }
+
+@media (max-width: 640px) {
+  .filter-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    margin: 12px 0 0;
+    justify-content: flex-start;
+  }
+  .filter-toggle .filter-count {
+    display: inline-grid;
+    place-items: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .filter-toggle > span:last-child { margin-left: auto; color: var(--muted); font-size: 11.5px; }
+  .audit-filters { margin-top: 10px; }
+  .audit-filters.collapsed { display: none; }
+  .range-presets { flex: 1 1 100%; }
+  .range-presets button { flex: 1 1 auto; }
+}
+
 @media (max-width: 560px) {
   :root { --header-h: 58px; }
   .app-header { padding: 0 14px; }
