@@ -91,8 +91,9 @@ export default function Aliases() {
     }, 'エイリアスを作成しました');
   };
 
-  const remove = (id: string) => {
-    void run(async () => { await api('DELETE', `/aliases/${id}`); await list.reload(); }, 'エイリアスを削除しました');
+  const remove = (alias: Alias) => {
+    if (!window.confirm(`${alias.source_address} を削除しますか？`)) return;
+    void run(async () => { await api('DELETE', `/aliases/${alias.id}`); await list.reload(); }, 'エイリアスを削除しました');
   };
 
   return (
@@ -140,7 +141,7 @@ export default function Aliases() {
                   <td>{a.source_address}</td>
                   <td>{a.mailbox_address}</td>
                   <td>{formatDateTime(a.created_at)}</td>
-                  <td><div className="row-actions"><button className="danger" onClick={() => remove(a.id)}>削除</button></div></td>
+                  <td><div className="row-actions"><button className="danger" onClick={() => remove(a)}>削除</button></div></td>
                 </tr>
               ))}
             </tbody>

@@ -264,7 +264,7 @@ export default function Mailboxes() {
                 <td className="check-col"><input type="checkbox" checked={checked.has(m.id)} onChange={() => toggleCheck(m.id)} aria-label={`${m.address}を選択`} /></td>
                 <td>{m.address}</td>
                 <td>{tenantName(m.tenant_id) ?? m.tenant_id.slice(0, 8)}</td>
-                <td><StatusSelect value={m.status} options={STATUSES} onChange={(s) => void setStatus(m.id, s)} /></td>
+                <td><StatusSelect label={`${m.address} の状態`} value={m.status} options={STATUSES} onChange={(s) => void setStatus(m.id, s)} /></td>
                 <td>
                   <Usage used={m.used_bytes} quota={m.quota_bytes} />{' '}
                   {editingQuota === m.id ? (

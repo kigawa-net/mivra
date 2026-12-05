@@ -229,7 +229,7 @@ export default function Users() {
                 <td className="check-col"><input type="checkbox" checked={checked.has(u.id)} onChange={() => toggleCheck(u.id)} aria-label={`${u.email}を選択`} /></td>
                 <td>{u.email}</td><td>{u.name ?? ''}</td>
                 <td title={u.tenant_id ?? undefined}>{u.tenant_id ? (tenantName(u.tenant_id) ?? u.tenant_id.slice(0, 8)) : '—'}</td><td>{u.role}</td>
-                <td><StatusSelect value={u.status} options={STATUSES} onChange={(next) => void run(() => api('PATCH', `/users/${u.id}`, { status: next }), 'ユーザーの状態を変更しました')} /></td>
+                <td><StatusSelect label={`${u.email} の状態`} value={u.status} options={STATUSES} onChange={(next) => void run(() => api('PATCH', `/users/${u.id}`, { status: next }), 'ユーザーの状態を変更しました')} /></td>
                 <td>
                   <div className="row-actions">
                     <button onClick={() => startEdit(u)}>編集</button>

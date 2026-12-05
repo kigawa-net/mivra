@@ -151,7 +151,7 @@ export default function Tenants() {
                     }} />
                     : t.name}
                 </td>
-                <td><StatusSelect value={t.status} options={STATUSES} onChange={(s) => void setStatus(t.id, s)} /></td>
+                <td><StatusSelect label={`${t.name} の状態`} value={t.status} options={STATUSES} onChange={(s) => void setStatus(t.id, s)} /></td>
                 <td>{formatDateTime(t.created_at)}</td>
                 <td>
                   <div className="row-actions">
