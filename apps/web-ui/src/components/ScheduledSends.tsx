@@ -20,6 +20,8 @@ export function ScheduledSends({ mailboxId, onClose, onChanged }: {
 
   async function cancel(item: ScheduledSend) {
     if (busyId) return;
+    // A cancelled send cannot be restored, so confirm the subject before dropping it.
+    if (!window.confirm(`「${item.subject || '（件名なし）'}」の予約を取り消しますか？取り消すと送信されません。`)) return;
     setBusyId(item.id);
     setCancelError('');
     try {

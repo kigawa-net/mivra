@@ -72,6 +72,8 @@ export function FilterSettings({ mailboxId, labels, onClose, onChanged }: {
 
   async function removeLabel(label: Label) {
     if (busy) return;
+    // Dropping a label also unhooks it from every message and from inbound filters.
+    if (!window.confirm(`ラベル「${label.name}」を削除します。付いているメールからも外れ、このラベルを使うフィルタはラベルなしになります。`)) return;
     setBusy(`label:${label.id}`);
     setLabelError('');
     try {
@@ -154,8 +156,9 @@ export function FilterSettings({ mailboxId, labels, onClose, onChanged }: {
     }
   }
 
-  async function removeFilter(id: string) {
+  async function removeFilter(id: string, condition: string) {
     if (busy) return;
+    if (!window.confirm(`フィルタ「${condition}」を削除します。`)) return;
     setBusy(`filter:${id}`);
     setFilterError('');
     try {
@@ -192,7 +195,7 @@ export function FilterSettings({ mailboxId, labels, onClose, onChanged }: {
         <span className="label-manage-name">{label.name}</span>
         <span className="muted">{label.message_count ?? 0} 件</span>
         <button type="button" onClick={() => startEditLabel(label)} disabled={busy === 'label'}>編集</button>
-        <button type="button" onClick={() => void removeLabel(label)} disabled={busy === `label:${label.id}`}>
+        <button type="button" aria-label={`ラベル「${label.name}」を削除`} onClick={() => void removeLabel(label)} disabled={busy === `label:${label.id}`}>
           {busy === `label:${label.id}` ? '削除中…' : '削除'}
         </button>
       </li>)}
@@ -242,7 +245,7 @@ export function FilterSettings({ mailboxId, labels, onClose, onChanged }: {
                 <button type="button" onClick={() => void toggleFilter(filter)} disabled={busy === `filter-toggle:${filter.id}` || busy === 'filter'}>
                   {busy === `filter-toggle:${filter.id}` ? '更新中…' : filter.enabled ? '停止' : '再開'}
                 </button>
-                <button type="button" onClick={() => void removeFilter(filter.id)} disabled={busy === `filter:${filter.id}`}>
+                <button type="button" aria-label={`フィルタ「${FIELD_LABEL[filter.field]}に「${filter.value}」を含む」を削除`} onClick={() => void removeFilter(filter.id, `${FIELD_LABEL[filter.field]}に「${filter.value}」を含む`)} disabled={busy === `filter:${filter.id}`}>
                   {busy === `filter:${filter.id}` ? '削除中…' : '削除'}
                 </button>
               </li>;
