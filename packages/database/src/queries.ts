@@ -220,6 +220,10 @@ export type Queries = {
     limit?: number
   ) => Promise<{ id: string; scheduled_at: string; subject: string | null; recipients: string | null }[]>;
   countScheduledSendJobs: (db: D1Database, mailboxId: string, tenantId: string) => Promise<number>;
+  getSendJobMessageContext: (
+    db: D1Database,
+    messageId: string | null
+  ) => Promise<{ subject: string | null; to: string[] }>;
   updateSendJobStatus: (db: D1Database, jobId: string, status: SendJobRow['status'], sesMessageId?: string | null, errorMessage?: string | null) => Promise<void>;
   insertDeliveryEvent: (db: D1Database, event: DeliveryEventRow) => Promise<void>;
   countMailboxMessages: (db: D1Database, mailboxId: string, folder: string) => Promise<number>;
@@ -1622,6 +1626,39 @@ export const queries: Queries = {
       .bind(mailboxId, tenantId)
       .first<{ count: number }>();
     return row?.count ?? 0;
+  },
+
+  /**
+   * Subject and recipients of a send's Sent-folder copy, for webhook payloads.
+   * A send with no linked copy returns empty metadata instead of failing: the
+   * event must still be delivered without it.
+   */
+  async getSendJobMessageContext(
+    db: D1Database,
+    messageId: string | null
+  ): Promise<{ subject: string | null; to: string[] }> {
+    if (!messageId) return { subject: null, to: [] };
+    const row = await db
+      .prepare(
+        `SELECT m.subject AS subject,
+           COALESCE((
+             SELECT json_group_array(ma.address)
+             FROM message_addresses ma
+             WHERE ma.message_id = m.id AND ma.type = 'to'
+           ), '[]') AS recipients_json
+         FROM messages m WHERE m.id = ?`
+      )
+      .bind(messageId)
+      .first<{ subject: string | null; recipients_json: string }>();
+    if (!row) return { subject: null, to: [] };
+    let to: string[] = [];
+    try {
+      const parsed: unknown = JSON.parse(row.recipients_json);
+      if (Array.isArray(parsed)) to = parsed.filter((item): item is string => typeof item === 'string');
+    } catch {
+      to = [];
+    }
+    return { subject: row.subject, to };
   },
 
   async updateSendJobStatus(

@@ -13,12 +13,14 @@ enabled = true
 
 [vars]
 ENVIRONMENT = "development"
+PUBLIC_BASE_URL = "http://localhost:8787"
 
 # Staging Environment
 [env.staging]
 name = "mivra-ses-events-staging"
 [env.staging.vars]
 ENVIRONMENT = "staging"
+PUBLIC_BASE_URL = "https://mivra-staging.kigawa.net"
 
 [[env.staging.d1_databases]]
 binding = "DB"
@@ -31,6 +33,7 @@ migrations_dir = "../../migrations"
 name = "mivra-ses-events-production"
 [env.production.vars]
 ENVIRONMENT = "production"
+PUBLIC_BASE_URL = "https://mivra.kigawa.net"
 
 [[env.production.d1_databases]]
 binding = "DB"

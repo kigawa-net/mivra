@@ -127,6 +127,9 @@ importers:
       '@mivra/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@mivra/workflow':
+        specifier: workspace:*
+        version: link:../../packages/workflow
 
   apps/ses-events:
     dependencies:
@@ -136,6 +139,9 @@ importers:
       '@mivra/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@mivra/workflow':
+        specifier: workspace:*
+        version: link:../../packages/workflow
 
   apps/web:
     dependencies:

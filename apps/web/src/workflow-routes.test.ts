@@ -146,6 +146,37 @@ describe('webhook endpoints', () => {
     expect(insert.mock.calls[0][1].url).toBe('https://n8n.example.com/webhook/mivra');
   });
 
+  it('defaults to message.received when no events are given', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('owner');
+    vi.spyOn(queries, 'listWorkflowSubscriptions').mockResolvedValue([]);
+    const insert = vi.spyOn(queries, 'insertWorkflowSubscription').mockResolvedValue(undefined);
+    session('mailbox_owner', 'tenant-a');
+
+    const response = await call('/api/v1/mailboxes/box-1/webhooks', json('POST', {
+      url: 'https://n8n.example.com/webhook/mivra',
+    }));
+    expect(response.status).toBe(201);
+    // A hook that never asked for send events must not start receiving them.
+    expect(insert.mock.calls[0][1].events).toBe('["message.received"]');
+  });
+
+  it('accepts the send events', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('owner');
+    vi.spyOn(queries, 'listWorkflowSubscriptions').mockResolvedValue([]);
+    const insert = vi.spyOn(queries, 'insertWorkflowSubscription').mockResolvedValue(undefined);
+    session('mailbox_owner', 'tenant-a');
+
+    const response = await call('/api/v1/mailboxes/box-1/webhooks', json('POST', {
+      url: 'https://n8n.example.com/webhook/mivra',
+      events: ['message.sent', 'message.bounced', 'message.complained'],
+    }));
+    expect(response.status).toBe(201);
+    expect(insert.mock.calls[0][1].events)
+      .toBe('["message.sent","message.bounced","message.complained"]');
+  });
+
   it('refuses plain http in production', async () => {
     const prod = { ...env, ENVIRONMENT: 'production' } as unknown as Env;
     vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
@@ -323,6 +354,35 @@ describe('test delivery', () => {
     expect(payload.test).toBe(true);
     expect(payload.links).toBeNull();
     expect(payload.message.id).toBeNull();
+  });
+
+  it('tests the first event the subscription listens to', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('owner');
+    vi.spyOn(queries, 'findWorkflowSubscription')
+      .mockResolvedValue({ ...hook(), events: '["message.sent"]' } as never);
+    vi.spyOn(queries, 'recordWorkflowDelivery').mockResolvedValue(undefined);
+    vi.spyOn(queries, 'resetWorkflowSubscriptionFailure').mockResolvedValue(undefined);
+    let sent: { init: RequestInit } | null = null;
+    vi.stubGlobal('fetch', (async (_url: string, init: RequestInit) => {
+      sent = { init };
+      return new Response('ok', { status: 200 });
+    }) as unknown as typeof fetch);
+    session('mailbox_owner', 'tenant-a');
+
+    const response = await call('/api/v1/mailboxes/box1/webhooks/w-1/test', { method: 'POST' });
+    expect(response.status).toBe(200);
+
+    expect(sent).not.toBeNull();
+    const headers = sent!.init.headers as Record<string, string>;
+    expect(headers['X-Mivra-Event']).toBe('message.sent');
+    const payload = JSON.parse(String(sent!.init.body)) as {
+      event: string; test?: boolean; send: { id: string | null }; links: unknown;
+    };
+    expect(payload.event).toBe('message.sent');
+    expect(payload.test).toBe(true);
+    expect(payload.send.id).toBeNull();
+    expect(payload.links).toBeNull();
   });
 
   it('sends even when the subscription is paused', async () => {

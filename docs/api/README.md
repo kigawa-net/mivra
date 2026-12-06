@@ -155,7 +155,8 @@ REST API. See **[workflows.md](./workflows.md)** for the full guide. Summary:
   (signed like a real one; works while paused). The payload carries `test: true`.
 - `GET /api/v1/mailboxes/:id/webhooks/:webhookId/deliveries` — Last 20 attempts.
 
-Webhooks receive a metadata-only `message.received` POST (no body/attachments)
+Webhooks receive a metadata-only POST (`message.received`, `message.sent`,
+`message.bounced`, `message.complained`; no body/attachments)
 with an optional `X-Mivra-Signature: sha256=<hex>`. A filter that archives or
 junks a message suppresses the webhook. After 10 consecutive failures the
 webhook disables itself; it never blocks inbound mail.

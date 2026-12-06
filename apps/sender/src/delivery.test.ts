@@ -10,6 +10,12 @@ const job: SendJobRow = {
 };
 const rawMime = 'From: sender@example.com\r\nTo: recipient@example.com\r\n\r\n日本語';
 
+/** `message.sent` is delivered under waitUntil; run it without letting it reject. */
+const testCtx = {
+  waitUntil: (promise: Promise<unknown>) => { void promise.catch(() => {}); },
+  passThroughOnException: () => {},
+} as unknown as ExecutionContext;
+
 function setup(raw: string | null = rawMime) {
   const get = vi.fn().mockResolvedValue(raw === null ? null : { text: async () => raw });
   const env: Env = {
@@ -43,7 +49,7 @@ describe('SES delivery with credentials', () => {
     const { env, get, ack, retry, batch } = setup();
     const fetchMock = vi.fn().mockResolvedValue(Response.json({ MessageId: 'aws-message-1' }));
     vi.stubGlobal('fetch', fetchMock);
-    await sender.queue(batch, env, {} as ExecutionContext);
+    await sender.queue(batch, env, testCtx);
     expect(get).toHaveBeenCalledWith('tenants/tenant-from-db/outbound/job-1/raw.eml');
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('https://email.us-east-1.amazonaws.com/v2/email/outbound-emails');
@@ -60,7 +66,7 @@ describe('SES delivery with credentials', () => {
     const { env, ack, retry, batch } = setup(null);
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    await sender.queue(batch, env, {} as ExecutionContext);
+    await sender.queue(batch, env, testCtx);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(queries.updateSendJobStatus).toHaveBeenCalledWith(
       env.DB, job.id, 'failed', null, expect.stringContaining('Outbound raw MIME not found'),
@@ -76,7 +82,7 @@ describe('SES delivery with credentials', () => {
   ])('retries SES errors and invalid responses', async (response, message) => {
     const { env, ack, retry, batch } = setup();
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
-    await sender.queue(batch, env, {} as ExecutionContext);
+    await sender.queue(batch, env, testCtx);
     expect(queries.updateSendJobStatus).toHaveBeenCalledWith(
       env.DB, job.id, 'failed', null, expect.stringContaining(message),
     );
@@ -89,7 +95,7 @@ describe('SES delivery with credentials', () => {
     const { env, get, ack, retry, batch } = setup();
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    await sender.queue(batch, env, {} as ExecutionContext);
+    await sender.queue(batch, env, testCtx);
     expect(get).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(ack).toHaveBeenCalledOnce();

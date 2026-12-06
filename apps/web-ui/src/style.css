@@ -761,6 +761,9 @@ mark { background: var(--mark-bg); color: inherit; border-radius: 2px; padding: 
 .workflow-url { font-weight: 600; overflow-wrap: anywhere; }
 .workflow-meta { color: var(--faint); font-size: 11px; }
 .workflow-hook-actions { display: inline-flex; gap: 6px; }
+.workflow-events { display: flex; flex-wrap: wrap; gap: 6px 14px; flex: 1 1 100%; }
+.workflow-events label { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.workflow-events input { accent-color: var(--accent); }
 .workflow-secret-row { display: flex; gap: 6px; flex: 1 1 100%; }
 .workflow-secret-row input { flex: 1; min-width: 120px; padding: 4px 7px; font-size: 11.5px; }
 .workflow-test { flex: 1 1 100%; padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px; font-size: 11.5px; }

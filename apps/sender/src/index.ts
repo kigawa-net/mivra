@@ -4,6 +4,7 @@
 
 import { queries, type SendJobRow } from '@mivra/database';
 import { generateUuidV7, type SendQueueMessage } from '@mivra/domain';
+import { notifySendEvent } from '@mivra/workflow';
 import { StorageKeys, getR2ObjectText } from '@mivra/storage';
 import { sendViaSesApiV2 } from './ses.js';
 
@@ -13,6 +14,8 @@ export interface Env {
   /** Producer used by the cron to enqueue due scheduled sends. */
   SEND_QUEUE: Queue<SendQueueMessage>;
   ENVIRONMENT: string;
+  /** Origin used to build `links` in webhook payloads. */
+  PUBLIC_BASE_URL?: string;
   AWS_REGION: string;
   AWS_ACCESS_KEY_ID?: string;
   AWS_SECRET_ACCESS_KEY?: string;
@@ -53,7 +56,7 @@ export default {
   async queue(
     batch: MessageBatch<SendQueueMessage>,
     env: Env,
-    _ctx: ExecutionContext
+    ctx: ExecutionContext
   ): Promise<void> {
     for (const msg of batch.messages) {
       const { sendJobId } = msg.body;
@@ -100,6 +103,10 @@ export default {
           created_at: now,
         });
 
+        // `message.sent` webhook. Best effort and off the critical path: a slow
+        // or dead endpoint must never fail, retry, or delay the send.
+        ctx.waitUntil(notifyMessageSent(env, job, sesMessageId));
+
         msg.ack();
       } catch (error) {
         const errorMsg = error instanceof Error ? error.message : 'Unknown SES delivery error';
@@ -119,6 +126,41 @@ export default {
     }
   },
 };
+
+/**
+ * Fire the `message.sent` webhook for a job SES accepted.
+ *
+ * Resolves even when a lookup or the delivery fails, so the queue consumer's
+ * `waitUntil` never turns into an unhandled rejection.
+ */
+async function notifyMessageSent(env: Env, job: SendJobRow, sesMessageId: string): Promise<void> {
+  try {
+    const mailbox = await queries.findMailboxById(env.DB, job.mailbox_id);
+    if (!mailbox) return;
+    const context = await queries.getSendJobMessageContext(env.DB, job.sent_message_id ?? null);
+    await notifySendEvent({
+      db: env.DB,
+      event: 'message.sent',
+      tenantId: job.tenant_id,
+      mailbox: { id: mailbox.id, address: mailbox.address },
+      send: { id: job.id, status: 'accepted_by_ses', sesMessageId, error: null },
+      message: {
+        id: job.sent_message_id ?? null,
+        subject: context.subject,
+        to: context.to,
+        queuedAt: job.created_at,
+      },
+      baseUrl: env.PUBLIC_BASE_URL ?? '',
+      allowInsecure: env.ENVIRONMENT !== 'production',
+    });
+  } catch (error) {
+    console.error(JSON.stringify({
+      event: 'workflow_send_notify_failed',
+      sendJobId: job.id,
+      error: error instanceof Error ? error.message : String(error),
+    }));
+  }
+}
 
 /**
  * Amazon SES API v2 delivery handler with SigV4 signing.

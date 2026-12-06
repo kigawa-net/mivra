@@ -23,12 +23,21 @@ export function validateWebhookUrl(value: string): { url: string } | { error: st
   return { url: parsed.toString() };
 }
 
+/** Events a webhook may subscribe to, in the order they are offered. */
+export const WEBHOOK_EVENT_OPTIONS = [
+  { value: 'message.received', label: 'メールを受信したとき' },
+  { value: 'message.sent', label: 'メールを送信したとき' },
+  { value: 'message.bounced', label: 'バウンスしたとき' },
+  { value: 'message.complained', label: '苦情（スパム報告）のとき' },
+] as const;
+
 /**
  * Workflow tools (n8n / Zapier / Make).
  *
  * Two halves, matching the server:
  * - a tenant token, issued once and used as `Authorization: Bearer` by the tool;
- * - per-mailbox webhooks that POST `message.received` when mail arrives.
+ * - per-mailbox webhooks that POST the events the person subscribed to:
+ *   `message.received`, `message.sent`, `message.bounced`, `message.complained`.
  *
  * The token and the signing secret are never shown again after creation, so the
  * panel makes the "copy it now" step impossible to miss.
@@ -48,6 +57,7 @@ export function WorkflowSettings({ mailboxId, onClose }: {
   const [url, setUrl] = useState('');
   const [secret, setSecret] = useState('');
   const [description, setDescription] = useState('');
+  const [selectedEvents, setSelectedEvents] = useState<string[]>(['message.received']);
   const [openDeliveries, setOpenDeliveries] = useState<string | null>(null);
   const [deliveries, setDeliveries] = useState<Record<string, WorkflowDelivery[]>>({});
   const [secretDrafts, setSecretDrafts] = useState<Record<string, string>>({});
@@ -116,12 +126,14 @@ export function WorkflowSettings({ mailboxId, onClose }: {
     try {
       await api.createWebhook(mailboxId, {
         url: checked.url,
+        events: selectedEvents,
         secret: secret.trim() || null,
         description: description.trim() || null,
       });
       setUrl('');
       setSecret('');
       setDescription('');
+      setSelectedEvents(['message.received']);
       setRevision((current) => current + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Webhook を登録できませんでした。');
@@ -159,6 +171,27 @@ export function WorkflowSettings({ mailboxId, onClose }: {
       setRevision((current) => current + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : '署名の秘密鍵を更新できませんでした。');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function changeHookEvents(hook: WorkflowWebhook, value: string, checked: boolean) {
+    if (busy) return;
+    const next = checked
+      ? [...hook.events, value]
+      : hook.events.filter((item) => item !== value);
+    if (next.length === 0) {
+      setError('イベントを 1 つ以上選択してください。');
+      return;
+    }
+    setBusy(`hook:${hook.id}`);
+    setError('');
+    try {
+      await api.updateWebhook(mailboxId, hook.id, { events: next });
+      setRevision((current) => current + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Webhook を更新できませんでした。');
     } finally {
       setBusy(null);
     }
@@ -284,7 +317,21 @@ export function WorkflowSettings({ mailboxId, onClose }: {
         placeholder="メモ（任意）"
         aria-label="Webhook のメモ"
       />
-      <button type="submit" disabled={!url.trim() || busy === 'hook'}>
+      <div className="workflow-events" role="group" aria-label="通知するイベント">
+        {WEBHOOK_EVENT_OPTIONS.map((option) => (
+          <label key={option.value}>
+            <input
+              type="checkbox"
+              checked={selectedEvents.includes(option.value)}
+              onChange={(event) => setSelectedEvents((current) => (event.target.checked
+                ? [...current, option.value]
+                : current.filter((value) => value !== option.value)))}
+            />
+            {option.label}
+          </label>
+        ))}
+      </div>
+      <button type="submit" disabled={!url.trim() || selectedEvents.length === 0 || busy === 'hook'}>
         {busy === 'hook' ? '登録中…' : 'Webhook を登録'}
       </button>
     </form>
@@ -325,6 +372,19 @@ export function WorkflowSettings({ mailboxId, onClose }: {
                   ? <>接続できました（{testResults[hook.id].statusCode}・{testResults[hook.id].durationMs} ms）。テスト送信のため <code>test: true</code> が付きます。</>
                   : <>送信できませんでした（{testResults[hook.id].statusCode === 0 ? '接続失敗' : testResults[hook.id].statusCode}）{testResults[hook.id].error && `: ${testResults[hook.id].error}`}</>}
               </div>}
+              <div className="workflow-events" role="group" aria-label={`${hook.url} の通知イベント`}>
+                {WEBHOOK_EVENT_OPTIONS.map((option) => (
+                  <label key={option.value}>
+                    <input
+                      type="checkbox"
+                      checked={hook.events.includes(option.value)}
+                      disabled={busy === `hook:${hook.id}`}
+                      onChange={(event) => void changeHookEvents(hook, option.value, event.target.checked)}
+                    />
+                    {option.label}
+                  </label>
+                ))}
+              </div>
               <div className="workflow-secret-row">
                 <input
                   value={secretDrafts[hook.id] ?? ''}
@@ -360,6 +420,7 @@ export function WorkflowSettings({ mailboxId, onClose }: {
     <p className="muted">
       通知は本文を含みません（件名・差出人・リンクのみ）。連続 10 回失敗すると自動で停止します。
       アーカイブや迷惑メールへ振り分けたメールは通知しません。
+      受信以外のイベントは SES の送信結果（送信・バウンス・苦情）に対応します。
     </p>
   </section>;
 }

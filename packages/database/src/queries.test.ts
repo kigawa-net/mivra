@@ -515,4 +515,32 @@ describe('Structured search', () => {
     expect(sql).not.toContain('mm.folder = ?');
     expect(sql).toContain('mm.snoozed_until <= ?');
   });
+
+  it('reads the subject and recipients of a send copy for webhook payloads', async () => {
+    const mockFirst = vi.fn().mockResolvedValue({
+      subject: '請求書',
+      recipients_json: '["bob@example.com","carol@example.com"]',
+    });
+    const mockBind = vi.fn().mockReturnValue({ first: mockFirst });
+    const mockPrepare = vi.fn().mockReturnValue({ bind: mockBind });
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+
+    const context = await queries.getSendJobMessageContext(mockDb, 'msg-9');
+
+    expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('json_group_array'));
+    expect(mockBind).toHaveBeenCalledWith('msg-9');
+    expect(context).toEqual({ subject: '請求書', to: ['bob@example.com', 'carol@example.com'] });
+  });
+
+  it('returns empty metadata when a send has no linked message', async () => {
+    const mockDb = { prepare: vi.fn() } as unknown as D1Database;
+    expect(await queries.getSendJobMessageContext(mockDb, null)).toEqual({ subject: null, to: [] });
+    expect(mockDb.prepare).not.toHaveBeenCalled();
+
+    const mockFirst = vi.fn().mockResolvedValue(null);
+    const mockBind = vi.fn().mockReturnValue({ first: mockFirst });
+    const found: D1Database = { prepare: vi.fn().mockReturnValue({ bind: mockBind }) } as unknown as D1Database;
+    expect(await queries.getSendJobMessageContext(found, 'msg-missing'))
+      .toEqual({ subject: null, to: [] });
+  });
 });

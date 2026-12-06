@@ -58,6 +58,8 @@ export interface WorkflowTestResult {
   durationMs: number;
   recorded: boolean;
   note: string;
+  /** Event the test payload carried (the subscription's first event). */
+  event?: string;
 }
 export interface DraftMail { from?: string; to: string[]; cc: string[]; bcc?: string[]; subject: string; text: string; html?: string; attachments?: SendAttachment[]; inReplyTo?: string | null }
 export interface PushKeys { p256dh: string; auth: string }
@@ -145,11 +147,11 @@ export const api = {
     request<{ id: string; deleted: boolean }>(`/workflow/tokens/${encodeURIComponent(tokenId)}`, { method: 'DELETE' }),
   webhooks: (id: string, signal?: AbortSignal) =>
     request<{ items: WorkflowWebhook[] }>(`/mailboxes/${encodeURIComponent(id)}/webhooks`, { signal }),
-  createWebhook: (id: string, body: { url: string; secret?: string | null; description?: string | null }) =>
+  createWebhook: (id: string, body: { url: string; events?: string[]; secret?: string | null; description?: string | null }) =>
     request<WorkflowWebhook>(`/mailboxes/${encodeURIComponent(id)}/webhooks`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }),
-  updateWebhook: (id: string, webhookId: string, patch: { url?: string; secret?: string | null; enabled?: boolean; description?: string | null }) =>
+  updateWebhook: (id: string, webhookId: string, patch: { url?: string; events?: string[]; secret?: string | null; enabled?: boolean; description?: string | null }) =>
     request<WorkflowWebhook>(`/mailboxes/${encodeURIComponent(id)}/webhooks/${encodeURIComponent(webhookId)}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
     }),
