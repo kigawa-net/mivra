@@ -1,8 +1,9 @@
 # mivra-imap-import
 
-Imports existing mail from a Sakura mailbox (IMAPS) into Mivra through the admin Worker's
-`POST /import/messages` endpoint. Run it from a trusted machine; it only **reads** from Sakura
-(`BODY.PEEK[]`, read-only mailbox lock) and never deletes or flags anything there.
+Imports existing mail from **any external IMAP server** (sakura, Gmail, Outlook/Microsoft 365, Dovecot, …)
+into Mivra through the admin Worker's `POST /import/messages` endpoint. Run it from a trusted machine; it
+only **reads** from the source server (`BODY.PEEK[]`, read-only mailbox lock) and never deletes or flags
+anything there.
 
 ## Setup
 
@@ -14,13 +15,15 @@ pnpm install
 
 You need:
 
-- the IMAP host (`xxx.sakura.ne.jp`), the user (the full mail address) and its password
-- the target Mivra mailbox ID (`mailboxes.id`, a UUID) — the mailbox must already exist
+- the IMAP host, the login (usually the full mail address) and a credential
+  — a password (`MIVRA_IMAP_PASSWORD`) **or** an OAuth2 access token (`MIVRA_IMAP_ACCESS_TOKEN`)
+- the target Mivra mailbox: either its address (`--address me@example.com`, preferred) or its
+  UUID (`--mailbox-id`, `mailboxes.id`) — the mailbox must already exist
 - the admin API URL (`https://mivra-admin.kigawa.net`) and the `IMPORT_TOKEN` value configured on the admin Worker
 
 ## Usage
 
-The password is read from the environment only; it is never accepted as an argument.
+Credentials are read from the environment only; they are never accepted as arguments.
 
 ```bash
 read -rs MIVRA_IMAP_PASSWORD; export MIVRA_IMAP_PASSWORD
@@ -28,36 +31,78 @@ read -rs MIVRA_IMPORT_TOKEN; export MIVRA_IMPORT_TOKEN   # do not pass --token: 
 
 # 1. Dry run: lists folders and counts what would be sent, sends nothing
 pnpm --filter mivra-imap-import start -- \
-  --host xxx.sakura.ne.jp --user me@example.com --mailbox-id <uuid> \
+  --host imap.example.com --user me@example.com --address me@example.com \
   --api-url https://mivra-admin.kigawa.net --dry-run
 
 # 2. Try a few messages of a single folder
 pnpm --filter mivra-imap-import start -- \
-  --host xxx.sakura.ne.jp --user me@example.com --mailbox-id <uuid> \
+  --host imap.example.com --user me@example.com --address me@example.com \
   --api-url https://mivra-admin.kigawa.net --folder INBOX --limit 5
 
 # 3. Everything
 pnpm --filter mivra-imap-import start -- \
-  --host xxx.sakura.ne.jp --user me@example.com --mailbox-id <uuid> \
+  --host imap.example.com --user me@example.com --address me@example.com \
   --api-url https://mivra-admin.kigawa.net
 ```
 
 | Option | Meaning |
 | --- | --- |
 | `--host`, `--user` | IMAP server and login (required) |
-| `--port` | IMAPS port, default 993 |
-| `--mailbox-id`, `--api-url` | Target mailbox and admin API (required unless `--dry-run`) |
-| `MIVRA_IMPORT_TOKEN` | Import token (env var; preferred over `--token`, which pnpm echoes) |
+| `--port` | Default 993 (implicit TLS), or 143 with `--starttls` |
+| `--starttls` | Connect cleartext and require STARTTLS instead of implicit TLS |
+| `--address`, `--mailbox-id` | Target mailbox by address (preferred) or by UUID (required unless `--dry-run`) |
+| `--api-url`, `MIVRA_IMPORT_TOKEN` | Admin API and import token (required unless `--dry-run`) |
 | `--folder <path>` | Only this IMAP folder (exact path as listed, e.g. `INBOX`) |
 | `--limit <n>` | Stop after n messages (counted across folders) |
 | `--since <date>` | Only messages with INTERNALDATE on/after this ISO date (e.g. `2020-01-01`) |
 | `--dry-run` | Do not send or write state |
 
+## Connecting to specific servers
+
+**sakura (and most traditional Japanese hosts)** — implicit TLS on port 993, password:
+
+```bash
+export MIVRA_IMAP_PASSWORD=...
+pnpm --filter mivra-imap-import start -- \
+  --host xxx.sakura.ne.jp --user me@example.com --address me@example.com \
+  --api-url https://mivra-admin.kigawa.net
+```
+
+**Cleartext-with-STARTTLS hosts** (port 143) — add `--starttls`. The connection fails rather than
+downgrading to plaintext if the server does not offer STARTTLS.
+
+**Gmail** — either
+
+- an **app password** (Google Account → 2-Step Verification → App passwords) with
+  `--host imap.gmail.com --user me@gmail.com`, using `MIVRA_IMAP_PASSWORD`; or
+- an **OAuth2 access token** with scope `https://mail.google.com/`, exported as
+  `MIVRA_IMAP_ACCESS_TOKEN` (sent as `XOAUTH2`).
+
+  Note: this tool does not refresh tokens. Supply one that is still valid for the whole run;
+  for long imports prefer the app password.
+
+**Microsoft 365 / Outlook** — `--host outlook.office365.com`. Consumer accounts use an app password;
+tenant accounts need OAuth2 (`MIVRA_IMAP_ACCESS_TOKEN`), which requires an Azure app with the
+`IMAP.AccessAsApp` application permission or a delegated token with `IMAP.AccessAsUser.All`.
+
+**Self-signed certificates** — TLS certificates are verified against Node's CA store. For a server
+with its own CA or a self-signed certificate, point Node at it instead of disabling verification:
+
+```bash
+env NODE_EXTRA_CA_CERTS=/path/to/ca.pem pnpm --filter mivra-imap-import start -- ...
+```
+
 ## Behaviour
 
-- Folder mapping: `INBOX`→inbox, `Sent`/`Sent Items`/`送信済み`→sent, `Drafts`/`下書き`→drafts,
-  `Trash`/`ゴミ箱`→trash, `Junk`/`迷惑メール`/`Spam`→junk, everything else→archive.
-  Only the last segment of nested paths (`INBOX.Sent`) is compared, case-insensitively.
+- **Folder mapping** prefers the server's own SPECIAL-USE flag (RFC 6154, or Gmail's legacy XLIST):
+  `\Inbox`→inbox, `\Sent`→sent, `\Drafts`→drafts, `\Trash`→trash, `\Junk`→junk,
+  `\Archive` and `\All`→archive. When the server reports no flag, the last path segment of the
+  folder name is matched case-insensitively (`INBOX.Sent`, `[Gmail]/Sent Mail`, `Sent Items`,
+  `Deleted Items`, `Junk Email`, `送信済み`, `迷惑メール`, …).
+- Aggregate views (`\Flagged`, i.e. Gmail's *Starred*) are **skipped**: their messages are imported
+  from the folders they actually live in, so importing them again would only duplicate them.
+  Passing such a folder explicitly with `--folder` imports it into archive instead.
+- Unknown folders go to archive.
 - `\Seen`→isRead, `\Flagged`→isStarred, INTERNALDATE→receivedAt.
 - Each message is sent with `dedupKey = imap:<UIDVALIDITY>:<UID>`. The server records it, so re-sending
   the same message returns `duplicate` and creates nothing.
@@ -68,7 +113,8 @@ pnpm --filter mivra-imap-import start -- \
 
 ## Notes
 
-- If Sakura changes a folder's UIDVALIDITY, UIDs are renumbered and the messages are imported again as new ones.
+- If the source server changes a folder's UIDVALIDITY, UIDs are renumbered and the messages are
+  imported again as new ones.
 - Messages are not filtered by the `\Deleted` flag; messages marked deleted but not yet expunged are imported.
 - Single messages are limited to 25 MiB by the API.
 - Tests: `pnpm --filter mivra-imap-import test` (or `pnpm test` at the repo root).
