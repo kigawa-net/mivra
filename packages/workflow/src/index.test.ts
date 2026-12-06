@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { queries } from '@mivra/database';
 import {
   TOKEN_PREFIX,
   generateToken,
@@ -10,6 +11,9 @@ import {
   verifySignature,
   subscriptionListensTo,
   deliverWebhook,
+  buildMessageReceivedEvent,
+  buildTestMessageReceivedEvent,
+  deliverAndRecord,
 } from './index.js';
 
 describe('workflow tokens', () => {
@@ -209,6 +213,125 @@ describe('deliverWebhook', () => {
       expect(called).toBe(false);
     } finally {
       globalThis.fetch = original;
+    }
+  });
+});
+
+describe('payload builders', () => {
+  const mailbox = { id: 'box-1', address: 'team@example.com' };
+  const real = {
+    tenantId: 'tenant-1',
+    mailbox,
+    message: {
+      id: 'msg-1',
+      mailboxMessageId: 'placement-1',
+      subject: '請求書',
+      from: 'alice@example.com',
+      fromName: 'Alice',
+      to: ['team@example.com'],
+      cc: ['cc@example.com'],
+      receivedAt: '2026-12-06T00:00:00.000Z',
+      sizeBytes: 4213,
+      attachmentCount: 1,
+    },
+    baseUrl: 'https://mivra.example.com',
+  };
+
+  it('builds links from the base url for a real message', () => {
+    const event = buildMessageReceivedEvent({ ...real, deliveredAt: '2026-12-06T01:02:03.000Z' });
+    expect(event.event).toBe('message.received');
+    expect(event.version).toBe(1);
+    expect(event.test).toBeUndefined();
+    expect(event.deliveredAt).toBe('2026-12-06T01:02:03.000Z');
+    expect(event.message).toMatchObject({
+      id: 'msg-1', mailboxMessageId: 'placement-1', folder: 'inbox', attachmentCount: 1,
+    });
+    expect(event.links).toEqual({
+      message: 'https://mivra.example.com/api/v1/messages/msg-1',
+      body: 'https://mivra.example.com/api/v1/messages/msg-1/body',
+      raw: 'https://mivra.example.com/api/v1/mailboxes/box-1/messages/placement-1/raw',
+    });
+  });
+
+  it('builds a test payload that cannot be mistaken for real mail', () => {
+    const event = buildTestMessageReceivedEvent({ tenantId: 'tenant-1', mailbox });
+    expect(event.test).toBe(true);
+    expect(event.message.id).toBeNull();
+    expect(event.message.mailboxMessageId).toBeNull();
+    expect(event.links).toBeNull();
+    expect(event.message.subject).toBe('Mivra webhook test');
+    expect(event.mailbox).toEqual(mailbox);
+    expect(event.tenant.id).toBe('tenant-1');
+    expect(new Date(event.deliveredAt).getTime()).not.toBeNaN();
+  });
+
+  it('keeps the same shape for real and test payloads', () => {
+    const realEvent = buildMessageReceivedEvent(real);
+    const testEvent = buildTestMessageReceivedEvent({ tenantId: 'tenant-1', mailbox });
+    // Identical apart from the `test` marker, so a mapping built against one
+    // works for the other.
+    expect(Object.keys(testEvent).filter((key) => key !== 'test').sort())
+      .toEqual(Object.keys(realEvent).sort());
+    expect(Object.keys(testEvent.message).sort()).toEqual(Object.keys(realEvent.message).sort());
+  });
+});
+
+describe('deliverAndRecord', () => {
+  const subscription = {
+    id: 'w-1', tenant_id: 'tenant-1', url: 'https://n8n.example.com/hook', secret: null,
+  };
+  const db = {} as D1Database;
+  const payload = { event: 'message.received' };
+
+  function mockFetch(status: number) {
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () => new Response('x', { status })) as unknown as typeof fetch;
+    return () => { globalThis.fetch = original; };
+  }
+
+  it('records a success and resets the failure streak', async () => {
+    const restore = mockFetch(200);
+    const record = vi.spyOn(queries, 'recordWorkflowDelivery').mockResolvedValue(undefined);
+    const reset = vi.spyOn(queries, 'resetWorkflowSubscriptionFailure').mockResolvedValue(undefined);
+    const mark = vi.spyOn(queries, 'markWorkflowSubscriptionFailure').mockResolvedValue(undefined);
+    try {
+      const result = await deliverAndRecord({ db, subscription, event: 'message.received', payload });
+      expect(result.ok).toBe(true);
+      expect(result.statusCode).toBe(200);
+      expect(result.recorded).toBe(true);
+      expect(record.mock.calls[0][1]).toMatchObject({ status_code: 200, attempt: 1, subscription_id: 'w-1' });
+      expect(reset).toHaveBeenCalledWith(db, 'w-1', expect.any(String));
+      expect(mark).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
+
+  it('records a failure and counts it toward the disable threshold', async () => {
+    const restore = mockFetch(503);
+    vi.spyOn(queries, 'recordWorkflowDelivery').mockResolvedValue(undefined);
+    vi.spyOn(queries, 'resetWorkflowSubscriptionFailure').mockResolvedValue(undefined);
+    const mark = vi.spyOn(queries, 'markWorkflowSubscriptionFailure').mockResolvedValue(undefined);
+    try {
+      const result = await deliverAndRecord({ db, subscription, event: 'message.received', payload, disableAt: 3 });
+      expect(result.ok).toBe(false);
+      expect(result.statusCode).toBe(503);
+      expect(mark).toHaveBeenCalledWith(db, 'w-1', expect.stringContaining('503'), expect.any(String), 3);
+    } finally {
+      restore();
+    }
+  });
+
+  it('still reports the delivery when the log write fails', async () => {
+    const restore = mockFetch(200);
+    vi.spyOn(queries, 'recordWorkflowDelivery').mockRejectedValue(new Error('d1 busy'));
+    try {
+      const result = await deliverAndRecord({ db, subscription, event: 'message.received', payload });
+      expect(result.ok).toBe(true);
+      expect(result.recorded).toBe(false);
+      expect(result.recordError).toBe('d1 busy');
+    } finally {
+      restore();
     }
   });
 });

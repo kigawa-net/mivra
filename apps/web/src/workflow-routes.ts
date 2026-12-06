@@ -4,6 +4,8 @@ import { generateUuidV7, NotFoundError, ForbiddenError, ValidationError } from '
 import type { SessionData } from '@mivra/auth';
 import {
   WORKFLOW_EVENTS,
+  buildTestMessageReceivedEvent,
+  deliverAndRecord,
   generateTokenWithHash,
   type WorkflowEvent,
 } from '@mivra/workflow';
@@ -342,6 +344,38 @@ export async function handleWorkflowRequest(
         durationMs: item.duration_ms,
         createdAt: item.created_at,
       })),
+    });
+  }
+
+  const testMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/webhooks\/([^/]+)\/test$/);
+  if (testMatch && method === 'POST') {
+    const session = await authenticate(request, env);
+    const [, mailboxId, webhookId] = testMatch;
+    const mailbox = await loadManageableMailbox(env, session, mailboxId);
+    const row = await queries.findWorkflowSubscription(env.DB, mailboxId, webhookId, mailbox.tenant_id);
+    if (!row) throw new NotFoundError('Webhook', webhookId);
+
+    // A test is an explicit request, so it is sent whatever `events` says and
+    // even when the subscription is paused: the point is to verify connectivity
+    // before re-enabling it.
+    const payload = buildTestMessageReceivedEvent({
+      tenantId: mailbox.tenant_id,
+      mailbox: { id: mailbox.id, address: mailbox.address },
+    });
+    const result = await deliverAndRecord({
+      db: env.DB,
+      subscription: row,
+      event: 'message.received',
+      payload,
+      allowInsecure: env.ENVIRONMENT !== 'production',
+    });
+    return successResponse({
+      ok: result.ok,
+      statusCode: result.statusCode,
+      error: result.error,
+      durationMs: result.durationMs,
+      recorded: result.recorded,
+      note: 'This was a test delivery: the payload carried test: true and null links.',
     });
   }
 
