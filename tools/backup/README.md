@@ -28,9 +28,12 @@ CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... \
    file (newest hash wins). Without this, `sha256sum -c SHA256SUMS` fails on a
    healthy directory after encryption or retention.
 4. Deletes D1 exports older than `--keep-days` (default 30).
-5. Runs `rclone copy` (never `sync`) from `r2prod:<bucket>` to `R2_DEST`, then
-   appends the destination size to `r2-size.jsonl`. Copy is additive, so
-   deleting a message in production never deletes its backup copy.
+5. Runs `rclone copy` (never `sync`) from `r2prod:<bucket>` to **each** destination
+   in `R2_DEST` (comma-separated), then appends the destination size to
+   `r2-size.jsonl`. Copy is additive, so deleting a message in production never
+   deletes its backup copy. Every destination is attempted even if an earlier one
+   fails; a broken second site must not cost the first its copy. Any failure makes
+   the run exit non-zero, so the failure notice still fires.
 6. On any non-zero exit, sends a notice naming the phase it died in, with the
    last 25 log lines, to `BACKUP_NOTIFY_WEBHOOK`. The script's own exit code is
    unchanged — a broken webhook cannot turn a failure into a success.
@@ -42,13 +45,38 @@ A missing `R2_DEST` only skips the mirror; a missing `rclone` is an error unless
 `--skip-r2` or `--dry-run` is used. `--skip-d1`/`--skip-r2` are useful for testing
 retention without touching Cloudflare.
 
+## Two destinations, on purpose
+
+`R2_DEST` is a comma-separated list. Both entries are mirrors of the same source;
+they exist because **a second bucket in the same Cloudflare account does not
+protect against losing the account.**
+
+| Destination | Remote | Protects against |
+| --- | --- | --- |
+| `backup:mivra-mail-data-backup` | Cloudflare R2, same account | a mistaken delete or a corrupt object in `mivra-mail-data-prod` |
+| `baob2:kigawa-net-bao/mivra-mail-data-backup` | Backblaze B2, **different provider and account** | Cloudflare account loss, Cloudflare-wide outage |
+
+The B2 remote reuses OpenBao's backup key, which is scoped to the single bucket
+`kigawa-net-bao` (`allowed.bucketId`), so it cannot touch anything else. It is
+**not** a dedicated bucket: the Mivra copy lives under the
+`mivra-mail-data-backup/` prefix beside the OpenBao backups. Creating a separate
+bucket needs a new B2 application key — an open item, see
+`docs/operations/backup-restore.md`.
+
+Two rclone quirks worth remembering when editing `~/.config/rclone/rclone.conf`:
+
+- The B2 remote's `account` field takes the **application key ID**, not the
+  Cloudflare-style account ID. The account ID produces a 401 that retries ten
+  times before failing.
+- `type = b2` with `account` + `key`; no endpoint or region is needed.
+
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--backup-dir` | `$BACKUP_DIR` or `~/backups/mivra` | D1 exports and logs |
 | `--database` | `mivra-db-production` | D1 database |
 | `--bucket` | `mivra-mail-data-prod` | R2 bucket |
 | `--r2-source` | `r2prod:<bucket>` | rclone source |
-| `--r2-dest` | `$R2_DEST` | rclone destination |
+| `--r2-dest` | `$R2_DEST` | rclone destination; comma-separate for several |
 | `--keep-days` | `30` | D1 export retention |
 | `--age-recipient` | `$AGE_RECIPIENT` | encrypt with age |
 | `--skip-d1`, `--skip-r2`, `--force`, `--dry-run` | off | see above |
@@ -85,7 +113,8 @@ listed here are what is actually there.
 CLOUDFLARE_API_TOKEN=...
 CLOUDFLARE_ACCOUNT_ID=...
 BACKUP_DIR=/home/kigawa/backups/mivra
-R2_DEST=backup:mivra-mail-data-backup
+# Two destinations: same Cloudflare account, then a different provider entirely.
+R2_DEST=backup:mivra-mail-data-backup,baob2:kigawa-net-bao/mivra-mail-data-backup
 KEEP_DAYS=30
 AGE_RECIPIENT=age1... # encrypts the export; secret half in the password manager
 BACKUP_NOTIFY_WEBHOOK=https://discord.com/api/webhooks/...   # failure notices
@@ -170,6 +199,7 @@ root cron entry instead:
 journalctl --user -u mivra-backup.service -n 50
 cd ~/backups/mivra && sha256sum -c SHA256SUMS    # entries are relative to this dir
 rclone size backup:mivra-mail-data-backup
+rclone size baob2:kigawa-net-bao/mivra-mail-data-backup
 ./tools/backup/freshness.sh                      # 0 = fresh, 1 = raise the alarm
 ```
 

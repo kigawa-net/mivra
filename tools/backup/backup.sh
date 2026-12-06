@@ -18,7 +18,8 @@ Options:
                        (default: $BACKUP_DIR or ~/backups/mivra)
   --database NAME      D1 database name (default: mivra-db-production)
   --bucket NAME        R2 bucket name (default: mivra-mail-data-prod)
-  --r2-dest REMOTE:DIR rclone destination (default: $R2_DEST)
+  --r2-dest REMOTE:DIR rclone destination; comma-separate for several
+                       (default: $R2_DEST)
   --r2-source REMOTE:DIR
                        rclone source (default: $R2_SOURCE or r2prod:<bucket>)
   --keep-days N        Delete D1 exports older than N days (default: 30)
@@ -37,6 +38,7 @@ Environment:
 Examples:
   backup.sh --dry-run
   BACKUP_DIR=/var/backups/mivra R2_DEST=backup:mivra-mail-data-backup backup.sh
+  R2_DEST=backup:mivra-mail-data-backup,baob2:kigawa-net-bao/mivra backup.sh
   backup.sh --skip-r2 --keep-days 14
 EOF
 }
@@ -274,12 +276,28 @@ if [ "$SKIP_R2" = 0 ]; then
     if [ "$DRY_RUN" = 0 ]; then
       command -v rclone >/dev/null 2>&1 || die "rclone is required for the R2 mirror"
     fi
-    log "mirroring $R2_SOURCE -> $R2_DEST (additive)"
-    run rclone copy "$R2_SOURCE" "$R2_DEST" \
-      --fast-list --transfers 8 --checkers 16 --stats-one-line
-
-    if [ "$DRY_RUN" = 0 ]; then
-      rclone size "$R2_DEST" --json >> "$BACKUP_DIR/r2-size.jsonl"
+    # R2_DEST may list several destinations (comma-separated) so one copy can
+    # live outside the Cloudflare account. Every destination is attempted even if
+    # an earlier one fails: a broken second site must not cost the first its copy.
+    mirror_failed=0
+    while IFS= read -r dest; do
+      [ -n "$dest" ] || continue
+      dest="${dest#"${dest%%[![:space:]]*}"}"
+      dest="${dest%"${dest##*[![:space:]]}"}"
+      [ -n "$dest" ] || continue
+      log "mirroring $R2_SOURCE -> $dest (additive)"
+      if run rclone copy "$R2_SOURCE" "$dest" \
+          --fast-list --transfers 8 --checkers 16 --stats-one-line; then
+        if [ "$DRY_RUN" = 0 ]; then
+          rclone size "$dest" --json >> "$BACKUP_DIR/r2-size.jsonl" || true
+        fi
+      else
+        mirror_failed=1
+        log "mirror FAILED for $dest"
+      fi
+    done < <(printf '%s\n' "$R2_DEST" | tr ',' '\n')
+    if [ "$mirror_failed" -ne 0 ]; then
+      die "one or more mirror destinations failed"
     fi
   fi
 fi
