@@ -151,6 +151,8 @@ REST API. See **[workflows.md](./workflows.md)** for the full guide. Summary:
   `https` required in production; `http` is allowed for local testing.
 - `PATCH /api/v1/mailboxes/:id/webhooks/:webhookId` — Update; `enabled:false` pauses.
 - `DELETE /api/v1/mailboxes/:id/webhooks/:webhookId` — Remove.
+- `POST /api/v1/mailboxes/:id/webhooks/:webhookId/test` — Send one test event now
+  (signed like a real one; works while paused). The payload carries `test: true`.
 - `GET /api/v1/mailboxes/:id/webhooks/:webhookId/deliveries` — Last 20 attempts.
 
 Webhooks receive a metadata-only `message.received` POST (no body/attachments)

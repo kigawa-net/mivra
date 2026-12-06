@@ -50,6 +50,15 @@ export interface WorkflowDelivery {
   durationMs: number | null;
   createdAt: string;
 }
+/** Result of the manual "send a test" action. */
+export interface WorkflowTestResult {
+  ok: boolean;
+  statusCode: number;
+  error: string | null;
+  durationMs: number;
+  recorded: boolean;
+  note: string;
+}
 export interface DraftMail { from?: string; to: string[]; cc: string[]; bcc?: string[]; subject: string; text: string; html?: string; attachments?: SendAttachment[]; inReplyTo?: string | null }
 export interface PushKeys { p256dh: string; auth: string }
 export interface LatestPushMessage {
@@ -146,6 +155,8 @@ export const api = {
     }),
   deleteWebhook: (id: string, webhookId: string) =>
     request<{ id: string; deleted: boolean }>(`/mailboxes/${encodeURIComponent(id)}/webhooks/${encodeURIComponent(webhookId)}`, { method: 'DELETE' }),
+  testWebhook: (id: string, webhookId: string) =>
+    request<WorkflowTestResult>(`/mailboxes/${encodeURIComponent(id)}/webhooks/${encodeURIComponent(webhookId)}/test`, { method: 'POST' }),
   webhookDeliveries: (id: string, webhookId: string, signal?: AbortSignal) =>
     request<{ items: WorkflowDelivery[] }>(`/mailboxes/${encodeURIComponent(id)}/webhooks/${encodeURIComponent(webhookId)}/deliveries`, { signal }),
   readAll: (id: string, folder: string) => request<{ folder: string }>(`/mailboxes/${encodeURIComponent(id)}/read-all`, {

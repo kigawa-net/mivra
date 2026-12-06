@@ -11,6 +11,9 @@
       "import": "./src/index.ts"
     }
   },
+  "dependencies": {
+    "@mivra/database": "workspace:*"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "tsc -b",

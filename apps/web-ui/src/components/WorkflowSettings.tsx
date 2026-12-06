@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { FormEvent } from 'react';
-import { api, type WorkflowDelivery, type WorkflowToken, type WorkflowWebhook } from '../api/client';
+import { api, type WorkflowDelivery, type WorkflowTestResult, type WorkflowToken, type WorkflowWebhook } from '../api/client';
 import { useResource } from '../hooks/useResource';
 import { Icon } from './Icon';
 
@@ -51,6 +51,7 @@ export function WorkflowSettings({ mailboxId, onClose }: {
   const [openDeliveries, setOpenDeliveries] = useState<string | null>(null);
   const [deliveries, setDeliveries] = useState<Record<string, WorkflowDelivery[]>>({});
   const [secretDrafts, setSecretDrafts] = useState<Record<string, string>>({});
+  const [testResults, setTestResults] = useState<Record<string, WorkflowTestResult>>({});
 
   const loadTokens = useCallback((signal: AbortSignal) => api.workflowTokens(signal), [revision]);
   const tokens = useResource(loadTokens, `tokens:${revision}`);
@@ -193,6 +194,21 @@ export function WorkflowSettings({ mailboxId, onClose }: {
     }
   }
 
+  async function sendTest(hook: WorkflowWebhook) {
+    if (busy) return;
+    setBusy(`test:${hook.id}`);
+    setError('');
+    try {
+      const result = await api.testWebhook(mailboxId, hook.id);
+      setTestResults((current) => ({ ...current, [hook.id]: result }));
+      setRevision((current) => current + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'テスト送信に失敗しました。');
+    } finally {
+      setBusy(null);
+    }
+  }
+
   const tokenItems = tokens.data?.items ?? [];
   const hookItems = hooks.data?.items ?? [];
 
@@ -290,6 +306,9 @@ export function WorkflowSettings({ mailboxId, onClose }: {
                 {hook.lastError && <span className="error">{hook.lastError}</span>}
               </div>
               <div className="workflow-hook-actions">
+                <button type="button" onClick={() => void sendTest(hook)} disabled={busy === `test:${hook.id}`}>
+                  {busy === `test:${hook.id}` ? '送信中…' : 'テスト送信'}
+                </button>
                 <button type="button" onClick={() => void toggleHook(hook)} disabled={busy === `hook:${hook.id}`}>
                   {hook.enabled ? '停止' : '再開'}
                 </button>
@@ -298,6 +317,14 @@ export function WorkflowSettings({ mailboxId, onClose }: {
                 </button>
                 <button type="button" onClick={() => void removeHook(hook)} disabled={busy === `hook:${hook.id}`}>削除</button>
               </div>
+              {testResults[hook.id] && <div
+                className={testResults[hook.id].ok ? 'workflow-test ok' : 'workflow-test failed'}
+                role="status"
+              >
+                {testResults[hook.id].ok
+                  ? <>接続できました（{testResults[hook.id].statusCode}・{testResults[hook.id].durationMs} ms）。テスト送信のため <code>test: true</code> が付きます。</>
+                  : <>送信できませんでした（{testResults[hook.id].statusCode === 0 ? '接続失敗' : testResults[hook.id].statusCode}）{testResults[hook.id].error && `: ${testResults[hook.id].error}`}</>}
+              </div>}
               <div className="workflow-secret-row">
                 <input
                   value={secretDrafts[hook.id] ?? ''}

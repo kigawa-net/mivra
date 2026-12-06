@@ -108,11 +108,38 @@ Other webhook routes:
 | GET | `/api/v1/mailboxes/:id/webhooks` | List (never returns the secret; `hasSecret` instead) |
 | PATCH | `/api/v1/mailboxes/:id/webhooks/:webhookId` | Change `url`, `events`, `secret`, `description`, `enabled:false` to pause |
 | DELETE | `/api/v1/mailboxes/:id/webhooks/:webhookId` | Remove |
+| POST | `/api/v1/mailboxes/:id/webhooks/:webhookId/test` | Send one test event now (see below) |
 | GET | `/api/v1/mailboxes/:id/webhooks/:webhookId/deliveries` | Last 20 delivery attempts |
 
 Failure handling: after **10 consecutive failures** a webhook disables itself and
 records `lastError`. Re-enable it with `PATCH {"enabled": true}` once the endpoint
 is healthy. A dead webhook never blocks inbound mail.
+
+### Test a webhook
+
+```bash
+curl -sS -X POST https://mivra.kigawa.net/api/v1/mailboxes/$MAILBOX_ID/webhooks/$WEBHOOK_ID/test \
+  -H "Authorization: Bearer $MIVRA_TOKEN"
+```
+
+```json
+{
+  "success": true,
+  "data": {
+    "ok": true, "statusCode": 200, "error": null, "durationMs": 23,
+    "recorded": true,
+    "note": "This was a test delivery: the payload carried test: true and null links."
+  }
+}
+```
+
+- Sent **even when the subscription is paused**, so you can verify an endpoint
+  before re-enabling it. It ignores the `events` list (there is only one event today).
+- The request is signed exactly like a real one, so it exercises your verification too.
+- `ok:false` with `statusCode: 0` means the endpoint was unreachable.
+- The attempt is written to the delivery log, so the UI's 配信履歴 shows it.
+
+The same action is available in the UI: **外部連携 → テスト送信**.
 
 ---
 
@@ -153,6 +180,10 @@ is healthy. A dead webhook never blocks inbound mail.
 - `from` is `null` when the header is unparseable; `to`/`cc` are arrays.
 - Delivery is at-least-once. Deduplicate on `message.id` if your workflow is not
   idempotent.
+- **A test delivery adds `test: true`** and sets `message.id`, `message.mailboxMessageId`
+  and `links` to `null`, because no message exists behind it. Everything else is
+  identical, so a mapping built against the test keeps working for real mail —
+  but branch on `test` first, or a test will trigger real actions.
 
 `sizeBytes` is currently reported as `0`; use the message detail endpoint for the
 authoritative size.

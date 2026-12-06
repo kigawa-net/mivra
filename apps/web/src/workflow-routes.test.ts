@@ -280,3 +280,93 @@ describe('webhook endpoints', () => {
     expect(body.data.items[0].statusCode).toBe(200);
   });
 });
+
+describe('test delivery', () => {
+  const hook = (enabled = 1) => ({
+    id: 'w-1', tenant_id: 'tenant-a', mailbox_id: 'box-1', url: 'https://n8n.example.com/hook',
+    secret: 'a-long-enough-secret', events: '["message.received"]', enabled,
+    description: null, failure_count: 0, last_delivery_at: null, last_error: null,
+    created_at: '', updated_at: '',
+  });
+
+  function stubHook() {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('owner');
+    vi.spyOn(queries, 'findWorkflowSubscription').mockResolvedValue(hook() as never);
+    vi.spyOn(queries, 'recordWorkflowDelivery').mockResolvedValue(undefined);
+    vi.spyOn(queries, 'resetWorkflowSubscriptionFailure').mockResolvedValue(undefined);
+    vi.spyOn(queries, 'markWorkflowSubscriptionFailure').mockResolvedValue(undefined);
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('POSTs a test payload and reports the outcome', async () => {
+    stubHook();
+    let sent: { url: string; init: RequestInit } | null = null;
+    vi.stubGlobal('fetch', (async (url: string, init: RequestInit) => {
+      sent = { url, init };
+      return new Response('ok', { status: 200 });
+    }) as unknown as typeof fetch);
+    session('mailbox_owner', 'tenant-a');
+
+    const response = await call('/api/v1/mailboxes/box1/webhooks/w-1/test', { method: 'POST' });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { data: { ok: boolean; statusCode: number } };
+    expect(body.data).toMatchObject({ ok: true, statusCode: 200 });
+
+    expect(sent).not.toBeNull();
+    expect(sent!.url).toBe('https://n8n.example.com/hook');
+    const headers = sent!.init.headers as Record<string, string>;
+    expect(headers['X-Mivra-Event']).toBe('message.received');
+    expect(headers['X-Mivra-Signature']).toMatch(/^sha256=[0-9a-f]{64}$/);
+    const payload = JSON.parse(String(sent!.init.body)) as { test?: boolean; links: unknown; message: { id: string | null } };
+    expect(payload.test).toBe(true);
+    expect(payload.links).toBeNull();
+    expect(payload.message.id).toBeNull();
+  });
+
+  it('sends even when the subscription is paused', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('owner');
+    vi.spyOn(queries, 'findWorkflowSubscription').mockResolvedValue(hook(0) as never);
+    vi.spyOn(queries, 'recordWorkflowDelivery').mockResolvedValue(undefined);
+    vi.spyOn(queries, 'resetWorkflowSubscriptionFailure').mockResolvedValue(undefined);
+    const fetch = vi.fn().mockResolvedValue(new Response('ok', { status: 200 }));
+    vi.stubGlobal('fetch', fetch);
+    session('mailbox_owner', 'tenant-a');
+
+    const response = await call('/api/v1/mailboxes/box1/webhooks/w-1/test', { method: 'POST' });
+    expect(response.status).toBe(200);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it('returns a failed status instead of throwing when the endpoint is down', async () => {
+    stubHook();
+    vi.stubGlobal('fetch', (async () => { throw new Error('ECONNREFUSED'); }) as unknown as typeof fetch);
+    session('mailbox_owner', 'tenant-a');
+
+    const response = await call('/api/v1/mailboxes/box1/webhooks/w-1/test', { method: 'POST' });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { data: { ok: boolean; statusCode: number; error: string } };
+    expect(body.data.ok).toBe(false);
+    expect(body.data.statusCode).toBe(0);
+    expect(body.data.error).toContain('ECONNREFUSED');
+  });
+
+  it('404s for an unknown webhook', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue('owner');
+    vi.spyOn(queries, 'findWorkflowSubscription').mockResolvedValue(null);
+    session('mailbox_owner', 'tenant-a');
+    const response = await call('/api/v1/mailboxes/box1/webhooks/nope/test', { method: 'POST' });
+    expect(response.status).toBe(404);
+  });
+
+  it('403s for a mailbox the caller cannot manage', async () => {
+    vi.spyOn(queries, 'findMailboxById').mockResolvedValue(mailbox as never);
+    vi.spyOn(queries, 'verifyUserMailboxAccess').mockResolvedValue(null);
+    session('mailbox_owner', 'tenant-a');
+    const response = await call('/api/v1/mailboxes/box1/webhooks/w-1/test', { method: 'POST' });
+    expect(response.status).toBe(403);
+  });
+});

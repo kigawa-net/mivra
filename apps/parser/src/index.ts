@@ -3,9 +3,9 @@ import { generateUuidV7, type ReceiveQueueMessage, type SendQueueMessage } from 
 import { parseEmailAddress } from '@mivra/mail';
 import { buildVapidAuthorization, isSubscriptionGone, sendEmptyPush, type VapidKeys } from '@mivra/push';
 import {
-  deliverWebhook,
+  buildMessageReceivedEvent,
+  deliverAndRecord,
   subscriptionListensTo,
-  type MessageReceivedEvent,
 } from '@mivra/workflow';
 import { StorageKeys, getR2ObjectText, putR2Object } from '@mivra/storage';
 import { autoReplySubject, buildAutoReplyMime, isAutomatedMessage, parseFromAddress } from './autoreply.js';
@@ -165,68 +165,38 @@ async function notifyWorkflows(
     // the webhook follows the same rule.
     if (placement.folder !== 'inbox') continue;
 
+    const payload = buildMessageReceivedEvent({
+      tenantId: body.tenantId,
+      mailbox: { id: mailbox.id, address: mailbox.address },
+      message: {
+        id: messageId,
+        mailboxMessageId: placement.id,
+        subject: parseResult.subject,
+        from: from?.address ?? null,
+        fromName: from?.display_name ?? null,
+        to,
+        cc,
+        receivedAt: body.receivedAt,
+        sizeBytes: 0,
+        attachmentCount: parseResult.attachments.filter((attachment) => !attachment.isInline).length,
+      },
+      baseUrl: env.PUBLIC_BASE_URL ?? '',
+    });
+
     for (const subscription of subscriptions) {
       if (!subscriptionListensTo(subscription.events, 'message.received')) continue;
-
-      const payload: MessageReceivedEvent = {
-        event: 'message.received',
-        version: 1,
-        deliveredAt: new Date().toISOString(),
-        tenant: { id: body.tenantId },
-        mailbox: { id: mailbox.id, address: mailbox.address },
-        message: {
-          id: messageId,
-          mailboxMessageId: placement.id,
-          subject: parseResult.subject,
-          from: from?.address ?? null,
-          fromName: from?.display_name ?? null,
-          to,
-          cc,
-          receivedAt: body.receivedAt,
-          sizeBytes: 0,
-          attachmentCount: parseResult.attachments.filter((attachment) => !attachment.isInline).length,
-          folder: 'inbox',
-        },
-        links: {
-          message: `${env.PUBLIC_BASE_URL ?? ''}/api/v1/messages/${messageId}`,
-          body: `${env.PUBLIC_BASE_URL ?? ''}/api/v1/messages/${messageId}/body`,
-          raw: `${env.PUBLIC_BASE_URL ?? ''}/api/v1/mailboxes/${mailboxId}/messages/${placement.id}/raw`,
-        },
-      };
-
-      const result = await deliverWebhook({
-        url: subscription.url,
-        secret: subscription.secret,
+      const result = await deliverAndRecord({
+        db: env.DB,
+        subscription,
         event: 'message.received',
         payload,
         allowInsecure,
       });
-
-      const now = new Date().toISOString();
-      try {
-        await queries.recordWorkflowDelivery(env.DB, {
-          id: crypto.randomUUID(),
-          subscription_id: subscription.id,
-          tenant_id: subscription.tenant_id,
-          event: 'message.received',
-          status_code: result.statusCode,
-          attempt: 1,
-          error: result.error,
-          duration_ms: result.durationMs,
-          created_at: now,
-        });
-        if (result.ok) {
-          await queries.resetWorkflowSubscriptionFailure(env.DB, subscription.id, now);
-        } else {
-          await queries.markWorkflowSubscriptionFailure(
-            env.DB, subscription.id, result.error ?? 'Webhook failed', now, 10
-          );
-        }
-      } catch (error) {
+      if (!result.recorded) {
         console.error(JSON.stringify({
           event: 'workflow_delivery_record_failed',
           subscriptionId: subscription.id,
-          error: error instanceof Error ? error.message : String(error),
+          error: result.recordError ?? 'unknown',
         }));
       }
     }

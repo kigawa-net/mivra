@@ -9,6 +9,7 @@
  * Tokens are opaque (prefixed `mvw_`), 32 random bytes, and stored only as a
  * SHA-256 hash. A D1 dump therefore cannot be replayed against the API.
  */
+import { queries, type WorkflowSubscriptionRow } from '@mivra/database';
 
 /** Prefix every token shares, so it is recognizable in logs and leak scanners. */
 export const TOKEN_PREFIX = 'mvw_';
@@ -112,14 +113,20 @@ export type WorkflowEvent = (typeof WORKFLOW_EVENTS)[number];
 export interface MessageReceivedEvent {
   event: 'message.received';
   version: 1;
+  /**
+   * Present only on a manual test delivery. A test has no message behind it, so
+   * `message.id` and `links` are null; branch on this before acting.
+   */
+  test?: true;
   /** When Mivra emitted the event (ISO 8601). */
   deliveredAt: string;
   tenant: { id: string };
   mailbox: { id: string; address: string };
   message: {
-    id: string;
+    /** `null` on a test delivery, where no message exists. */
+    id: string | null;
     /** Placement id, needed to act on the message through the REST API. */
-    mailboxMessageId: string;
+    mailboxMessageId: string | null;
     subject: string | null;
     /** Sender address (empty string when the header could not be parsed). */
     from: string | null;
@@ -132,12 +139,12 @@ export interface MessageReceivedEvent {
     /** Always true here; filters that archive/junk a message do not emit. */
     folder: 'inbox';
   };
-  /** Absolute URLs the workflow can call with the same token. */
+  /** Absolute URLs the workflow can call with the same token. `null` on a test. */
   links: {
     message: string;
     body: string;
     raw: string;
-  };
+  } | null;
 }
 
 /** Whether a subscription's stored `events` JSON includes the given event. */
@@ -148,6 +155,168 @@ export function subscriptionListensTo(eventsJson: string, event: WorkflowEvent):
   } catch {
     return false;
   }
+}
+
+/** Absolute origin used to build the `links` in a real payload. */
+export type WebhookBaseUrl = string;
+
+export interface RealMessageInput {
+  tenantId: string;
+  mailbox: { id: string; address: string };
+  message: {
+    id: string;
+    mailboxMessageId: string;
+    subject: string | null;
+    from: string | null;
+    fromName: string | null;
+    to: string[];
+    cc: string[];
+    receivedAt: string;
+    sizeBytes: number;
+    attachmentCount: number;
+  };
+  baseUrl: WebhookBaseUrl;
+  deliveredAt?: string;
+}
+
+/**
+ * Payload for a message that actually landed in an inbox.
+ *
+ * The parser and the manual test both build through here so a workflow written
+ * against the test payload keeps working when real mail arrives.
+ */
+export function buildMessageReceivedEvent(input: RealMessageInput): MessageReceivedEvent {
+  const { baseUrl, message } = input;
+  return {
+    event: 'message.received',
+    version: 1,
+    deliveredAt: input.deliveredAt ?? new Date().toISOString(),
+    tenant: { id: input.tenantId },
+    mailbox: { id: input.mailbox.id, address: input.mailbox.address },
+    message: {
+      id: message.id,
+      mailboxMessageId: message.mailboxMessageId,
+      subject: message.subject,
+      from: message.from,
+      fromName: message.fromName,
+      to: message.to,
+      cc: message.cc,
+      receivedAt: message.receivedAt,
+      sizeBytes: message.sizeBytes,
+      attachmentCount: message.attachmentCount,
+      folder: 'inbox',
+    },
+    links: {
+      message: `${baseUrl}/api/v1/messages/${message.id}`,
+      body: `${baseUrl}/api/v1/messages/${message.id}/body`,
+      raw: `${baseUrl}/api/v1/mailboxes/${input.mailbox.id}/messages/${message.mailboxMessageId}/raw`,
+    },
+  };
+}
+
+/**
+ * Payload for the manual "send a test" action.
+ *
+ * It carries `test: true` and null `id` / `links` because no message exists
+ * behind it, so a workflow can branch on `test` and never act on a test by
+ * mistake.
+ */
+export function buildTestMessageReceivedEvent(input: {
+  tenantId: string;
+  mailbox: { id: string; address: string };
+  deliveredAt?: string;
+}): MessageReceivedEvent {
+  const now = input.deliveredAt ?? new Date().toISOString();
+  return {
+    event: 'message.received',
+    version: 1,
+    test: true,
+    deliveredAt: now,
+    tenant: { id: input.tenantId },
+    mailbox: { id: input.mailbox.id, address: input.mailbox.address },
+    message: {
+      id: null,
+      mailboxMessageId: null,
+      subject: 'Mivra webhook test',
+      from: null,
+      fromName: null,
+      to: [input.mailbox.address],
+      cc: [],
+      receivedAt: now,
+      sizeBytes: 0,
+      attachmentCount: 0,
+      folder: 'inbox',
+    },
+    links: null,
+  };
+}
+
+export interface DeliverAndRecordResult extends WebhookDeliveryResult {
+  /** False when the delivery log could not be written (the send still happened). */
+  recorded: boolean;
+  /** Why the log write failed, when `recorded` is false. */
+  recordError?: string;
+}
+
+/**
+ * POST one event and persist the outcome.
+ *
+ * Failure accounting matches the parser: a success resets the streak, a failure
+ * increments it and disables the subscription at the caller's threshold. A
+ * logging failure never fails the request — the delivery is what matters.
+ */
+export async function deliverAndRecord(input: {
+  db: D1Database;
+  subscription: Pick<WorkflowSubscriptionRow, 'id' | 'tenant_id' | 'url' | 'secret'>;
+  event: WorkflowEvent;
+  payload: unknown;
+  allowInsecure?: boolean;
+  /** Consecutive failures before the subscription disables itself. */
+  disableAt?: number;
+}): Promise<DeliverAndRecordResult> {
+  const result = await deliverWebhook({
+    url: input.subscription.url,
+    secret: input.subscription.secret,
+    event: input.event,
+    payload: input.payload,
+    allowInsecure: input.allowInsecure,
+  });
+
+  const now = new Date().toISOString();
+  let recorded = true;
+  try {
+    await queries.recordWorkflowDelivery(input.db, {
+      id: crypto.randomUUID(),
+      subscription_id: input.subscription.id,
+      tenant_id: input.subscription.tenant_id,
+      event: input.event,
+      status_code: result.statusCode,
+      attempt: 1,
+      error: result.error,
+      duration_ms: result.durationMs,
+      created_at: now,
+    });
+    if (result.ok) {
+      await queries.resetWorkflowSubscriptionFailure(input.db, input.subscription.id, now);
+    } else {
+      await queries.markWorkflowSubscriptionFailure(
+        input.db,
+        input.subscription.id,
+        result.error ?? 'Webhook failed',
+        now,
+        input.disableAt ?? 10,
+      );
+    }
+  } catch (error) {
+    recorded = false;
+    return {
+      ...result,
+      recorded,
+      recordError: error instanceof Error ? error.message : String(error),
+    };
+  }
+
+  return { ...result, recorded };
 }
 
 /**
