@@ -4,8 +4,10 @@ Mivra exposes one tenant-scoped API token and a webhook. Together they let any
 workflow tool — n8n, Zapier, Make, or your own script — react to incoming mail
 without a custom connector.
 
-- **Outbound**: Mivra POSTs a `message.received` event to your webhook when a
-  message lands in a mailbox inbox.
+- **Outbound**: Mivra POSTs an event to your webhook — `message.received` when a
+  message lands in a mailbox inbox, and `message.sent` / `message.bounced` /
+  `message.complained` when a send is accepted by SES, bounces, or is reported
+  as spam. You choose which ones at registration time.
 - **Inbound**: the same token authenticates normal REST calls, so the workflow
   can read the body, reply, label, or move the message.
 
@@ -97,7 +99,7 @@ curl -sS -X POST https://mivra.kigawa.net/api/v1/mailboxes/$MAILBOX_ID/webhooks 
 | Field | Required | Notes |
 | --- | --- | --- |
 | `url` | yes | Absolute `https` URL. Plain `http` is accepted only outside production (local n8n). |
-| `events` | no | Defaults to `["message.received"]`. |
+| `events` | no | Defaults to `["message.received"]`. Any of `message.received`, `message.sent`, `message.bounced`, `message.complained`. |
 | `secret` | no | 16–256 characters. Enables the `X-Mivra-Signature` header. |
 | `description` | no | Free text, max 200 characters. |
 
@@ -134,7 +136,9 @@ curl -sS -X POST https://mivra.kigawa.net/api/v1/mailboxes/$MAILBOX_ID/webhooks/
 ```
 
 - Sent **even when the subscription is paused**, so you can verify an endpoint
-  before re-enabling it. It ignores the `events` list (there is only one event today).
+  before re-enabling it. It carries the **first event** the subscription listens
+  to, so a `message.sent`-only hook is tested with the payload it will actually
+  receive; the response's `event` field says which one that was.
 - The request is signed exactly like a real one, so it exercises your verification too.
 - `ok:false` with `statusCode: 0` means the endpoint was unreachable.
 - The attempt is written to the delivery log, so the UI's 配信履歴 shows it.
@@ -143,7 +147,9 @@ The same action is available in the UI: **外部連携 → テスト送信**.
 
 ---
 
-## 3. The `message.received` payload
+## 3. Payloads
+
+### The `message.received` payload
 
 ```json
 {
@@ -188,6 +194,45 @@ The same action is available in the UI: **外部連携 → テスト送信**.
 `sizeBytes` is currently reported as `0`; use the message detail endpoint for the
 authoritative size.
 
+### The send payloads
+
+`message.sent`, `message.bounced` and `message.complained` share one shape; only
+`event`, `send.status` and `send.error` differ.
+
+```json
+{
+  "event": "message.bounced",
+  "version": 1,
+  "deliveredAt": "2026-12-06T02:03:04.000Z",
+  "tenant": { "id": "0193f0c4-…" },
+  "mailbox": { "id": "0193f0c4-…", "address": "support@example.com" },
+  "send": {
+    "id": "0193f0c4-…",
+    "status": "failed",
+    "sesMessageId": "0100018a-…",
+    "error": "Permanent failure"
+  },
+  "message": {
+    "id": "0193f0c4-…",
+    "subject": "請求書のご送付",
+    "to": ["alice@example.com"],
+    "queuedAt": "2026-12-06T02:02:55.000Z"
+  },
+  "links": { "message": "https://mivra.kigawa.net/api/v1/messages/0193f0c4-…" }
+}
+```
+
+- `message.sent` fires once SES accepts the send: `send.status` is
+  `accepted_by_ses` and `send.error` is `null`.
+- `message.bounced` and `message.complained` fire from the SES notification:
+  `send.status` is `failed` and `send.error` carries the reason.
+- `message.id` is the **Sent-folder copy**, so `links.message` opens what was
+  actually sent. Both are `null` when no copy is linked.
+- A **test delivery** carries `test: true` with null `send.id`, `message.id` and
+  `links`, exactly like `message.received`. Branch on `test` before acting.
+- Metadata only, as with `message.received`: fetch any detail over the API with
+  the same token.
+
 ---
 
 ## 4. Verifying the signature
@@ -195,7 +240,7 @@ authoritative size.
 When `secret` is set, every request carries:
 
 ```
-X-Mivra-Event: message.received
+X-Mivra-Event: message.received   (or message.sent / message.bounced / message.complained)
 X-Mivra-Signature: sha256=<hex HMAC-SHA256 of the raw request body>
 ```
 
@@ -281,7 +326,11 @@ undo window). See `docs/api/README.md` for the full endpoint list.
 
 ## 7. What this does not do
 
-- No inbound event for sent mail, bounces, or complaints (only `message.received`).
+- No event for a send that failed **before** SES accepted it (missing credentials,
+  quota) or was `Reject`ed afterwards: `message.sent` simply never arrives. Watch
+  the delivery log for those.
+- No `message.delivered` / `message.open` / `message.click`: Mivra records the SES
+  telemetry but does not forward it to webhooks.
 - No body/attachment payload in the webhook (fetch it over the API).
 - No retries and no dead-letter queue.
 - No per-event filter beyond choosing events at registration time.

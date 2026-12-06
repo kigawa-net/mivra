@@ -1,8 +1,10 @@
 /**
- * Workflow integration primitives shared by the web and parser Workers.
+ * Workflow integration primitives shared by the web, parser, sender and
+ * ses-events Workers.
  *
  * The same token is used two ways, which is the point of the feature:
- *   1. Outbound: the parser POSTs a `message.received` event to each subscriber.
+ *   1. Outbound: Mivra POSTs an event (`message.received`, `message.sent`,
+ *      `message.bounced`, `message.complained`) to each subscriber.
  *   2. Inbound: the workflow tool calls the normal REST API with
  *      `Authorization: Bearer <token>` to read the body or act on the message.
  *
@@ -106,9 +108,22 @@ function base64url(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-/** Event names a subscription can ask for. */
-export const WORKFLOW_EVENTS = ['message.received'] as const;
+/**
+ * Event names a subscription can ask for.
+ *
+ * `message.received` is inbound mail; the other three describe a send Mivra
+ * performed. A subscription may listen to any combination.
+ */
+export const WORKFLOW_EVENTS = [
+  'message.received',
+  'message.sent',
+  'message.bounced',
+  'message.complained',
+] as const;
 export type WorkflowEvent = (typeof WORKFLOW_EVENTS)[number];
+
+/** Events that describe a send rather than a received message. */
+export type SendEventName = Exclude<WorkflowEvent, 'message.received'>;
 
 export interface MessageReceivedEvent {
   event: 'message.received';
@@ -145,6 +160,47 @@ export interface MessageReceivedEvent {
     body: string;
     raw: string;
   } | null;
+}
+
+/**
+ * Payload for a send Mivra performed: accepted by SES, bounced, or complained.
+ *
+ * `message.received` carries the inbound message; this carries the outbound one.
+ * There is no body link because a send's raw MIME is the outbound copy — fetch
+ * `links.message` with the same token if the workflow needs more than metadata.
+ */
+export interface SendEvent {
+  event: SendEventName;
+  version: 1;
+  /**
+   * Present only on a manual test delivery. `send.id`, `message.id` and `links`
+   * are `null`; branch on this before acting.
+   */
+  test?: true;
+  /** When Mivra emitted the event (ISO 8601). */
+  deliveredAt: string;
+  tenant: { id: string };
+  mailbox: { id: string; address: string };
+  send: {
+    /** `null` on a test delivery, where no send exists. */
+    id: string | null;
+    /** `send_jobs.status` at the time of the event. */
+    status: string;
+    /** SES message id; `null` until SES accepted the send. */
+    sesMessageId: string | null;
+    /** Bounce/complaint reason. `null` on `message.sent`. */
+    error: string | null;
+  };
+  message: {
+    /** Sent-folder copy of the message; `null` on a test or when not linked yet. */
+    id: string | null;
+    subject: string | null;
+    to: string[];
+    /** When the send was queued (`send_jobs.created_at`). */
+    queuedAt: string;
+  };
+  /** Absolute URL of the sent message. `null` on a test or when unlinked. */
+  links: { message: string } | null;
 }
 
 /** Whether a subscription's stored `events` JSON includes the given event. */
@@ -249,6 +305,150 @@ export function buildTestMessageReceivedEvent(input: {
     },
     links: null,
   };
+}
+
+export interface SendEventInput {
+  event: SendEventName;
+  tenantId: string;
+  mailbox: { id: string; address: string };
+  send: { id: string; status: string; sesMessageId: string | null; error: string | null };
+  message: { id: string | null; subject: string | null; to: string[]; queuedAt: string };
+  baseUrl: WebhookBaseUrl;
+  deliveredAt?: string;
+}
+
+/**
+ * Payload for a send Mivra performed.
+ *
+ * Built once per event and shared by every subscription, so a workflow written
+ * against a `message.sent` payload keeps working when the same mailbox also
+ * reports a bounce.
+ */
+export function buildSendEvent(input: SendEventInput): SendEvent {
+  return {
+    event: input.event,
+    version: 1,
+    deliveredAt: input.deliveredAt ?? new Date().toISOString(),
+    tenant: { id: input.tenantId },
+    mailbox: { id: input.mailbox.id, address: input.mailbox.address },
+    send: {
+      id: input.send.id,
+      status: input.send.status,
+      sesMessageId: input.send.sesMessageId,
+      error: input.send.error,
+    },
+    message: {
+      id: input.message.id,
+      subject: input.message.subject,
+      to: input.message.to,
+      queuedAt: input.message.queuedAt,
+    },
+    links: input.message.id ? { message: `${input.baseUrl}/api/v1/messages/${input.message.id}` } : null,
+  };
+}
+
+/**
+ * Payload for the manual "send a test" action, for a send-related event.
+ *
+ * Same contract as `buildTestMessageReceivedEvent`: `test: true` with null
+ * `send.id`, `message.id` and `links`, so a workflow can branch on `test` and
+ * never act on a test by mistake.
+ */
+export function buildTestSendEvent(input: {
+  event: SendEventName;
+  tenantId: string;
+  mailbox: { id: string; address: string };
+  deliveredAt?: string;
+}): SendEvent {
+  const now = input.deliveredAt ?? new Date().toISOString();
+  return {
+    event: input.event,
+    version: 1,
+    test: true,
+    deliveredAt: now,
+    tenant: { id: input.tenantId },
+    mailbox: { id: input.mailbox.id, address: input.mailbox.address },
+    send: { id: null, status: 'accepted_by_ses', sesMessageId: null, error: null },
+    message: { id: null, subject: 'Mivra webhook test', to: [input.mailbox.address], queuedAt: now },
+    links: null,
+  };
+}
+
+/** Test payload for whichever event the subscription actually listens to. */
+export function buildTestEvent(
+  event: WorkflowEvent,
+  input: { tenantId: string; mailbox: { id: string; address: string }; deliveredAt?: string }
+): MessageReceivedEvent | SendEvent {
+  return event === 'message.received'
+    ? buildTestMessageReceivedEvent(input)
+    : buildTestSendEvent({ ...input, event });
+}
+
+/**
+ * POST a send-related event to every subscription on the mailbox that listens
+ * for it. Best effort: it looks up the subscriptions, builds one payload and
+ * delivers it, and never throws — a broken workflow must not fail a send or make
+ * an SNS notification retry.
+ */
+export async function notifySendEvent(input: {
+  db: D1Database;
+  event: SendEventName;
+  tenantId: string;
+  mailbox: { id: string; address: string };
+  send: { id: string; status: string; sesMessageId: string | null; error: string | null };
+  message: { id: string | null; subject: string | null; to: string[]; queuedAt: string };
+  baseUrl: string;
+  allowInsecure?: boolean;
+  disableAt?: number;
+}): Promise<void> {
+  let subscriptions: WorkflowSubscriptionRow[];
+  try {
+    subscriptions = await queries.listEnabledWorkflowSubscriptionsForMailbox(input.db, input.mailbox.id);
+  } catch (error) {
+    console.error(JSON.stringify({
+      event: 'workflow_subscriptions_lookup_failed',
+      mailboxId: input.mailbox.id,
+      error: error instanceof Error ? error.message : String(error),
+    }));
+    return;
+  }
+  if (subscriptions.length === 0) return;
+
+  const payload = buildSendEvent({
+    event: input.event,
+    tenantId: input.tenantId,
+    mailbox: input.mailbox,
+    send: input.send,
+    message: input.message,
+    baseUrl: input.baseUrl,
+  });
+
+  for (const subscription of subscriptions) {
+    if (!subscriptionListensTo(subscription.events, input.event)) continue;
+    try {
+      const result = await deliverAndRecord({
+        db: input.db,
+        subscription,
+        event: input.event,
+        payload,
+        allowInsecure: input.allowInsecure,
+        disableAt: input.disableAt,
+      });
+      if (!result.recorded) {
+        console.error(JSON.stringify({
+          event: 'workflow_delivery_record_failed',
+          subscriptionId: subscription.id,
+          error: result.recordError ?? 'unknown',
+        }));
+      }
+    } catch (error) {
+      console.error(JSON.stringify({
+        event: 'workflow_delivery_failed',
+        subscriptionId: subscription.id,
+        error: error instanceof Error ? error.message : String(error),
+      }));
+    }
+  }
 }
 
 export interface DeliverAndRecordResult extends WebhookDeliveryResult {

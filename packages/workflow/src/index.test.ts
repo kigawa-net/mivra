@@ -13,7 +13,12 @@ import {
   deliverWebhook,
   buildMessageReceivedEvent,
   buildTestMessageReceivedEvent,
+  buildSendEvent,
+  buildTestSendEvent,
+  buildTestEvent,
+  notifySendEvent,
   deliverAndRecord,
+  WORKFLOW_EVENTS,
 } from './index.js';
 
 describe('workflow tokens', () => {
@@ -332,6 +337,165 @@ describe('deliverAndRecord', () => {
       expect(result.recordError).toBe('d1 busy');
     } finally {
       restore();
+    }
+  });
+});
+
+describe('send event payloads', () => {
+  const mailbox = { id: 'box-1', address: 'team@example.com' };
+  const send = { id: 'job-1', status: 'accepted_by_ses', sesMessageId: 'ses-abc', error: null };
+  const message = { id: 'msg-9', subject: '請求書', to: ['bob@example.com'], queuedAt: '2026-12-06T00:00:00.000Z' };
+
+  it('exposes the send events alongside message.received', () => {
+    expect([...WORKFLOW_EVENTS]).toEqual([
+      'message.received', 'message.sent', 'message.bounced', 'message.complained',
+    ]);
+    expect(subscriptionListensTo('["message.sent"]', 'message.bounced')).toBe(false);
+    expect(subscriptionListensTo('["message.sent","message.bounced"]', 'message.bounced')).toBe(true);
+  });
+
+  it('builds a real payload with a link to the sent message', () => {
+    const event = buildSendEvent({
+      event: 'message.sent',
+      tenantId: 'tenant-1',
+      mailbox,
+      send,
+      message,
+      baseUrl: 'https://mivra.example.com',
+      deliveredAt: '2026-12-06T01:02:03.000Z',
+    });
+    expect(event.event).toBe('message.sent');
+    expect(event.version).toBe(1);
+    expect(event.test).toBeUndefined();
+    expect(event.deliveredAt).toBe('2026-12-06T01:02:03.000Z');
+    expect(event.send).toEqual(send);
+    expect(event.message).toEqual(message);
+    expect(event.links).toEqual({ message: 'https://mivra.example.com/api/v1/messages/msg-9' });
+  });
+
+  it('carries the bounce reason and the failed status', () => {
+    const event = buildSendEvent({
+      event: 'message.bounced',
+      tenantId: 'tenant-1',
+      mailbox,
+      send: { ...send, status: 'failed', error: 'Permanent failure' },
+      message,
+      baseUrl: 'https://mivra.example.com',
+    });
+    expect(event.event).toBe('message.bounced');
+    expect(event.send.status).toBe('failed');
+    expect(event.send.error).toBe('Permanent failure');
+  });
+
+  it('has no link when the send has no Sent-folder copy', () => {
+    const event = buildSendEvent({
+      event: 'message.sent',
+      tenantId: 'tenant-1',
+      mailbox,
+      send,
+      message: { ...message, id: null },
+      baseUrl: 'https://mivra.example.com',
+    });
+    expect(event.links).toBeNull();
+  });
+
+  it('builds a test payload that cannot be mistaken for a real send', () => {
+    const event = buildTestSendEvent({ event: 'message.complained', tenantId: 'tenant-1', mailbox });
+    expect(event.event).toBe('message.complained');
+    expect(event.test).toBe(true);
+    expect(event.send.id).toBeNull();
+    expect(event.message.id).toBeNull();
+    expect(event.links).toBeNull();
+    expect(event.mailbox).toEqual(mailbox);
+    expect(new Date(event.deliveredAt).getTime()).not.toBeNaN();
+  });
+
+  it('keeps the same shape for real and test payloads', () => {
+    const realEvent = buildSendEvent({ event: 'message.sent', tenantId: 'tenant-1', mailbox, send, message, baseUrl: 'https://mivra.example.com' });
+    const testEvent = buildTestSendEvent({ event: 'message.sent', tenantId: 'tenant-1', mailbox });
+    expect(Object.keys(testEvent).filter((key) => key !== 'test').sort())
+      .toEqual(Object.keys(realEvent).sort());
+    expect(Object.keys(testEvent.send).sort()).toEqual(Object.keys(realEvent.send).sort());
+    expect(Object.keys(testEvent.message).sort()).toEqual(Object.keys(realEvent.message).sort());
+  });
+
+  it('builds a test payload for whichever event is being tested', () => {
+    const received = buildTestEvent('message.received', { tenantId: 'tenant-1', mailbox });
+    const sent = buildTestEvent('message.sent', { tenantId: 'tenant-1', mailbox });
+    expect(received.event).toBe('message.received');
+    expect(sent.event).toBe('message.sent');
+    expect(sent.test).toBe(true);
+  });
+});
+
+describe('notifySendEvent', () => {
+  const base = {
+    db: {} as D1Database,
+    event: 'message.sent' as const,
+    tenantId: 'tenant-1',
+    mailbox: { id: 'box-1', address: 'team@example.com' },
+    send: { id: 'job-1', status: 'accepted_by_ses', sesMessageId: 'ses-abc', error: null },
+    message: { id: 'msg-9', subject: '請求書', to: ['bob@example.com'], queuedAt: '2026-12-06T00:00:00.000Z' },
+    baseUrl: 'https://mivra.example.com',
+  };
+
+  function subscription(id: string, events: string) {
+    return {
+      id, tenant_id: 'tenant-1', mailbox_id: 'box-1', url: `https://n8n.example.com/${id}`,
+      secret: null, events, enabled: 1, description: null, failure_count: 0,
+      last_delivery_at: null, last_error: null, created_at: '2026-12-06T00:00:00.000Z',
+      updated_at: '2026-12-06T00:00:00.000Z',
+    };
+  }
+
+  function mockFetch() {
+    const original = globalThis.fetch;
+    const urls: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      urls.push(String(url));
+      return new Response('ok', { status: 200 });
+    }) as unknown as typeof fetch;
+    return { urls, restore: () => { globalThis.fetch = original; } };
+  }
+
+  it('delivers only to subscriptions that listen for the event', async () => {
+    const lookup = vi.spyOn(queries, 'listEnabledWorkflowSubscriptionsForMailbox').mockResolvedValue([
+      subscription('w-1', '["message.sent"]'),
+      subscription('w-2', '["message.received"]'),
+      subscription('w-3', '["message.sent","message.bounced"]'),
+    ] as never);
+    vi.spyOn(queries, 'recordWorkflowDelivery').mockResolvedValue(undefined);
+    vi.spyOn(queries, 'resetWorkflowSubscriptionFailure').mockResolvedValue(undefined);
+    vi.spyOn(queries, 'markWorkflowSubscriptionFailure').mockResolvedValue(undefined);
+    const { urls, restore } = mockFetch();
+    try {
+      await notifySendEvent(base);
+      expect(urls.sort()).toEqual(['https://n8n.example.com/w-1', 'https://n8n.example.com/w-3']);
+    } finally {
+      restore();
+      lookup.mockRestore();
+    }
+  });
+
+  it('resolves without delivering when there are no subscriptions', async () => {
+    const lookup = vi.spyOn(queries, 'listEnabledWorkflowSubscriptionsForMailbox').mockResolvedValue([] as never);
+    const { urls, restore } = mockFetch();
+    try {
+      await notifySendEvent(base);
+      expect(urls).toEqual([]);
+    } finally {
+      restore();
+      lookup.mockRestore();
+    }
+  });
+
+  it('never rejects when the subscription lookup fails', async () => {
+    const lookup = vi.spyOn(queries, 'listEnabledWorkflowSubscriptionsForMailbox')
+      .mockRejectedValue(new Error('d1 busy'));
+    try {
+      await expect(notifySendEvent(base)).resolves.toBeUndefined();
+    } finally {
+      lookup.mockRestore();
     }
   });
 });

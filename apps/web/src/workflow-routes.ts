@@ -4,7 +4,7 @@ import { generateUuidV7, NotFoundError, ForbiddenError, ValidationError } from '
 import type { SessionData } from '@mivra/auth';
 import {
   WORKFLOW_EVENTS,
-  buildTestMessageReceivedEvent,
+  buildTestEvent,
   deliverAndRecord,
   generateTokenWithHash,
   type WorkflowEvent,
@@ -40,9 +40,17 @@ function parseWebhookUrl(value: unknown, env: Env): string {
   return url.toString();
 }
 
-/** Validate and normalize an event list; defaults to every supported event. */
+/** What an omitted `events` list means: tell me about new mail, nothing else. */
+const DEFAULT_EVENTS: WorkflowEvent[] = ['message.received'];
+
+/**
+ * Validate and normalize an event list.
+ *
+ * A webhook created without a list must not start receiving send/bounce events
+ * it never asked for, so the default is the one event that predates the others.
+ */
 function parseEvents(value: unknown): string {
-  if (value === undefined) return JSON.stringify([...WORKFLOW_EVENTS]);
+  if (value === undefined) return JSON.stringify(DEFAULT_EVENTS);
   if (!Array.isArray(value) || value.length === 0) {
     throw new ValidationError('events', 'events must be a non-empty array');
   }
@@ -357,15 +365,18 @@ export async function handleWorkflowRequest(
 
     // A test is an explicit request, so it is sent whatever `events` says and
     // even when the subscription is paused: the point is to verify connectivity
-    // before re-enabling it.
-    const payload = buildTestMessageReceivedEvent({
+    // before re-enabling it. It uses the first event the subscription listens to,
+    // so a `message.sent`-only hook is tested with the payload it will receive.
+    const subscribed = safeEvents(row.events);
+    const testEvent: WorkflowEvent = subscribed.find(isWorkflowEvent) ?? 'message.received';
+    const payload = buildTestEvent(testEvent, {
       tenantId: mailbox.tenant_id,
       mailbox: { id: mailbox.id, address: mailbox.address },
     });
     const result = await deliverAndRecord({
       db: env.DB,
       subscription: row,
-      event: 'message.received',
+      event: testEvent,
       payload,
       allowInsecure: env.ENVIRONMENT !== 'production',
     });
@@ -375,6 +386,7 @@ export async function handleWorkflowRequest(
       error: result.error,
       durationMs: result.durationMs,
       recorded: result.recorded,
+      event: testEvent,
       note: 'This was a test delivery: the payload carried test: true and null links.',
     });
   }
@@ -390,4 +402,9 @@ function safeEvents(eventsJson: string): string[] {
   } catch {
     return [];
   }
+}
+
+/** Narrow a stored event name to one this build still knows about. */
+function isWorkflowEvent(value: string): value is WorkflowEvent {
+  return (WORKFLOW_EVENTS as readonly string[]).includes(value);
 }

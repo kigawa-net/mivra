@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@mivra/database": "workspace:*",
-    "@mivra/domain": "workspace:*"
+    "@mivra/domain": "workspace:*",
+    "@mivra/workflow": "workspace:*"
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateWebhookUrl } from './WorkflowSettings';
+import { validateWebhookUrl, WEBHOOK_EVENT_OPTIONS } from './WorkflowSettings';
 
 describe('validateWebhookUrl', () => {
   it('accepts an https URL and normalizes it', () => {
@@ -30,5 +30,13 @@ describe('validateWebhookUrl', () => {
   it('rejects non-http protocols', () => {
     expect(validateWebhookUrl('ftp://example.com/hook')).toHaveProperty('error');
     expect(validateWebhookUrl('javascript:alert(1)')).toHaveProperty('error');
+  });
+});
+
+describe('WEBHOOK_EVENT_OPTIONS', () => {
+  it('covers every event the server accepts', () => {
+    expect(WEBHOOK_EVENT_OPTIONS.map((option) => option.value)).toEqual([
+      'message.received', 'message.sent', 'message.bounced', 'message.complained',
+    ]);
   });
 });
