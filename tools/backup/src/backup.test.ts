@@ -105,7 +105,11 @@ describe('backup.sh', () => {
 
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('already exists');
-    expect(readdirSync(dir)).toEqual([`mivra-db-${stamp}.sql.gz`]);
+    expect(readFileSync(existing, 'utf8')).toBe('keep');
+    // backup.log is written by every real run; it is not an export.
+    expect(readdirSync(dir).filter((f) => f.startsWith('mivra-db-'))).toEqual([
+      `mivra-db-${stamp}.sql.gz`,
+    ]);
   });
 
   it('does not require credentials when D1 and R2 are skipped', () => {
@@ -115,5 +119,156 @@ describe('backup.sh', () => {
     });
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('backup finished');
+  });
+
+  it('skips an existing encrypted export instead of clobbering it', () => {
+    // Regression: with AGE_RECIPIENT set the existence check looked at the
+    // plaintext .gz, which age has already removed, so a second run re-exported
+    // and overwrote the good .age file.
+    const dir = tempDir();
+    const stamp = new Date().toISOString().slice(0, 10);
+    const artifact = join(dir, `mivra-db-${stamp}.sql.gz.age`);
+    writeFileSync(artifact, 'keep-me');
+
+    const result = run(['--backup-dir', dir, '--skip-r2'], {
+      AGE_RECIPIENT: 'age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq',
+      CLOUDFLARE_API_TOKEN: '',
+      CLOUDFLARE_ACCOUNT_ID: '',
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('already exists');
+    expect(result.stdout).toContain('.sql.gz.age');
+    expect(readFileSync(artifact, 'utf8')).toBe('keep-me');
+  });
+
+  it('reports a failed run to the notifier and keeps its own exit code', () => {
+    const dir = tempDir();
+    const result = run(['--backup-dir', dir, '--skip-r2'], {
+      CLOUDFLARE_API_TOKEN: '',
+      CLOUDFLARE_ACCOUNT_ID: '',
+      BACKUP_NOTIFY_WEBHOOK: '',
+    });
+    // Failure must stay a failure even though a notification was attempted.
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('CLOUDFLARE_API_TOKEN is required');
+    expect(result.stderr).toContain('BACKUP_NOTIFY_WEBHOOK is not set');
+    // The phase it died in is recorded for the notice.
+    expect(readFileSync(join(dir, 'backup.log'), 'utf8')).toContain('error:');
+  });
+
+  it('drops checksum lines for files that no longer exist', () => {
+    const dir = tempDir();
+    const stamp = new Date().toISOString().slice(0, 10);
+    const sums = join(dir, 'SHA256SUMS');
+    writeFileSync(sums, [
+      `deadbeef  mivra-db-2020-01-01.sql.gz`,
+      `cafebabe  mivra-db-${stamp}.sql.gz`,
+      `00000000  mivra-db-${stamp}.sql.gz`,
+    ].join('\n') + '\n');
+    writeFileSync(join(dir, `mivra-db-${stamp}.sql.gz`), 'x');
+
+    const result = run(['--backup-dir', dir, '--skip-d1', '--skip-r2']);
+
+    expect(result.status).toBe(0);
+    const lines = readFileSync(sums, 'utf8').trim().split('\n');
+    // Gone file removed, duplicate collapsed to the newest hash.
+    expect(lines).toEqual([`00000000  mivra-db-${stamp}.sql.gz`]);
+  });
+});
+
+const notify = fileURLToPath(new URL('../notify.sh', import.meta.url));
+const freshness = fileURLToPath(new URL('../freshness.sh', import.meta.url));
+
+function runScript(scriptPath: string, args: string[], env: NodeJS.ProcessEnv = {}) {
+  return spawnSync('bash', [scriptPath, ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, ...env },
+  });
+}
+
+describe('notify.sh', () => {
+  it('builds an escaped Discord payload', () => {
+    const result = runScript(notify, ['--dry-run', 'quote " backslash \\ line1\nline2']);
+    expect(result.status).toBe(0);
+    const payload = JSON.parse(result.stdout) as { content: string; allowed_mentions: { parse: string[] } };
+    expect(payload.content).toBe('quote " backslash \\ line1\nline2');
+    expect(payload.allowed_mentions.parse).toEqual([]);
+  });
+
+  it('truncates content over Discord\'s 2000 character limit', () => {
+    const result = runScript(notify, ['--dry-run', 'x'.repeat(5000)]);
+    expect(result.status).toBe(0);
+    const payload = JSON.parse(result.stdout) as { content: string };
+    expect(payload.content.length).toBeLessThan(2000);
+    expect(payload.content).toContain('truncated');
+  });
+
+  it('requires a message', () => {
+    const result = runScript(notify, []);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('a message is required');
+  });
+
+  it('exits 0 when no webhook is configured', () => {
+    const result = runScript(notify, ['hello'], { BACKUP_NOTIFY_WEBHOOK: '' });
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain('not set');
+  });
+});
+
+describe('freshness.sh', () => {
+  function withBackup(files: Array<{ name: string; ageHours?: number }>): string {
+    const dir = tempDir();
+    for (const f of files) {
+      const path = join(dir, f.name);
+      writeFileSync(path, 'x');
+      if (f.ageHours !== undefined) {
+        const t = new Date(Date.now() - f.ageHours * 3600 * 1000);
+        utimesSync(path, t, t);
+      }
+    }
+    return dir;
+  }
+
+  it('reports a recent backup as fresh', () => {
+    const dir = withBackup([{ name: 'mivra-db-2026-12-06.sql.gz.age', ageHours: 1 }]);
+    const result = runScript(freshness, ['--backup-dir', dir]);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('fresh:');
+  });
+
+  it('fails when the newest artifact is older than the limit', () => {
+    const dir = withBackup([{ name: 'mivra-db-2026-11-01.sql.gz', ageHours: 72 }]);
+    const result = runScript(freshness, ['--backup-dir', dir]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('STALE');
+    expect(result.stderr).toContain('72h old');
+  });
+
+  it('fails when nothing has ever been written', () => {
+    const dir = tempDir();
+    const result = runScript(freshness, ['--backup-dir', dir]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('no backup found');
+  });
+
+  it('accepts the R2 size record as proof of a run', () => {
+    const dir = withBackup([{ name: 'r2-size.jsonl', ageHours: 2 }]);
+    const result = runScript(freshness, ['--backup-dir', dir]);
+    expect(result.status).toBe(0);
+  });
+
+  it('rejects a non-numeric threshold', () => {
+    const result = runScript(freshness, ['--max-age-hours', 'soon']);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('non-negative integer');
+  });
+
+  it('prints the notice without sending in dry-run', () => {
+    const dir = withBackup([{ name: 'mivra-db-2026-11-01.sql.gz', ageHours: 72 }]);
+    const result = runScript(freshness, ['--backup-dir', dir, '--dry-run']);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('dry-run: notification not sent');
   });
 });

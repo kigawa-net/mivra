@@ -41,8 +41,26 @@ Examples:
 EOF
 }
 
-log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
-die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+log() {
+  local line
+  line="$(date -u +%Y-%m-%dT%H:%M:%SZ) $*"
+  printf '%s\n' "$line"
+  # Kept for the failure notice; a run that dies mid-way has its last lines here.
+  if [ -n "${LOG_FILE:-}" ]; then printf '%s\n' "$line" >> "$LOG_FILE"; fi
+}
+die() {
+  LAST_ERROR="$*"
+  printf 'error: %s\n' "$*" >&2
+  if [ -n "${LOG_FILE:-}" ]; then printf '%s error: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >> "$LOG_FILE"; fi
+  exit 1
+}
+
+# Directory holding notify.sh, resolved from this script so the units can invoke
+# backup.sh by absolute path without configuring a second one.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+NOTIFY="$SCRIPT_DIR/notify.sh"
+LOG_FILE=''
+TMP_SQL=''
 
 DRY_RUN=0
 SKIP_D1=0
@@ -96,18 +114,76 @@ run() {
     printf 'would run:'
     printf ' %q' "$@"
     printf '\n'
+  elif [ -n "$LOG_FILE" ]; then
+    # Mirror the command's output into the log so a failure notice can quote it.
+    # pipefail keeps the command's own exit status.
+    "$@" 2>&1 | tee -a "$LOG_FILE"
   else
     "$@"
   fi
 }
 
+# Rewrite SHA256SUMS so `sha256sum -c SHA256SUMS` stays a usable verification
+# step: drop lines whose file is gone (a plaintext export replaced by its .age, a
+# pruned day) and keep only the newest line per file. A skip-only run still gets
+# a clean file, because this runs whether or not an export happened. Failures
+# here must not fail the backup.
+prune_checksums() {
+  local sums="$BACKUP_DIR/SHA256SUMS" line name tmp
+  local -A kept_line=()
+  local -a kept_names=()
+  [ -f "$sums" ] || return 0
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    name="${line#*  }"
+    [ -e "$BACKUP_DIR/$name" ] || continue
+    # First pass records order, overwriting the value so the newest hash wins.
+    [ -n "${kept_line[$name]+x}" ] || kept_names+=("$name")
+    kept_line[$name]="$line"
+  done < "$sums"
+  tmp="$sums.tmp.$$"
+  : > "$tmp" || return 0
+  for name in "${kept_names[@]}"; do
+    printf '%s\n' "${kept_line[$name]}" >> "$tmp"
+  done
+  mv "$tmp" "$sums" || rm -f "$tmp"
+}
+
 STAMP="$(date -u +%F)"
 SQL_PATH="$BACKUP_DIR/mivra-db-$STAMP.sql"
 GZ_PATH="$SQL_PATH.gz"
-ARTIFACT="$GZ_PATH"
+# With --age-recipient the .gz is replaced by a .age file, so the "do we already
+# have today's export" check has to look at whichever file actually survives.
+# Checking the .gz made a second run re-export and clobber a good encrypted
+# backup, which is the opposite of what the check exists for.
+if [ -n "$AGE_RECIPIENT" ]; then
+  ARTIFACT="$GZ_PATH.age"
+else
+  ARTIFACT="$GZ_PATH"
+fi
 TMP_SQL=''
-cleanup() { if [ -n "$TMP_SQL" ]; then rm -f "$TMP_SQL"; fi; }
-trap cleanup EXIT
+PHASE='startup'
+NOTIFY_SENT=0
+
+# Report a failed run. Registered before anything can fail so a missing
+# credential or a bad argument is announced too, not just a mid-run error.
+# Never changes the exit status: the backup's own code is what callers see.
+on_exit() {
+  status=$?
+  if [ -n "$TMP_SQL" ]; then rm -f "$TMP_SQL"; fi
+  if [ "$status" -ne 0 ] && [ "$DRY_RUN" -eq 0 ] && [ "$NOTIFY_SENT" -eq 0 ] && [ -n "$NOTIFY" ] && [ -x "$NOTIFY" ]; then
+    NOTIFY_SENT=1
+    local last_lines
+    last_lines="$(tail -n 25 "$LOG_FILE" 2>/dev/null || true)"
+    "$NOTIFY" "Mivra backup FAILED (exit $status) during $PHASE at $(date -u +%Y-%m-%dT%H:%M:%SZ)
+dir=$BACKUP_DIR
+stamp=$STAMP
+database=$DATABASE r2=$R2_SOURCE -> ${R2_DEST:-（未設定）}
+--- last lines ---
+${last_lines:-（出力なし）}" || true
+  fi
+}
+trap on_exit EXIT
 
 if command -v sha256sum >/dev/null 2>&1; then
   HASH=(sha256sum)
@@ -117,14 +193,19 @@ fi
 
 if [ "$DRY_RUN" = 0 ]; then
   mkdir -p "$BACKUP_DIR"
+  # Mode 600: the log quotes command output and lives beside the exports.
+  LOG_FILE="$BACKUP_DIR/backup.log"
+  : > "$LOG_FILE"
+  chmod 600 "$LOG_FILE" 2>/dev/null || true
 fi
 
 # ---------------------------------------------------------------------------
 # D1 export
 # ---------------------------------------------------------------------------
+PHASE='d1-export'
 if [ "$SKIP_D1" = 0 ]; then
-  if [ -e "$GZ_PATH" ] && [ "$FORCE" = 0 ]; then
-    log "D1 export already exists for $STAMP; skipping ($GZ_PATH; use --force to replace)"
+  if [ -e "$ARTIFACT" ] && [ "$FORCE" = 0 ]; then
+    log "D1 export already exists for $STAMP; skipping ($ARTIFACT; use --force to replace)"
   else
     if [ "$DRY_RUN" = 0 ]; then
       [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || die "CLOUDFLARE_API_TOKEN is required for a real D1 export"
@@ -149,6 +230,11 @@ if [ "$SKIP_D1" = 0 ]; then
         ARTIFACT="$GZ_PATH.age"
       fi
 
+      # SHA256SUMS is append-only, so it keeps entries for files that no longer
+      # exist — a plaintext export replaced by its .age, or a pruned day. Those
+      # make `sha256sum -c` fail on a healthy directory, so drop them first.
+      prune_checksums
+
       ( cd "$BACKUP_DIR" && "${HASH[@]}" "$(basename "$ARTIFACT")" ) >> "$BACKUP_DIR/SHA256SUMS"
       log "wrote $ARTIFACT ($(wc -c < "$ARTIFACT") bytes)"
       rm -f "$TMP_SQL"
@@ -160,6 +246,7 @@ fi
 # ---------------------------------------------------------------------------
 # Retention: keep the last N days of D1 exports
 # ---------------------------------------------------------------------------
+PHASE='retention'
 if [ -d "$BACKUP_DIR" ]; then
   while IFS= read -r old; do
     [ -n "$old" ] || continue
@@ -172,11 +259,14 @@ if [ -d "$BACKUP_DIR" ]; then
   done < <(find "$BACKUP_DIR" -maxdepth 1 -type f \
     \( -name 'mivra-db-*.sql.gz' -o -name 'mivra-db-*.sql.gz.age' \) \
     -mtime +"$KEEP_DAYS" 2>/dev/null)
+  # Retention just deleted files; their checksum lines must go too.
+  prune_checksums
 fi
 
 # ---------------------------------------------------------------------------
 # R2 mirror (additive: copy, never sync/delete)
 # ---------------------------------------------------------------------------
+PHASE='r2-mirror'
 if [ "$SKIP_R2" = 0 ]; then
   if [ -z "$R2_DEST" ]; then
     log "R2 mirror skipped: set R2_DEST=remote:bucket or pass --r2-dest"

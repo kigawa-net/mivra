@@ -44,17 +44,21 @@ export CLOUDFLARE_ACCOUNT_ID=...
 
 - `wrangler` (via `pnpm exec wrangler` or `npx wrangler`)
 - `rclone` for the R2 mirror (S3-compatible)
-- `age` or `gpg` if exports leave the operator's machine (recommended)
+- `age` — required here, because exports are encrypted at rest (see 3.4)
 
 Keep backups **encrypted at rest**. A D1 export contains personal data (addresses,
-subjects, message metadata).
+subjects, message metadata). This is no longer optional: `AGE_RECIPIENT` is set,
+so a run without `age` fails rather than writing plaintext.
 
 ### Secret inventory (names only; values live in the password manager)
 
 `CLOUDFLARE_API_TOKEN`, `SESSION_SECRET`, `AWS_ACCESS_KEY_ID`,
-`AWS_SECRET_ACCESS_KEY`, `VAPID_PRIVATE_KEY`, `IMPORT_TOKEN`, `SES_EVENTS_TOKEN`.
+`AWS_SECRET_ACCESS_KEY`, `VAPID_PRIVATE_KEY`, `IMPORT_TOKEN`, `SES_EVENTS_TOKEN`,
+`mivra-backup-age-secret-key`, `mivra-r2-backup-access`, `mivra-r2-backup-secret`.
 Losing `SESSION_SECRET` only logs users out (they sign in again); losing the SES
-keys stops sending until they are reissued.
+keys stops sending until they are reissued; losing `mivra-backup-age-secret-key`
+makes every archived D1 export permanently unreadable, and losing the R2 pair
+stops the mirror.
 
 ---
 
@@ -93,22 +97,26 @@ pnpm exec wrangler d1 export mivra-db-production --remote \
 
 gzip -9 "$BACKUP_DIR/mivra-db-$STAMP.sql"
 
-# Optional: encrypt before it leaves this machine
-# age -r "$AGE_RECIPIENT" -o "$BACKUP_DIR/mivra-db-$STAMP.sql.gz.age" \
-#   "$BACKUP_DIR/mivra-db-$STAMP.sql.gz"
-# rm "$BACKUP_DIR/mivra-db-$STAMP.sql.gz"
+# Encrypt at rest (configured: AGE_RECIPIENT is set in mivra-backup.env)
+age -r "$AGE_RECIPIENT" -o "$BACKUP_DIR/mivra-db-$STAMP.sql.gz.age" \
+  "$BACKUP_DIR/mivra-db-$STAMP.sql.gz"
+rm "$BACKUP_DIR/mivra-db-$STAMP.sql.gz"   # never leave the plaintext behind
 
-sha256sum "$BACKUP_DIR/mivra-db-$STAMP.sql.gz" >> "$BACKUP_DIR/SHA256SUMS"
+sha256sum "$BACKUP_DIR/mivra-db-$STAMP.sql.gz.age" >> "$BACKUP_DIR/SHA256SUMS"
 
-# Keep 30 daily exports
-find "$BACKUP_DIR" -name 'mivra-db-*.sql.gz' -mtime +30 -delete
+# Keep 30 daily exports, and drop checksum lines for whatever that removed
+find "$BACKUP_DIR" -name 'mivra-db-*.sql.gz*' -mtime +30 -delete
 ```
 
-Verify the export is not empty and contains the expected tables:
+Verify the export is not empty and contains the expected tables. Exports are
+encrypted, so decrypt to a scratch file and remove it afterwards:
 
 ```bash
-gzip -dc "$BACKUP_DIR/mivra-db-$STAMP.sql.gz" | head -n 5
-gzip -dc "$BACKUP_DIR/mivra-db-$STAMP.sql.gz" | grep -c 'CREATE TABLE'
+age -d -i ~/.config/mivra-backup.agekey \
+  -o /tmp/check.sql.gz "$BACKUP_DIR/mivra-db-$STAMP.sql.gz.age"
+gzip -dc /tmp/check.sql.gz | head -n 5
+gzip -dc /tmp/check.sql.gz | grep -c 'CREATE TABLE'
+rm -f /tmp/check.sql.gz
 ```
 
 ### 3.2 R2 mirror
@@ -195,12 +203,46 @@ systemctl --user start mivra-backup.service    # run now
 journalctl --user -u mivra-backup.service -n 50
 ```
 
-**A failure here is silent by design** — nothing alerts on a missed backup. Check
-the unit after any host change, and after every run confirm both lines:
+### 3.4 Encryption and alerting — configured
+
+**Encryption.** `AGE_RECIPIENT` is set in `mivra-backup.env`, so every export is
+written as `.sql.gz.age` and the plaintext `.gz` is removed in the same step.
+The keypair:
+
+| Half | Where |
+| --- | --- |
+| public (`age134uz…`) | `AGE_RECIPIENT` in `mivra-backup.env` |
+| secret (`AGE-SECRET-KEY-1…`) | `~/.config/mivra-backup.agekey` (mode 600) and password manager entry `mivra-backup-age-secret-key` |
+
+Losing the secret half makes every archived export unreadable, so it must stay in
+the password manager — not only on this machine.
+
+**Alerting.** Two independent paths to the ops Discord webhook
+(`BACKUP_NOTIFY_WEBHOOK` in `mivra-backup.env`):
+
+| Trigger | Script | When |
+| --- | --- | --- |
+| the run fails | `backup.sh` (EXIT trap) | immediately, quoting the failing phase and the last 25 log lines |
+| the run never happens | `freshness.sh` via `mivra-backup-freshness.timer` | 00:20 / 06:20 / 12:20 / 18:20 UTC, plus 15 min after boot |
+
+`freshness.sh` alarms when the newest artifact is older than
+`BACKUP_MAX_AGE_HOURS` (26) or the directory is empty. It treats `r2-size.jsonl`
+as proof of a run, so a D1-only setup is still covered.
+
+Both go through `notify.sh`, which **always exits 0**: a webhook outage must not
+change the backup's own exit status. Check delivery with:
 
 ```bash
-ls -l ~/backups/mivra/mivra-db-$(date -u +%F).sql.gz   # today's D1 export
-tail -1 ~/backups/mivra/r2-size.jsonl                  # mirror object count
+./tools/backup/freshness.sh --dry-run     # prints the notice, sends nothing
+journalctl --user -u mivra-backup-freshness.service -n 20
+```
+
+Manual confirmation after any host change:
+
+```bash
+ls -l ~/backups/mivra/mivra-db-$(date -u +%F).sql.gz.age  # today's encrypted export
+tail -1 ~/backups/mivra/r2-size.jsonl                     # mirror object count
+cd ~/backups/mivra && sha256sum -c SHA256SUMS             # must be all OK
 ```
 
 ---
@@ -238,9 +280,12 @@ Use this when the export is older than Time Travel, or when you want to inspect
 the backup before switching production to it.
 
 ```bash
-# 1. Create a scratch database and import the backup (unzip it first)
+# 1. Decrypt, create a scratch database and import the backup
 pnpm exec wrangler d1 create mivra-db-restore
-gunzip -c "$HOME/backups/mivra/mivra-db-2026-12-05.sql.gz" > /tmp/mivra-restore.sql
+age -d -i ~/.config/mivra-backup.agekey \
+  -o /tmp/mivra-restore.sql.gz "$HOME/backups/mivra/mivra-db-2026-12-05.sql.gz.age"
+gzip -dc /tmp/mivra-restore.sql.gz > /tmp/mivra-restore.sql
+rm -f /tmp/mivra-restore.sql.gz
 pnpm exec wrangler d1 execute mivra-db-restore --remote --file /tmp/mivra-restore.sql
 rm /tmp/mivra-restore.sql
 
@@ -326,7 +371,9 @@ Then, in the web UI:
 
 Once a quarter, restore into staging (not production) and time it:
 
-1. Export the current production database.
+1. Export the current production database, then decrypt it to a scratch file
+   (`age -d -i ~/.config/mivra-backup.agekey …`). This is also the only real test
+   that the secret key still opens the archives.
 2. Create/restore `mivra-db-staging` from the export.
 3. Restore a sample of R2 objects (or the whole bucket if small).
 4. Run the verification checklist against staging.
@@ -334,7 +381,8 @@ Once a quarter, restore into staging (not production) and time it:
 6. Delete the scratch database and any local plaintext exports.
 
 The drill is successful when a message with an attachment can be opened end-to-end
-from the restored copies.
+from the restored copies — **and** when the age key decrypted the export, since an
+unreadable archive is a failed restore no matter what else worked.
 
 ---
 
