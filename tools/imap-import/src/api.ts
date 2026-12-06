@@ -1,5 +1,8 @@
 export interface ImportParams {
-  mailboxId: string;
+  /** Target mailbox UUID. Exactly one of `mailboxId` and `address` must be given. */
+  mailboxId?: string;
+  /** Target mailbox address; the admin Worker resolves the UUID from it. */
+  address?: string;
   dedupKey: string;
   folder: string;
   isRead: boolean;
@@ -31,7 +34,9 @@ export async function postMessage(raw: Uint8Array, params: ImportParams, options
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
   const url = new URL('/import/messages', options.apiUrl);
-  url.searchParams.set('mailboxId', params.mailboxId);
+  if (params.mailboxId) url.searchParams.set('mailboxId', params.mailboxId);
+  else if (params.address) url.searchParams.set('address', params.address);
+  else throw new Error('mailboxId or address is required');
   url.searchParams.set('dedupKey', params.dedupKey);
   url.searchParams.set('folder', params.folder);
   url.searchParams.set('isRead', params.isRead ? '1' : '0');
