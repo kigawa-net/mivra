@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, Route, Routes, useParams, useSearchParams } from 'react-router-dom';
 import { api, type User, type Mailbox as MailboxInfo } from './api/client';
 import { Mailbox } from './components/Mailbox';
@@ -35,6 +35,15 @@ export default function App() {
   const { user, loading, error, refresh, logout } = useSession();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const displayName = user?.name || user?.email || '';
+  // Escape closes the panel; Mailbox's own Escape handler does not cover it.
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSettingsOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [settingsOpen]);
   return <div className="app">
     {user && <a className="skip-link" href="#mail-content">メール本文へスキップ</a>}
     <header className="app-header">
