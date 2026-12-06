@@ -5,11 +5,11 @@ restore steps live in [`docs/operations/backup-restore.md`](../../docs/operation
 
 ```bash
 # Show what would happen (no credentials needed)
-./tools/backup/backup.sh --dry-run --r2-dest backup:mivra-mail-data-prod
+./tools/backup/backup.sh --dry-run --r2-dest backup:mivra-mail-data-backup
 
 # Real run (D1 export + R2 copy)
 CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... \
-  R2_DEST=backup:mivra-mail-data-prod \
+  R2_DEST=backup:mivra-mail-data-backup \
   ./tools/backup/backup.sh
 ```
 
@@ -44,7 +44,10 @@ retention without touching Cloudflare.
 local `node_modules/.bin/wrangler`, then `pnpm exec wrangler`, then
 `npx --yes wrangler`.
 
-## Schedule (systemd user timer)
+## Schedule (systemd user timer) — configured
+
+The timer below is **installed and enabled** on the operator machine. The files
+listed here are what is actually there.
 
 `~/.config/mivra-backup.env` (mode `600`):
 
@@ -52,7 +55,8 @@ local `node_modules/.bin/wrangler`, then `pnpm exec wrangler`, then
 CLOUDFLARE_API_TOKEN=...
 CLOUDFLARE_ACCOUNT_ID=...
 BACKUP_DIR=/home/kigawa/backups/mivra
-R2_DEST=backup:mivra-mail-data-prod
+R2_DEST=backup:mivra-mail-data-backup
+KEEP_DAYS=30
 # AGE_RECIPIENT=age1...
 ```
 
@@ -61,23 +65,31 @@ R2_DEST=backup:mivra-mail-data-prod
 ```ini
 [Unit]
 Description=Mivra D1/R2 backup
+After=default.target
 
 [Service]
 Type=oneshot
 WorkingDirectory=/home/kigawa/dev/kigawa-net/mivra
-EnvironmentFile=%h/.config/mivra-backup.env
+# systemd user units get a minimal PATH: node (wrangler) and rclone live outside it.
+Environment=PATH=/home/kigawa/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-%h/.config/mivra-backup.env
 ExecStart=%h/dev/kigawa-net/mivra/tools/backup/backup.sh
+UMask=0077
+Nice=10
 ```
 
 `~/.config/systemd/user/mivra-backup.timer`:
 
 ```ini
 [Unit]
-Description=Daily Mivra backup
+Description=Daily Mivra backup (D1 export + R2 mirror)
 
 [Timer]
+# 03:30 UTC = 12:30 JST. Explicit UTC so a host timezone change cannot shift it.
 OnCalendar=*-*-* 03:30:00 UTC
 Persistent=true
+RandomizedDelaySec=10min
+Unit=mivra-backup.service
 
 [Install]
 WantedBy=timers.target
@@ -92,7 +104,8 @@ journalctl --user -u mivra-backup.service -n 50
 ```
 
 A systemd **user** timer runs while the user is logged in (or with lingering
-enabled: `loginctl enable-linger $USER`). For a root cron entry instead:
+enabled: `loginctl enable-linger $USER`). Lingering is already enabled here. For a
+root cron entry instead:
 
 ```cron
 30 3 * * * cd /home/kigawa/dev/kigawa-net/mivra && set -a && . /home/kigawa/.config/mivra-backup.env && set +a && ./tools/backup/backup.sh >> /home/kigawa/backups/mivra/backup.log 2>&1
@@ -101,10 +114,13 @@ enabled: `loginctl enable-linger $USER`). For a root cron entry instead:
 ## Verify
 
 ```bash
-tail -n 20 ~/backups/mivra/backup.log           # no cron: journalctl
+journalctl --user -u mivra-backup.service -n 50   # systemd: no backup.log
 cd ~/backups/mivra && sha256sum -c SHA256SUMS    # entries are relative to this dir
-rclone size backup:mivra-mail-data-prod
+rclone size backup:mivra-mail-data-backup
 ```
+
+Last verified run (2026-12-06): D1 export 90,752 bytes / 25 tables; R2 mirror
+**821 objects, 11.8 MiB** on both sides, `r2-size.jsonl` appended.
 
 Restore procedures and the quarterly drill are in the
 [backup & restore runbook](../../docs/operations/backup-restore.md). This script
