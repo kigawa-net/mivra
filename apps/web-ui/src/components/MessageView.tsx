@@ -194,7 +194,9 @@ export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses
         <button type="button" onClick={onPrev} disabled={!onPrev} title="前のメール（新しい方）・K" aria-label="前のメール" aria-keyshortcuts="k"><Icon name="back" size={14} /></button>
         <button type="button" onClick={onNext} disabled={!onNext} title="次のメール（古い方）・J" aria-label="次のメール" aria-keyshortcuts="j"><Icon name="forwardArrow" size={14} /></button>
       </span>}
-      <span className="reader-actions">
+    </div>
+    {/* Sits after the body on phones so the message is readable without scrolling past the actions. */}
+    <span className="reader-actions">
         <button type="button" onClick={printMessage} title="このメールを印刷"><Icon name="print" size={14} />印刷</button>
         {rawHref && <a href={rawHref} download title="元のメール（.eml）をダウンロード"><Icon name="download" size={14} />元のメール</a>}
         {onToggleRead && <button type="button" onClick={onToggleRead} title={isRead ? '未読に戻す' : '既読にする'}><Icon name={isRead ? 'mail' : 'mailOpen'} size={14} />{isRead ? '未読にする' : '既読にする'}</button>}
@@ -205,7 +207,6 @@ export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses
         <button onClick={() => onReply(replyAllDraft(details, body.content, selfAddress, aliasAddresses ?? []))}><Icon name="replyAll" size={14} />全員に返信</button>
         <button onClick={() => onReply(forwardDraft(details, body.content, selfAddress, aliasAddresses ?? []))}><Icon name="forward" size={14} />転送</button>
       </span>
-    </div>
     {(to || cc) && <div className="reader-recipients">
       {to && <div><span>宛先</span>{to}</div>}
       {cc && <div><span>Cc</span>{cc}</div>}
