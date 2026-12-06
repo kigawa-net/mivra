@@ -373,8 +373,8 @@
   <ul class="checklist">
     <li><span class="mark todo" aria-hidden="true">□</span><span class="body"><strong>Stripe Payment Link を 1 本作る</strong> <span class="pill next">次</span><small>月額 4,000 円〜。所要 30 分</small></span></li>
     <li><span class="mark todo" aria-hidden="true">□</span><span class="body"><strong>知人・既存接点に案内を 1 通だけ送る</strong> <span class="pill next">次</span><small>営業はしない。返信があった場合だけ進める</small></span></li>
-    <li><span class="mark todo" aria-hidden="true">□</span><span class="body"><strong>本番 D1 に migration 012 / 013 / 014 を適用</strong> <span class="pill todo">未適用</span><small>スヌーズ・予約送信・ラベル/フィルタ</small></span></li>
-    <li><span class="mark todo" aria-hidden="true">□</span><span class="body"><strong>利用規約・プライバシーポリシー・SLA（雛形）</strong> <span class="pill todo">未着手</span><small>専門家レビュー前提。電気通信事業の届出要否も確認</small></span></li>
+    <li><span class="mark done" aria-hidden="true">☑</span><span class="body"><strong>本番 D1 に migration を適用</strong> <span class="pill done">反映済み</span><small>デプロイが毎回 <code>wrangler d1 migrations apply</code> を実行（001〜015）</small></span></li>
+    <li><span class="mark done" aria-hidden="true">☑</span><span class="body"><strong>利用規約・プライバシーポリシー・SLA（雛形）</strong> <span class="pill done">作成済み</span><small><code>docs/legal/</code> 3 篇。専門家レビュー・契約主体の確定が未了。電気通信事業の届出要否も確認</small></span></li>
     <li><span class="mark todo" aria-hidden="true">□</span><span class="body"><strong>バックアップの自動実行を設定</strong> <span class="pill todo">未設定</span><small>systemd timer または cron で日次</small></span></li>
   </ul>
 
