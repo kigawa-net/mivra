@@ -19,11 +19,24 @@ CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... \
    `$BACKUP_DIR/mivra-db-YYYY-MM-DD.sql`, gzip it, and append a SHA-256 to
    `SHA256SUMS`. If today's export already exists it is kept (use `--force` to
    replace it), so a re-run cannot overwrite a good backup with a partial one.
-2. Optionally encrypts the gzip with `age -r $AGE_RECIPIENT`.
-3. Deletes D1 exports older than `--keep-days` (default 30).
-4. Runs `rclone copy` (never `sync`) from `r2prod:<bucket>` to `R2_DEST`, then
+   The check looks at the file that actually survives — with `AGE_RECIPIENT` set
+   that is the `.age`, not the `.gz` it replaces.
+2. Encrypts the gzip with `age -r $AGE_RECIPIENT` when `AGE_RECIPIENT` is set,
+   then removes the plaintext. The secret half must be recoverable from the
+   password manager or the exports are unreadable.
+3. Rewrites `SHA256SUMS` so it only lists files that still exist, one line per
+   file (newest hash wins). Without this, `sha256sum -c SHA256SUMS` fails on a
+   healthy directory after encryption or retention.
+4. Deletes D1 exports older than `--keep-days` (default 30).
+5. Runs `rclone copy` (never `sync`) from `r2prod:<bucket>` to `R2_DEST`, then
    appends the destination size to `r2-size.jsonl`. Copy is additive, so
    deleting a message in production never deletes its backup copy.
+6. On any non-zero exit, sends a notice naming the phase it died in, with the
+   last 25 log lines, to `BACKUP_NOTIFY_WEBHOOK`. The script's own exit code is
+   unchanged — a broken webhook cannot turn a failure into a success.
+
+Every real run truncates `$BACKUP_DIR/backup.log` first, so the log always holds
+just the most recent attempt and the notice can quote it.
 
 A missing `R2_DEST` only skips the mirror; a missing `rclone` is an error unless
 `--skip-r2` or `--dry-run` is used. `--skip-d1`/`--skip-r2` are useful for testing
@@ -44,6 +57,23 @@ retention without touching Cloudflare.
 local `node_modules/.bin/wrangler`, then `pnpm exec wrangler`, then
 `npx --yes wrangler`.
 
+## Companion scripts
+
+| Script | Purpose | Exit codes |
+| --- | --- | --- |
+| `notify.sh [--dry-run] "message"` | POST to `BACKUP_NOTIFY_WEBHOOK` (Discord). Truncates over 2000 chars, escapes JSON, disables pings. | 0 always — even on delivery failure |
+| `freshness.sh [--max-age-hours N] [--dry-run] [--backup-dir DIR]` | Dead-man's switch: alarm when the newest artifact is older than the limit, or when the directory is empty. | 0 fresh, 1 stale, 2 usage |
+
+`notify.sh` deliberately never fails its caller: the backup's exit status is what
+systemd and the tests act on, and a webhook outage must not obscure it.
+`BACKUP_NOTIFY_WEBHOOK` empty means "log and move on", which is the right default
+for a machine that has not been told where to alert yet.
+
+`freshness.sh` exists because `backup.sh` only speaks when it runs. If the timer
+is disabled, lingering is turned off, or the host is off at 03:30, nothing fails
+and nothing is said. It accepts `r2-size.jsonl` as proof of a run too, so a
+D1-only configuration is still covered.
+
 ## Schedule (systemd user timer) — configured
 
 The timer below is **installed and enabled** on the operator machine. The files
@@ -57,7 +87,9 @@ CLOUDFLARE_ACCOUNT_ID=...
 BACKUP_DIR=/home/kigawa/backups/mivra
 R2_DEST=backup:mivra-mail-data-backup
 KEEP_DAYS=30
-# AGE_RECIPIENT=age1...
+AGE_RECIPIENT=age1... # encrypts the export; secret half in the password manager
+BACKUP_NOTIFY_WEBHOOK=https://discord.com/api/webhooks/...   # failure notices
+BACKUP_MAX_AGE_HOURS=26                                      # freshness threshold
 ```
 
 `~/.config/systemd/user/mivra-backup.service`:
@@ -103,6 +135,27 @@ systemctl --user list-timers mivra-backup.timer
 journalctl --user -u mivra-backup.service -n 50
 ```
 
+### Dead-man's switch — configured
+
+`mivra-backup-freshness.timer` (enabled) runs `freshness.sh` at 00:20 / 06:20 /
+12:20 / 18:20 UTC plus once 15 min after boot. It alarms when the newest
+artifact is older than `BACKUP_MAX_AGE_HOURS` (26) or the directory is empty.
+
+```ini
+# ~/.config/systemd/user/mivra-backup-freshness.service
+[Service]
+Type=oneshot
+WorkingDirectory=/home/kigawa/dev/kigawa-net/mivra
+Environment=PATH=/home/kigawa/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-%h/.config/mivra-backup.env
+ExecStart=%h/dev/kigawa-net/mivra/tools/backup/freshness.sh
+```
+
+```bash
+systemctl --user start mivra-backup-freshness.service   # run the check now
+journalctl --user -u mivra-backup-freshness.service -n 20
+```
+
 A systemd **user** timer runs while the user is logged in (or with lingering
 enabled: `loginctl enable-linger $USER`). Lingering is already enabled here. For a
 root cron entry instead:
@@ -114,14 +167,25 @@ root cron entry instead:
 ## Verify
 
 ```bash
-journalctl --user -u mivra-backup.service -n 50   # systemd: no backup.log
+journalctl --user -u mivra-backup.service -n 50
 cd ~/backups/mivra && sha256sum -c SHA256SUMS    # entries are relative to this dir
 rclone size backup:mivra-mail-data-backup
+./tools/backup/freshness.sh                      # 0 = fresh, 1 = raise the alarm
 ```
 
-Last verified run (2026-12-06): D1 export 90,752 bytes / 25 tables; R2 mirror
-**821 objects, 11.8 MiB** on both sides, `r2-size.jsonl` appended.
+To prove the export is still readable, decrypt it (never in place, and remove the
+plaintext afterwards — it contains personal data):
+
+```bash
+age -d -i ~/.config/mivra-backup.agekey -o /tmp/check.sql.gz mivra-db-$(date -u +%F).sql.gz.age
+gzip -t /tmp/check.sql.gz && gzip -dc /tmp/check.sql.gz | grep -c 'CREATE TABLE'
+rm -f /tmp/check.sql.gz
+```
+
+Last verified run (2026-12-06): D1 export 91,278 bytes **encrypted with age**,
+25 tables after decrypt; R2 mirror **824 objects, 12.2 MiB** on both sides;
+`sha256sum -c SHA256SUMS` OK; a forced failure delivered a notice with HTTP 204.
 
 Restore procedures and the quarterly drill are in the
-[backup & restore runbook](../../docs/operations/backup-restore.md). This script
-backs up; it does not restore.
+[backup & restore runbook](../../docs/operations/backup-restore.md). This
+script backs up; it does not restore.
