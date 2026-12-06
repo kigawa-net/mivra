@@ -81,6 +81,9 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const [filterSettingsOpen, setFilterSettingsOpen] = useState(false);
   const [workflowOpen, setWorkflowOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Many mailboxes make the sidebar list long; let it be filtered down.
+  const [mailboxQuery, setMailboxQuery] = useState('');
+  const mailboxListRef = useRef<HTMLElement>(null);
   // On phones the row of list actions collapses into a "⋯" menu so the search
   // field keeps the first screenful for messages.
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -147,6 +150,23 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const { data: labelsData } = useResource(loadLabels, mailbox.id);
   const labels = labelsData?.items ?? [];
   const activeLabel = labelId ? labels.find(label => label.id === labelId) : undefined;
+
+  // Keep the current mailbox in view inside the sidebar list without moving the page.
+  const mailboxKey = mailboxes.map(item => item.id).join(',');
+  useEffect(() => {
+    const list = mailboxListRef.current;
+    const selected = list?.querySelector('.mailbox-link.selected');
+    if (!list || !selected) return;
+    const listBox = list.getBoundingClientRect();
+    const selectedBox = selected.getBoundingClientRect();
+    if (selectedBox.top < listBox.top) list.scrollTop += selectedBox.top - listBox.top - 8;
+    else if (selectedBox.bottom > listBox.bottom) list.scrollTop += selectedBox.bottom - listBox.bottom + 8;
+  }, [mailboxKey, mailboxQuery, sidebarOpen]);
+
+  const mailboxFilter = mailboxQuery.trim().toLowerCase();
+  const visibleMailboxes = mailboxFilter
+    ? mailboxes.filter(item => item.address.toLowerCase().includes(mailboxFilter))
+    : mailboxes;
 
   // Show the inbox unread count in the tab title.
   const inboxUnread = counts?.inbox ?? 0;
@@ -594,7 +614,15 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     <aside className={sidebarOpen ? 'sidebar open' : 'sidebar'} id="mailbox-sidebar">
       <button type="button" className="sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="メニューを閉じる"><Icon name="close" size={15} /></button>
       <p className="eyebrow">WORKSPACE</p><h2>メールボックス</h2>
-      <nav aria-label="メールボックス">{mailboxes.map(item => <Link key={item.id} className={`mailbox-link ${item.id === mailbox.id ? 'selected' : ''}`} to={`/mailboxes/${encodeURIComponent(item.id)}`} aria-current={item.id === mailbox.id ? 'page' : undefined}><span className="at" aria-hidden="true">＠</span>{item.address}</Link>)}</nav>
+      {mailboxes.length > 6 && <div className="mailbox-filter">
+        <Icon name="search" size={14} />
+        <input value={mailboxQuery} onChange={event => setMailboxQuery(event.target.value)} placeholder="アカウントを絞り込む" aria-label="アカウントを絞り込む" />
+        {mailboxQuery && <button type="button" onClick={() => setMailboxQuery('')} aria-label="絞り込みを解除"><Icon name="close" size={13} /></button>}
+      </div>}
+      <nav className="mailbox-list" ref={mailboxListRef} aria-label="メールボックス">
+        {visibleMailboxes.map(item => <Link key={item.id} className={`mailbox-link ${item.id === mailbox.id ? 'selected' : ''}`} title={item.address} to={`/mailboxes/${encodeURIComponent(item.id)}`} aria-current={item.id === mailbox.id ? 'page' : undefined}><span className="at" aria-hidden="true">＠</span>{item.address}</Link>)}
+        {visibleMailboxes.length === 0 && <p className="mailbox-empty muted">該当するアカウントがありません。</p>}
+      </nav>
       <div className="sidebar-actions">
         <button className="primary compose-button" disabled={!canSend} onClick={() => { setAutoReplyOpen(false); setReply(null); setDraft(null); setComposing(true); }}><Icon name="plus" size={16} />新しいメール</button>
         {canManage && <button type="button" className="auto-reply-button" onClick={() => { clearCompose(); setAutoReplyOpen(true); }}><Icon name="settings" size={14} />不在通知</button>}

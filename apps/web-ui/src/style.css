@@ -252,20 +252,70 @@ button:disabled { cursor: default; opacity: .5; }
 .eyebrow { font-size: 10px; letter-spacing: .18em; font-weight: 700; color: var(--faint); margin-bottom: 6px; text-transform: uppercase; }
 .sidebar h2 { font-size: 16px; margin-bottom: 12px; }
 
-.mailbox-link {
+/* Many mailboxes: the list scrolls on its own so folders and actions stay put. */
+.mailbox-list {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 38vh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  margin: 0 -4px;
+  padding: 0 4px 4px;
+}
+.mailbox-empty { margin: 6px 4px; font-size: 12px; }
+
+.mailbox-filter {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 10px 11px;
+  gap: 6px;
+  margin: 0 0 4px;
+  padding: 0 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--faint);
+}
+.mailbox-filter input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  color: var(--text);
+}
+.mailbox-filter input:focus { outline: none; }
+.mailbox-filter:focus-within { border-color: var(--accent); }
+.mailbox-filter button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.mailbox-link {
+  display: block;
+  flex: none;
+  padding: 7px 10px;
   border-radius: var(--radius-sm);
   font-size: 12.5px;
   color: var(--muted);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transition: background .15s ease, color .15s ease;
 }
 .mailbox-link:hover { background: var(--surface-3); color: var(--text); }
 .mailbox-link.selected { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); font-weight: 600; }
-.mailbox-link .at { font-size: 15px; color: var(--faint); }
+.mailbox-link .at { font-size: 15px; color: var(--faint); margin-right: 6px; }
 .mailbox-link.selected .at { color: var(--accent); }
 
 .primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
@@ -1149,8 +1199,16 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
     padding: 0;
   }
   .sidebar h2, .sidebar > .eyebrow, .quota { display: none; }
-  .sidebar nav:first-of-type { display: flex; overflow-x: auto; gap: 6px; padding-bottom: 2px; }
-  .mailbox-link { flex-shrink: 0; white-space: nowrap; padding: 7px 10px; }
+  .sidebar .mailbox-list {
+    flex-direction: row;
+    gap: 6px;
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+    margin: 0;
+    padding: 0 0 2px;
+  }
+  .mailbox-link { flex-shrink: 0; padding: 7px 10px; }
   .mailbox-link .at { display: none; }
   .compose-button { margin: 10px 0 8px; padding: 9px 14px; }
   .folders { display: flex; overflow-x: auto; gap: 4px; margin-top: 0; padding-bottom: 2px; }
