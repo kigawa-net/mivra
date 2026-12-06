@@ -15,7 +15,7 @@ automation.
 | Data | Location | Protection |
 | --- | --- | --- |
 | Metadata (tenants, users, mailboxes, messages, labels, filters, send jobs, audit log) | D1 `mivra-db-production` | D1 Time Travel + daily SQL export |
-| Raw mail, text/HTML bodies, attachments, Sent copies | R2 `mivra-mail-data-prod` | R2 durability + daily additive mirror into `mivra-mail-data-backup` |
+| Raw mail, text/HTML bodies, attachments, Sent copies | R2 `mivra-mail-data-prod` | Daily additive mirror to **two** destinations: Cloudflare R2 `mivra-mail-data-backup` and Backblaze B2 `kigawa-net-bao/mivra-mail-data-backup` |
 | Worker code and bindings | Git + `wrangler.toml` | Git history; prod IDs in the repo |
 | Worker secrets | Cloudflare Secrets | Password manager (names below) |
 | DNS (MX/SPF/DKIM/DMARC) | Cloudflare DNS | Terraform/`wrangler` config + registrar login |
@@ -125,7 +125,10 @@ Use **`rclone copy`, not `sync`**. Mail objects are immutable; `copy` is additiv
 so deleting a message in production does not delete its backup copy.
 
 ```bash
+# Both destinations, as backup.sh runs them
 rclone copy r2prod:mivra-mail-data-prod backup:mivra-mail-data-backup \
+  --fast-list --transfers 8 --checkers 16 --stats-one-line
+rclone copy r2prod:mivra-mail-data-prod baob2:kigawa-net-bao/mivra-mail-data-backup \
   --fast-list --transfers 8 --checkers 16 --stats-one-line
 ```
 
@@ -150,8 +153,9 @@ endpoint = https://<account-id>.r2.cloudflarestorage.com
 region = auto
 ```
 
-**Current state:** one Cloudflare account, two buckets. The credentials come from
-the account API token **`mivra-backup-s3`**, scoped per bucket:
+**Current state:** one Cloudflare account, two buckets, **plus a copy outside
+Cloudflare entirely.** The Cloudflare credentials come from the account API token
+**`mivra-backup-s3`**, scoped per bucket:
 
 | Bucket | Permission |
 | --- | --- |
@@ -162,19 +166,48 @@ Read-only on the source is deliberate: a leaked backup credential cannot modify 
 wipe production mail. An R2 S3 key is the token `id` as the Access Key ID and the
 lowercase hex SHA-256 of the token `value` as the Secret Access Key.
 
-A second **account** is better than a second bucket in the same account: an account
-compromise or a mistaken bulk delete then cannot take both copies. That upgrade is
-still open; until then, note that both copies live in one account.
+`R2_DEST` is comma-separated, so every run writes to both sites:
+
+```ini
+R2_DEST=backup:mivra-mail-data-backup,baob2:kigawa-net-bao/mivra-mail-data-backup
+```
+
+**The second destination exists because a second bucket in the same account does
+not protect against losing the account.** The Backblaze copy is a different
+provider and a different account (`016573f7408c`), so a Cloudflare account loss,
+billing problem, or Cloudflare-wide outage leaves it intact.
+
+```ini
+[baob2]
+type = b2
+account = <B2 application key ID>   # NOT the account ID; that yields 401
+key = <B2 application key>
+```
+
+It reuses OpenBao's backup key, which is scoped to the single bucket
+`kigawa-net-bao` (`allowed.bucketId`), so it cannot read or write anything else.
+**The Mivra copy is not in its own bucket** — it sits under the
+`mivra-mail-data-backup/` prefix beside the OpenBao backups, because that key
+cannot create buckets (`b2_create_bucket` → 401).
+
+Open item: issue a dedicated B2 application key for a `mivra-mail-data-backup`
+bucket, so the two backup sets are not in one bucket and one key.
 
 Credentials are stored in the password manager as `mivra-r2-backup-access` /
-`mivra-r2-backup-secret`. The older `r2-access` / `r2-secret` pair is scoped to the
-`infra` bucket only and **cannot** read Mivra data.
+`mivra-r2-backup-secret` (Cloudflare) and `bao-backup-b2-key-id` /
+`bao-backup-b2-application-key` (Backblaze). The older `r2-access` / `r2-secret`
+pair is scoped to the `infra` bucket only and **cannot** read Mivra data.
 
 Record the object count and size after each run:
 
 ```bash
 rclone size backup:mivra-mail-data-backup --json >> "$BACKUP_DIR/r2-size.jsonl"
+rclone size baob2:kigawa-net-bao/mivra-mail-data-backup --json >> "$BACKUP_DIR/r2-size.jsonl"
 ```
+
+A destination that fails does not stop the others: `backup.sh` attempts every
+entry in `R2_DEST`, then exits non-zero if any of them failed, so the failure
+notice still fires.
 
 ### 3.3 Schedule (systemd user timer) — configured
 
@@ -319,6 +352,16 @@ rclone copy backup:mivra-mail-data-backup r2prod:mivra-mail-data-prod \
   --fast-list --transfers 8 --checkers 16 --dry-run
 rclone copy backup:mivra-mail-data-backup r2prod:mivra-mail-data-prod \
   --fast-list --transfers 8 --checkers 16
+```
+
+**If Cloudflare is the thing that is lost** (account gone, not just a bad
+delete), the Cloudflare mirrors are gone with it. Restore from Backblaze instead —
+note the prefix, which the Cloudflare side does not have:
+
+```bash
+rclone lsf baob2:kigawa-net-bao/mivra-mail-data-backup/tenants/
+rclone copy baob2:kigawa-net-bao/mivra-mail-data-backup \
+  r2prod:mivra-mail-data-prod --fast-list --transfers 8 --checkers 16 --dry-run
 ```
 
 `copy` will not delete extra objects in the destination. That is intentional: stale

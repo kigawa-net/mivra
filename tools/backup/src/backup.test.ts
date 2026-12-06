@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -174,6 +174,76 @@ describe('backup.sh', () => {
     const lines = readFileSync(sums, 'utf8').trim().split('\n');
     // Gone file removed, duplicate collapsed to the newest hash.
     expect(lines).toEqual([`00000000  mivra-db-${stamp}.sql.gz`]);
+  });
+
+  // A fake rclone on PATH that fails only for destinations containing `bad`,
+  // so the "one broken site must not cost the others their copy" rule is real.
+  function fakeRclone(dir: string): string {
+    const bin = join(dir, 'bin');
+    mkdirSync(bin, { recursive: true });
+    const fake = join(bin, 'rclone');
+    writeFileSync(fake, [
+      '#!/bin/sh',
+      'if [ "$1" = "copy" ]; then',
+      '  case "$3" in',
+      '    *bad*) echo "simulated failure for $3" >&2; exit 1;;',
+      '  esac',
+      '  echo "copied to $3"',
+      '  exit 0',
+      'fi',
+      'if [ "$1" = "size" ]; then echo size-record; exit 0; fi',
+      'exit 0',
+      '',
+    ].join('\n'));
+    chmodSync(fake, 0o755);
+    return bin;
+  }
+
+  it('mirrors to every destination in a comma-separated R2_DEST', () => {
+    const dir = tempDir();
+    const bin = fakeRclone(dir);
+    const out = join(dir, 'out');
+    mkdirSync(out, { recursive: true });
+
+    const result = run(['--backup-dir', out, '--skip-d1', '--r2-dest', 'a:one, b:two ,c:three'], {
+      PATH: `${bin}:${process.env.PATH ?? ''}`,
+    });
+
+    expect(result.status).toBe(0);
+    // Whitespace around each entry is trimmed before use.
+    for (const dest of ['a:one', 'b:two', 'c:three']) {
+      expect(result.stdout).toContain(`-> ${dest} (additive)`);
+    }
+    expect(result.stdout).toContain('backup finished');
+    // One size record per destination.
+    expect(readFileSync(join(out, 'r2-size.jsonl'), 'utf8').trim().split('\n')).toHaveLength(3);
+  });
+
+  it('still mirrors the healthy destinations when one fails, then reports failure', () => {
+    const dir = tempDir();
+    const bin = fakeRclone(dir);
+    const out = join(dir, 'out');
+    mkdirSync(out, { recursive: true });
+
+    const result = run(['--backup-dir', out, '--skip-d1', '--r2-dest', 'good1,bad,good2'], {
+      PATH: `${bin}:${process.env.PATH ?? ''}`,
+      BACKUP_NOTIFY_WEBHOOK: '',
+    });
+
+    // A partial mirror is a failure — but only after every site was attempted.
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('mirror FAILED for bad');
+    expect(result.stdout).toContain('copied to good1');
+    expect(result.stdout).toContain('copied to good2');
+    expect(result.stderr).toContain('one or more mirror destinations failed');
+    expect(readFileSync(join(out, 'r2-size.jsonl'), 'utf8').trim().split('\n')).toHaveLength(2);
+  });
+
+  it('lists several destinations in the planned commands', () => {
+    const result = run(['--dry-run', '--r2-dest', 'backup:x,baob2:y']);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('rclone copy r2prod:mivra-mail-data-prod backup:x');
+    expect(result.stdout).toContain('rclone copy r2prod:mivra-mail-data-prod baob2:y');
   });
 });
 
