@@ -81,6 +81,10 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const [filterSettingsOpen, setFilterSettingsOpen] = useState(false);
   const [workflowOpen, setWorkflowOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // On phones the row of list actions collapses into a "⋯" menu so the search
+  // field keeps the first screenful for messages.
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const actionsRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const push = usePushSubscription();
   const [notifyPerm, setNotifyPerm] = useState(() =>
@@ -96,6 +100,22 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       setNotifyPerm(typeof Notification.permission === 'string' ? Notification.permission : 'denied');
     }
   }
+
+  // Close the collapsed action menu when tapping away or pressing Escape.
+  useEffect(() => {
+    if (!actionsOpen) return;
+    const close = (event: Event) => {
+      if (event.type === 'keydown' && (event as KeyboardEvent).key !== 'Escape') return;
+      if (event.type === 'pointerdown' && actionsRef.current?.contains(event.target as Node)) return;
+      setActionsOpen(false);
+    };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [actionsOpen]);
 
   // Refresh the list every minute (even when the tab is hidden so a background
   // tab can fire an OS notification), pausing only while an editor is open so
@@ -625,7 +645,8 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
             {search && <button type="button" onClick={() => { setSearchInput(''); setQuery({ q: null }); }}><Icon name="close" size={14} />解除</button>}
           </form>
           <button type="button" onClick={() => setShowAdvanced(value => !value)} aria-expanded={showAdvanced} title="日付や添付の有無で絞り込む">詳細検索</button>
-          <div className="toolbar-actions">
+          <button type="button" className="actions-toggle" aria-expanded={actionsOpen} aria-haspopup="true" aria-label="その他の操作" onClick={() => setActionsOpen(value => !value)}><Icon name="more" size={18} /></button>
+          <div ref={actionsRef} className={`toolbar-actions${actionsOpen ? ' open' : ''}`} onClick={() => setActionsOpen(false)}>
             {!search && !starredOnly && !currentFolder.virtual && <button onClick={() => void markAllRead()} disabled={loading || paging || !counts?.[folder]} title="このフォルダーをすべて既読にする"><Icon name="check" size={15} />すべて既読</button>}
             {folder === 'trash' && <button onClick={() => void emptyTrash()} disabled={loading || paging}><Icon name="trash" size={15} />ゴミ箱を空にする</button>}
             <button disabled={loading || paging} onClick={() => { setOlder([]); setHasMore(null); setRevision(value => value + 1); }} title="最新の状態に更新"><Icon name="refresh" size={15} />更新</button>
