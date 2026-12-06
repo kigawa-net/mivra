@@ -15,7 +15,7 @@ automation.
 | Data | Location | Protection |
 | --- | --- | --- |
 | Metadata (tenants, users, mailboxes, messages, labels, filters, send jobs, audit log) | D1 `mivra-db-production` | D1 Time Travel + daily SQL export |
-| Raw mail, text/HTML bodies, attachments, Sent copies | R2 `mivra-mail-data-prod` | R2 durability + daily additive mirror |
+| Raw mail, text/HTML bodies, attachments, Sent copies | R2 `mivra-mail-data-prod` | R2 durability + daily additive mirror into `mivra-mail-data-backup` |
 | Worker code and bindings | Git + `wrangler.toml` | Git history; prod IDs in the repo |
 | Worker secrets | Cloudflare Secrets | Password manager (names below) |
 | DNS (MX/SPF/DKIM/DMARC) | Cloudflare DNS | Terraform/`wrangler` config + registrar login |
@@ -69,9 +69,11 @@ encryption, and an additive R2 copy:
 
 ```bash
 cd /path/to/mivra
-./tools/backup/backup.sh --dry-run --r2-dest backup:mivra-mail-data-prod   # preview
-R2_DEST=backup:mivra-mail-data-prod ./tools/backup/backup.sh               # real run
+./tools/backup/backup.sh --dry-run --r2-dest backup:mivra-mail-data-backup   # preview
+R2_DEST=backup:mivra-mail-data-backup ./tools/backup/backup.sh               # real run
 ```
+
+**Scheduled:** a systemd user timer runs this daily — see section 3.3.
 
 The manual commands below are the equivalent, for understanding or for repairing
 a run by hand.
@@ -115,39 +117,90 @@ Use **`rclone copy`, not `sync`**. Mail objects are immutable; `copy` is additiv
 so deleting a message in production does not delete its backup copy.
 
 ```bash
-rclone copy r2prod:mivra-mail-data-prod backup:mivra-mail-data-prod \
+rclone copy r2prod:mivra-mail-data-prod backup:mivra-mail-data-backup \
   --fast-list --transfers 8 --checkers 16 --stats-one-line
 ```
 
-`~/.config/rclone/rclone.conf` (the account ID is not a secret, but keep the keys
-out of Git):
+`~/.config/rclone/rclone.conf` (mode `600`; the account ID is not a secret, but
+keep the keys out of Git):
 
 ```ini
 [r2prod]
 type = s3
 provider = Cloudflare
-access_key_id = <R2 access key>
-secret_access_key = <R2 secret key>
+access_key_id = <mivra-backup-s3 token id>
+secret_access_key = <sha256 of the token value, lowercase hex>
 endpoint = https://<account-id>.r2.cloudflarestorage.com
 region = auto
 
 [backup]
 type = s3
 provider = Cloudflare
-access_key_id = <second-account or backup bucket key>
-secret_access_key = <secret>
-endpoint = https://<backup-account-id>.r2.cloudflarestorage.com
+access_key_id = <same token>          # scoped to the backup bucket too
+secret_access_key = <same secret>
+endpoint = https://<account-id>.r2.cloudflarestorage.com
 region = auto
 ```
 
+**Current state:** one Cloudflare account, two buckets. The credentials come from
+the account API token **`mivra-backup-s3`**, scoped per bucket:
+
+| Bucket | Permission |
+| --- | --- |
+| `mivra-mail-data-prod` | Object Read only |
+| `mivra-mail-data-backup` | Object Read & Write |
+
+Read-only on the source is deliberate: a leaked backup credential cannot modify or
+wipe production mail. An R2 S3 key is the token `id` as the Access Key ID and the
+lowercase hex SHA-256 of the token `value` as the Secret Access Key.
+
 A second **account** is better than a second bucket in the same account: an account
-compromise or a mistaken bulk delete then cannot take both copies. If a second
-account is not available, use a second bucket and keep the credentials separate.
+compromise or a mistaken bulk delete then cannot take both copies. That upgrade is
+still open; until then, note that both copies live in one account.
+
+Credentials are stored in the password manager as `mivra-r2-backup-access` /
+`mivra-r2-backup-secret`. The older `r2-access` / `r2-secret` pair is scoped to the
+`infra` bucket only and **cannot** read Mivra data.
 
 Record the object count and size after each run:
 
 ```bash
-rclone size backup:mivra-mail-data-prod --json >> "$BACKUP_DIR/r2-size.jsonl"
+rclone size backup:mivra-mail-data-backup --json >> "$BACKUP_DIR/r2-size.jsonl"
+```
+
+### 3.3 Schedule (systemd user timer) — configured
+
+The daily run is scheduled on the operator machine, not in CI:
+
+| Unit | File |
+| --- | --- |
+| service | `~/.config/systemd/user/mivra-backup.service` |
+| timer | `~/.config/systemd/user/mivra-backup.timer` |
+| environment | `~/.config/mivra-backup.env` (mode `600`) |
+
+- Fires **03:30 UTC daily** (12:30 JST), `Persistent=true` so a missed run happens
+  on the next boot, `RandomizedDelaySec=10min`.
+- `EnvironmentFile` carries `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID`,
+  because systemd user units do not source `~/.profile`.
+- `PATH` is set explicitly in the unit: `rclone` lives in `~/.local/bin` and
+  `node` (for wrangler) in `/usr/local/bin`, neither of which is on the unit's
+  default `PATH`.
+- `UMask=0077`; the export holds personal data.
+- `loginctl enable-linger $USER` is already enabled, so the timer fires even when
+  no session is open.
+
+```bash
+systemctl --user status mivra-backup.timer     # next trigger
+systemctl --user start mivra-backup.service    # run now
+journalctl --user -u mivra-backup.service -n 50
+```
+
+**A failure here is silent by design** — nothing alerts on a missed backup. Check
+the unit after any host change, and after every run confirm both lines:
+
+```bash
+ls -l ~/backups/mivra/mivra-db-$(date -u +%F).sql.gz   # today's D1 export
+tail -1 ~/backups/mivra/r2-size.jsonl                  # mirror object count
 ```
 
 ---
@@ -213,13 +266,13 @@ lost entirely.
 
 ```bash
 # Single object (preferred for a few lost files)
-rclone copy "backup:mivra-mail-data-prod/tenants/<tenant>/messages/<message>/raw.eml" \
+rclone copy "backup:mivra-mail-data-backup/tenants/<tenant>/messages/<message>/raw.eml" \
   "r2prod:mivra-mail-data-prod/tenants/<tenant>/messages/<message>/raw.eml"
 
 # Whole bucket (only after a confirmed loss; check the destination first)
-rclone copy backup:mivra-mail-data-prod r2prod:mivra-mail-data-prod \
+rclone copy backup:mivra-mail-data-backup r2prod:mivra-mail-data-prod \
   --fast-list --transfers 8 --checkers 16 --dry-run
-rclone copy backup:mivra-mail-data-prod r2prod:mivra-mail-data-prod \
+rclone copy backup:mivra-mail-data-backup r2prod:mivra-mail-data-prod \
   --fast-list --transfers 8 --checkers 16
 ```
 

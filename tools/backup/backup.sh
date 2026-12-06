@@ -36,7 +36,7 @@ Environment:
 
 Examples:
   backup.sh --dry-run
-  BACKUP_DIR=/var/backups/mivra R2_DEST=backup:mivra-mail-data-prod backup.sh
+  BACKUP_DIR=/var/backups/mivra R2_DEST=backup:mivra-mail-data-backup backup.sh
   backup.sh --skip-r2 --keep-days 14
 EOF
 }
