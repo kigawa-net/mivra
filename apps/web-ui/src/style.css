@@ -1011,9 +1011,14 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
 
 .app > .error { margin: 14px 28px 0; }
 .message-list > .error { margin: 12px; }
+/* Failed list load: the message plus a retry, instead of a dead end. */
+.message-list > .list-error { display: grid; gap: 10px; justify-items: start; margin: 12px; }
+.message-list > .list-error .error { margin: 0; }
+.message-list > .list-error button { padding: 7px 14px; font-size: 12px; }
 .compose .empty { padding: 40px 0 24px; }
 .compose .empty .primary { margin-top: 14px; }
 .empty p:last-child { margin-bottom: 0; }
+.empty-clear { margin-top: 16px; padding: 9px 18px; font-size: 12.5px; }
 
 .sr-only {
   position: absolute;

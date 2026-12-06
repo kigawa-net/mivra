@@ -205,6 +205,17 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     setHasMore(null);
     setQuery({ after: null, until: null, attach: null });
   }
+  /** Drops the search box, the toggles and the date/attachment filters in one go. */
+  function clearAllFilters() {
+    setSearchInput('');
+    setFilterAfter('');
+    setFilterUntil('');
+    setFilterAttachment(false);
+    clearSelection();
+    setOlder([]);
+    setHasMore(null);
+    setQuery({ q: null, unread: null, starred: null, after: null, until: null, attach: null });
+  }
   async function markAllRead() {
     try {
       await api.readAll(mailbox.id, folder);
@@ -690,8 +701,33 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
           {folder === 'trash' && <p className="muted retention-note">ゴミ箱のメールは一定期間（既定 30 日）を過ぎると自動的に削除されます。</p>}
           {loading && !data && <div aria-hidden="true">{Array.from({ length: 6 }, (_, index) => <div key={index} className="skeleton-row"><span className="skeleton line-title" /><span className="skeleton line-sub" /></div>)}</div>}
           {loading && <span className="sr-only" role="status">メールを読み込み中…</span>}
-          {error && <p className="error" role="alert">{error}</p>}
-          {!error && items.length === 0 && (!loading || data) && <div className="empty"><span className="empty-icon"><Icon name={search ? 'search' : starredOnly ? 'star' : currentFolder.icon} size={22} /></span><h3>{search ? '該当するメールがありません' : starredOnly ? 'スター付きのメールはありません' : unreadOnly ? '未読のメールはありません' : 'メールはありません'}</h3><p>{search ? '別のキーワードで検索してみてください。' : starredOnly ? 'メール一覧のスターを付けると、ここに表示されます。' : unreadOnly ? 'このフォルダーの未読はすべて既読になっています。' : currentFolder.empty}</p></div>}
+          {error && <div className="list-error">
+            <p className="error" role="alert">{error}</p>
+            <button type="button" disabled={loading} onClick={() => { setOlder([]); setHasMore(null); setRevision(value => value + 1); }}>{loading ? '再読み込み中…' : '再読み込み'}</button>
+          </div>}
+          {!error && items.length === 0 && (!loading || data) && (() => {
+            const advanced = Boolean(appliedFilters.after || appliedFilters.until || appliedFilters.attachment);
+            const filtered = Boolean(search || unreadOnly || starredOnly || advanced);
+            // Only claim "no stars"/"no unread" when that toggle is the sole reason.
+            const onlyStarred = starredOnly && !unreadOnly && !search && !advanced;
+            const onlyUnread = unreadOnly && !starredOnly && !search && !advanced;
+            const heading = onlyStarred ? 'スター付きのメールはありません'
+              : onlyUnread ? '未読のメールはありません'
+                : filtered ? '該当するメールがありません'
+                  : 'メールはありません';
+            const hint = search ? '別のキーワードで検索してみてください。'
+              : onlyStarred ? 'メール一覧のスターを付けると、ここに表示されます。'
+                : onlyUnread ? 'このフォルダーの未読はすべて既読になっています。'
+                  : filtered ? '検索条件や絞り込みが適用されています。'
+                    : currentFolder.empty;
+            const icon = onlyStarred ? 'star' : filtered ? 'search' : currentFolder.icon;
+            return <div className="empty">
+              <span className="empty-icon"><Icon name={icon} size={22} /></span>
+              <h3>{heading}</h3>
+              <p>{hint}</p>
+              {filtered && <button type="button" className="empty-clear" onClick={clearAllFilters}>絞り込みを解除</button>}
+            </div>;
+          })()}
           {items.map(mail => {
             const isSelected = mail.message_id === messageId;
             return <SwipeRow
