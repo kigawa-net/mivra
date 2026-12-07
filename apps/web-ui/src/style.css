@@ -1233,7 +1233,11 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
     height: auto;
     min-height: 0;
   }
-  .message-list { max-height: 45vh; }
+  /* Phones navigate to a full-screen reader when a message is tapped, so the
+     "select a message" placeholder below the list only adds page scroll. */
+  .mail-panels:not(.reading) { grid-template-rows: minmax(0, 1fr); }
+  .mail-panels:not(.reading) .message-detail { display: none; }
+  .message-list { max-height: none; }
   .row-check { margin-left: 10px; }
   .list-toolbar { padding: 8px 12px; gap: 8px 10px; }
   .message-detail { min-height: 320px; }
@@ -1318,6 +1322,17 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   .mail-content.panel > .advanced-search { display: none; }
   .compose, .auto-reply { padding: 18px 16px; border-radius: var(--radius-md); }
   .compose .section-heading { margin-bottom: 14px; }
+  /* Phones: the composer must fit without page scroll so the send button is
+     reachable. The editor scrolls on its own, so a shorter minimum loses
+     nothing; label spacing is tightened (the attach button keeps its own
+     margin since it is not a fieldset label). */
+  .compose, .auto-reply { padding: 14px 14px; }
+  .compose fieldset > label, .compose .field-row label { gap: 4px; margin-bottom: 10px; }
+  .compose-field, .attach-field { margin-bottom: 10px; }
+  .compose-field { gap: 4px; }
+  .cc-toggle { margin: -6px 0 10px; }
+  .editor-surface { min-height: 110px; }
+  .compose-actions { gap: 6px; padding-top: 8px; }
   /* Long panels on phones: keep the close button beside the title instead of
      dropping it to a second row, and trim vertical space that was designed for
      full-height screens. */
