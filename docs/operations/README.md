@@ -77,7 +77,20 @@ pnpm --filter mivra-sender exec wrangler secret put AWS_SECRET_ACCESS_KEY --env 
 
 # Token that SNS must present when calling the SES events endpoint
 pnpm --filter mivra-ses-events exec wrangler secret put SES_EVENTS_TOKEN --env production
+
+# SES receipt-rule ingest (receiving for a domain whose DNS is not on Cloudflare)
+pnpm --filter mivra-admin exec wrangler secret put SES_INGEST_TOKEN --env production
+pnpm --filter mivra-admin exec wrangler secret put AWS_ACCESS_KEY_ID --env production
+pnpm --filter mivra-admin exec wrangler secret put AWS_SECRET_ACCESS_KEY --env production
 ```
+
+`SES_INGEST_TOKEN` guards `POST /import/ses` the same way `SES_EVENTS_TOKEN`
+guards the events endpoint: SNS can only carry credentials in the subscription
+URL, so subscribe with
+`https://mivra-admin.kigawa.net/import/ses?token=<token>`. The two
+`AWS_*` secrets on `mivra-admin` are a **separate, read-only** IAM user
+(`s3:GetObject` on the ingest bucket only) — not the sender's credentials.
+Without them the endpoint answers 503 and imports nothing.
 
 When `SES_EVENTS_TOKEN` is set, `POST /api/v1/ses/events` accepts it either as
 `Authorization: Bearer <token>` or as a `?token=<token>` query parameter. Because
@@ -317,7 +330,7 @@ thing to check.
 
 - [`sakura-migration.md`](./sakura-migration.md): importing existing mail from a Sakura mailbox over IMAP.
 - [`sakura-cutover.md`](./sakura-cutover.md): switching MX to Cloudflare Email Routing and outbound to SES.
-- [`external-domain-ingest.md`](./external-domain-ingest.md): receiving mail for a domain whose Cloudflare zone is in another account (relay Worker).
+- [`external-domain-ingest.md`](./external-domain-ingest.md): receiving mail for a domain that is not hosted in Mivra's Cloudflare account — either a relay Worker on a zone in another Cloudflare account, or Amazon SES receipt rules when the customer's DNS is not on Cloudflare at all.
 
 ## Monitoring & Observability
 

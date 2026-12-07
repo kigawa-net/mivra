@@ -1,4 +1,20 @@
-# External-domain ingest (separate Cloudflare account)
+# External-domain ingest
+
+Mivra can receive mail for a domain that is not hosted in Mivra's own Cloudflare
+account. There are two paths; pick by where the customer's DNS lives.
+
+| Path | Requires | Used for |
+| --- | --- | --- |
+| [Cloudflare relay](#path-a-cloudflare-relay) | The zone's **nameservers must be on Cloudflare** (any account) | `shifutomo.com`, `mail.onemc.world` — already on Cloudflare |
+| [Amazon SES receipt rules](#path-b-amazon-ses-receipt-rules-no-cloudflare) | **Any DNS provider**; only MX + verification records | Customers who keep their DNS at さくら / お名前.com / … |
+
+Cloudflare Email Routing only exists for a zone whose nameservers are on
+Cloudflare — it cannot be pointed at from elsewhere, and it cannot run alongside
+another provider's MX. If the customer will not move their nameservers, use path B.
+
+---
+
+# Path A: Cloudflare relay
 
 Mivra can receive mail for a domain whose Cloudflare zone lives in a **different
 Cloudflare account**. Cloudflare Email Routing can only target Workers in the same
@@ -138,3 +154,126 @@ Rotating the token means repeating these two commands after `terraform apply`.
   of silent loss.
 - Mail received this way is stored as `inbox`; read/starred state is not known.
 - Keep the original mail provider active until the new path has been verified.
+
+---
+
+# Path B: Amazon SES receipt rules (no Cloudflare)
+
+SES has an inbound SMTP endpoint in every region that supports receiving
+(`inbound-smtp.<region>.amazonaws.com`). The customer points their **MX** at it and
+publishes the verification records they already publish for sending — nothing has
+to move to Cloudflare, and no Mivra-side service has to accept SMTP.
+
+```
+sender -> MX <domain> = inbound-smtp.ap-northeast-1.amazonaws.com   (any DNS provider)
+      -> SES receipt rule: store the message in S3, notify an SNS topic
+      -> SNS -> POST https://mivra-admin.kigawa.net/import/ses?token=…
+      -> admin Worker reads the object from S3 (SigV4) and feeds
+         the same POST /import/messages path the relay uses
+      -> Mivra R2 / D1 -> parser -> web UI
+```
+
+**Why S3 and not "publish the message to SNS":** an SNS action only carries
+messages up to 150 KB and **bounces** anything larger, which a mailbox cannot
+accept. The S3 action has no such limit; the SNS notification only carries the
+object key.
+
+> **Status: the AWS half has not been run yet** — the AWS CLI session on the
+> operator machine has expired (`aws login`), which is the same blocker as
+> [SES sending](./README.md#recovering-from-a-send-failure). The Worker side is
+> implemented and tested; everything below is the runbook to execute once the
+> session is back.
+
+## What the customer publishes (any DNS provider)
+
+| Type | Name | Value | Why |
+| --- | --- | --- | --- |
+| MX | `@` | `inbound-smtp.ap-northeast-1.amazonaws.com` (priority 10) | receive |
+| TXT | `_amazonses.<domain>` *or* the 3 Easy DKIM CNAMEs | shown by `aws sesv2 create-email-identity` | verify the domain (the same records sending already needs) |
+| TXT | `@` | SPF including `include:amazonses.com` | sending; receiving does not use it |
+
+If the customer already sends through Mivra, only the **MX** row is new.
+
+## AWS resources (once, for all customer domains)
+
+```bash
+REGION=ap-northeast-1
+BUCKET=mivra-ses-ingest
+
+# 1. The bucket the receipt rule writes to (no public access, no website).
+aws s3api create-bucket --bucket "$BUCKET" --region "$REGION" \
+  --create-bucket-configuration LocationConstraint="$REGION"   # omit in us-east-1
+
+# 2. A read-only IAM user for the Worker. Its keys become Worker secrets.
+aws iam create-user --user-name mivra-ingest
+cat > /tmp/ingest-policy.json <<'JSON'
+{ "Version": "2012-10-17", "Statement": [
+  { "Effect": "Allow", "Action": "s3:GetObject",
+    "Resource": "arn:aws:s3:::mivra-ses-ingest/*" } ] }
+JSON
+aws iam put-user-policy --user-name mivra-ingest \
+  --policy-name mivra-ses-ingest --policy-document file:///tmp/ingest-policy.json
+aws iam create-access-key --user-name mivra-ingest   # -> the two Worker secrets
+
+# 3. One SNS topic for every domain; the subscription is the admin endpoint.
+TOPIC=$(aws sns create-topic --name mivra-ses-ingest --region "$REGION" \
+        --query TopicArn --output text)
+aws sns subscribe --topic-arn "$TOPIC" --protocol https --region "$REGION" \
+  --notification-endpoint "https://mivra-admin.kigawa.net/import/ses?token=$SES_INGEST_TOKEN"
+# The Worker confirms the subscription itself; if it did not, confirm manually:
+#   aws sns confirm-subscription --topic-arn "$TOPIC" --token <Token> --region "$REGION"
+
+# 4. The rule set, then activate it (an account has exactly one active set).
+aws ses create-receipt-rule-set --rule-set-name mivra-ingest --region "$REGION"
+cat > /tmp/receipt-rule.json <<JSON
+{ "Name": "mivra-ingest", "Enabled": true, "ScanEnabled": true,
+  "Recipients": ["example.com"],
+  "Actions": [ { "S3Action": {
+      "BucketName": "$BUCKET", "ObjectKeyPrefix": "example.com/", "TopicArn": "$TOPIC" } } ] }
+JSON
+aws ses create-receipt-rule --rule-set-name mivra-ingest --region "$REGION" \
+  --rule file:///tmp/receipt-rule.json
+aws ses set-active-receipt-rule-set --rule-set-name mivra-ingest --region "$REGION"
+```
+
+Repeat step 4's rule with a new `Recipients` entry and `ObjectKeyPrefix` for each
+customer domain (a rule set holds up to 200 rules and 500 recipients).
+
+If the rule stores the object but no notification arrives, the topic policy is
+missing `sns:Publish` for `ses.amazonaws.com` — add it to the topic.
+
+## Worker configuration (`mivra-admin`)
+
+| Kind | Name | Value |
+| --- | --- | --- |
+| secret | `SES_INGEST_TOKEN` | random value; it also goes into the SNS subscription URL |
+| secret | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | the `mivra-ingest` keys from step 2 |
+| var | `SES_INGEST_REGION` | `ap-northeast-1` (already set in `wrangler.toml`) |
+| var | `SES_INGEST_BUCKET` | `mivra-ses-ingest` (already set in `wrangler.toml`) |
+
+```bash
+pnpm --filter mivra-admin exec wrangler secret put SES_INGEST_TOKEN --env production
+pnpm --filter mivra-admin exec wrangler secret put AWS_ACCESS_KEY_ID --env production
+pnpm --filter mivra-admin exec wrangler secret put AWS_SECRET_ACCESS_KEY --env production
+```
+
+## Verifying
+
+1. `dig +short MX <domain>` returns `inbound-smtp.ap-northeast-1.amazonaws.com`.
+2. Send a test message from an external account; it appears in the Mivra web UI.
+3. `wrangler tail mivra-admin` shows `{"event":"ses_ingest", …}` with
+   `results[].status` of `201` (imported) or `404` (no such mailbox).
+4. A redelivery of the same SNS message imports nothing: the dedup key is
+   `ses:<messageId>:<recipient>`, so retries are no-ops.
+
+## Notes and limits
+
+- `404` per recipient means no mailbox exists for that address (a rule that is
+  too broad); the delivery still returns 200 so SNS does not retry.
+- A 5xx from the import (quota, queue) returns 500 so SNS redelivers; the dedup
+  key keeps the successful recipients from being imported twice.
+- Receiving costs $0.10 per 1,000 messages plus $0.09 per 1,000 256 KB chunks.
+- The bucket holds raw mail: it is private, unversioned, and covered by the
+  account's backup only if you add it — treat it as live customer data.
+- Spam/virus verdicts arrive in `receipt.spamVerdict` / `receipt.virusVerdict`
+  and are **not** acted on yet; Mivra's own filtering is unchanged.

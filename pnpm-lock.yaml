@@ -41,6 +41,9 @@ importers:
       '@mivra/auth':
         specifier: workspace:*
         version: link:../../packages/auth
+      '@mivra/aws-sigv4':
+        specifier: workspace:*
+        version: link:../../packages/aws-sigv4
       '@mivra/database':
         specifier: workspace:*
         version: link:../../packages/database
@@ -118,6 +121,9 @@ importers:
 
   apps/sender:
     dependencies:
+      '@mivra/aws-sigv4':
+        specifier: workspace:*
+        version: link:../../packages/aws-sigv4
       '@mivra/database':
         specifier: workspace:*
         version: link:../../packages/database
@@ -213,6 +219,8 @@ importers:
       '@mivra/domain':
         specifier: workspace:*
         version: link:../domain
+
+  packages/aws-sigv4: {}
 
   packages/database:
     dependencies:

@@ -53,6 +53,8 @@ custom_domain = true
 crons = ["0 3 * * *"]
 [env.staging.vars]
 ENVIRONMENT = "staging"
+SES_INGEST_REGION = "ap-northeast-1"
+SES_INGEST_BUCKET = "mivra-ses-ingest"
 KEYCLOAK_ISSUER_URL = "https://user.kigawa.net/realms/kigawa-net"
 KEYCLOAK_CLIENT_ID = "mivra-admin"
 COOKIE_NAME = "mivra_session_staging"
@@ -84,6 +86,8 @@ custom_domain = true
 crons = ["0 3 * * *"]
 [env.production.vars]
 ENVIRONMENT = "production"
+SES_INGEST_REGION = "ap-northeast-1"
+SES_INGEST_BUCKET = "mivra-ses-ingest"
 KEYCLOAK_ISSUER_URL = "https://user.kigawa.net/realms/kigawa-net"
 KEYCLOAK_CLIENT_ID = "mivra-admin"
 COOKIE_NAME = "mivra_session"
