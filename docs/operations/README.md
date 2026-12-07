@@ -152,7 +152,29 @@ managed by this repository yet. Order of operations:
    The sending region is configured in `apps/sender/wrangler.toml`; the same region
    must be used for SES and SNS.
    The sender posts raw MIME to the SES API v2 `outbound-emails` endpoint
-   (`/v2/email/outbound-emails`), so the IAM user needs only `ses:SendEmail`.
+   (`/v2/email/outbound-emails`) with `Content.Raw`. **SESv2 raw content
+   authorizes against `ses:SendRawEmail`, not `ses:SendEmail`**, so the policy
+   must grant both:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": ["ses:SendEmail", "ses:SendRawEmail"],
+         "Resource": "arn:aws:ses:*:ACCOUNT_ID:identity/*"
+       }
+     ]
+   }
+   ```
+
+   `arn:aws:ses:*:` (region wildcard) is deliberate: the sending region has
+   moved before, and a region-scoped resource brings the same outage back.
+   Granting only `ses:SendEmail` does not fail at setup time — it fails on the
+   first send with `403 ... not authorized to perform 'ses:SendRawEmail'`, and
+   the job is left in `send_jobs` as `failed`. See
+   [Recovering from a send failure](#recovering-from-a-send-failure).
 4. **Subscribe the events Worker to the SNS topic** with the token in the URL:
    ```bash
    aws sns subscribe \
@@ -202,6 +224,94 @@ Decisions that keep the bill near zero:
 
 Expected cost at 10,000 emails/month: about **$1.00** for sending, $0 for SNS (inside
 the free tier), and $0 for inbound.
+
+## Recovering from a send failure
+
+Symptom: the message never leaves, the UI shows it failed, and `send_jobs` holds
+a `failed` row whose `error_message` is the verbatim AWS response:
+
+```bash
+pnpm exec wrangler d1 execute mivra-db-production --remote \
+  --command "SELECT id, status, error_message, created_at FROM send_jobs WHERE status='failed' ORDER BY created_at DESC LIMIT 5"
+```
+
+That message names both the IAM principal and the identity ARN, so it tells you
+exactly what to fix. The three ways this breaks:
+
+| `error_message` contains | Cause | Fix |
+| --- | --- | --- |
+| `not authorized to perform 'ses:SendRawEmail'` | the policy grants `ses:SendEmail` only | 1. below |
+| `Email identity ... does not exist` | `AWS_REGION` in `apps/sender/wrangler.toml` has no identity for the From domain | 2. below |
+| the API call succeeds but external mail never arrives | the account is still in the SES sandbox | 3. below |
+
+### 1. Grant the send permissions
+
+SESv2 `SendEmail` with `Content.Raw` — which is exactly what `mivra-sender`
+sends — authorizes against **`ses:SendRawEmail`**. A policy with only
+`ses:SendEmail` therefore passes review and fails on the first message.
+
+```bash
+aws sts get-caller-identity                      # account id
+aws iam list-users --query 'Users[].UserName'    # the sender user is named in the 403
+
+cat > /tmp/sender-send.json <<'JSON'
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["ses:SendEmail", "ses:SendRawEmail"],
+      "Resource": "arn:aws:ses:*:ACCOUNT_ID:identity/*"
+    }
+  ]
+}
+JSON
+
+aws iam put-user-policy --user-name USER_NAME \
+  --policy-name mivra-sender-send \
+  --policy-document file:///tmp/sender-send.json
+```
+
+Substitute the account id and user name printed by the two commands above. This
+repository is public, so they are deliberately not written down here.
+
+### 2. Confirm the identity exists in the sending region
+
+```bash
+aws sesv2 get-email-identity --email-identity example.com --region ap-northeast-1 \
+  --query VerificationStatus
+```
+
+`Verified` means the three Easy DKIM CNAMEs
+(`<token>._domainkey.<domain>` → `<token>.dkim.amazonses.com`) resolve. With Easy
+DKIM those CNAMEs *are* the domain verification — there is no `_amazonses` TXT in
+the current flow, so its absence is not a fault. All three must resolve; if the
+region has no identity at all, either verify it there or point `AWS_REGION` at a
+region that already has it (changing the region alone does not create one).
+
+### 3. Confirm the account may send to anyone
+
+```bash
+aws sesv2 get-account --query ProductionAccessStatus
+```
+
+`SUCCESS` means production access. In the sandbox SES accepts the API call but
+only delivers to verified addresses, so a test to an external address produces
+nothing and no `delivery_events` row.
+
+### 4. Retry and verify
+
+Send a fresh test message from the web UI (or requeue the failed job), then:
+
+```bash
+pnpm exec wrangler d1 execute mivra-db-production --remote \
+  --command "SELECT type, occurred_at FROM delivery_events ORDER BY created_at DESC LIMIT 5"
+```
+
+A `delivered` row means the whole round trip — IAM, identity, SES, SNS, the events
+Worker — works. No row with `send_jobs` back at `accepted_by_ses` means the
+configuration set and its SNS destination (step 2 of the setup above) are the next
+thing to check.
 
 ## Migration runbooks
 
