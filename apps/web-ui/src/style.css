@@ -464,6 +464,14 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
   overflow: hidden;
   box-shadow: var(--shadow-md);
 }
+/* Wide screens: the list view fills the viewport exactly instead of leaving
+   a short page scroll under it. The 152px estimate can't match every heading
+   height (the toolbar wraps), so let flexbox do the math. Long forms
+   (compose, filters, workflow…) keep the normal flow with page scroll. */
+@media screen and (min-width: 761px) {
+  .mail-content:has(> .mail-panels) { display: flex; flex-direction: column; height: calc(100vh - var(--header-h)); overflow: hidden; }
+  .mail-content:has(> .mail-panels) > .mail-panels { flex: 1 1 auto; min-height: 0; height: auto; }
+}
 
 .message-list { border-right: 1px solid var(--border); overflow-y: auto; overscroll-behavior: contain; }
 
