@@ -1313,8 +1313,36 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
      row only push the message body below the fold. */
   .mail-content.reading > .section-heading,
   .mail-content.reading > .advanced-search { display: none; }
+  /* Same for the label/filter, workflow and scheduled panels. */
+  .mail-content.panel > .section-heading,
+  .mail-content.panel > .advanced-search { display: none; }
   .compose, .auto-reply { padding: 18px 16px; border-radius: var(--radius-md); }
   .compose .section-heading { margin-bottom: 14px; }
+  /* Long panels on phones: keep the close button beside the title instead of
+     dropping it to a second row, and trim vertical space that was designed for
+     full-height screens. */
+  .compose .section-heading { flex-wrap: nowrap; gap: 8px; }
+  .compose .section-heading h2 {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .compose .section-heading > button { flex-shrink: 0; }
+  .filter-settings .section-heading h2, .workflow-settings .section-heading h2 { font-size: 16px; }
+  .compose .empty { padding: 14px 0 10px; }
+  .filter-settings h3, .workflow-settings h3 { margin: 16px 0 8px; }
+  .filter-settings > p.muted, .workflow-settings > p.muted { font-size: 12px; line-height: 1.65; }
+  /* Let the label name, colour and action share one row instead of three. */
+  .filter-settings .filter-form:not(.filter-form-rule) > input,
+  .filter-settings .filter-form:not(.filter-form-rule) > select { width: auto; }
+  .filter-settings .filter-form:not(.filter-form-rule) > input { flex: 1 1 120px; min-width: 120px; }
+  /* Saved filters: condition on its own line and the actions below it, instead
+     of squeezing both into two unreadable columns. */
+  .filter-list li { flex-wrap: wrap; align-items: flex-start; gap: 6px 10px; }
+  .filter-list .filter-condition { flex: 1 1 100%; }
+  .filter-list .filter-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   /* Schedule + save on top, a full-width primary send below. */
   .compose-actions {
     display: grid;
