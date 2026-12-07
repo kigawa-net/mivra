@@ -1237,17 +1237,23 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   .row-check { margin-left: 10px; }
   .list-toolbar { padding: 8px 12px; gap: 8px 10px; }
   .message-detail { min-height: 320px; }
-  .reader { padding: 20px 18px 26px; }
-  .reader-title h2 { font-size: 19px; }
+  /* The subject and the read-state badge share one line. */
+  .reader { padding: 14px 18px 24px; }
+  .reader-title { flex-direction: row; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .reader-title h2 { flex: 1; min-width: 0; font-size: 19px; }
+  .reader-kicker { flex-shrink: 0; }
+  .reader-kicker .eyebrow { display: none; }
   .reader-meta { flex-wrap: wrap; }
   .reader-meta time { order: 3; width: auto; padding-left: 54px; }
   .reader-actions { width: 100%; justify-content: flex-start; padding-left: 54px; }
   /* Date on the left, next/previous on the right, as one row. */
   .reader-pager { order: 4; margin: 0 0 0 auto; }
   .reader-pager button { width: 40px; height: 40px; }
+  .reader-recipients { margin-bottom: 10px; }
+  .body-toolbar { padding: 6px 8px; margin-bottom: 8px; }
   .compose { padding: 20px 18px; border-radius: var(--radius-md); }
   .field-row { grid-template-columns: 1fr; }
-  .detail-back { padding: 10px 14px; }
+  .detail-back { padding: 9px 14px; }
   .toast { left: 12px; right: 12px; max-width: none; top: calc(var(--header-h) + 8px); }
   .welcome { margin: 6vh auto; padding: 24px 18px; }
   .welcome h1 { font-size: 25px; }
@@ -1303,6 +1309,10 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   /* Composing: drop the list heading/toolbar so the form starts at the top. */
   .mail-content.composing > .section-heading { display: none; }
   .mail-content.composing { padding-top: 12px; }
+  /* Reading is a full-screen view on phones; the mailbox heading and the search
+     row only push the message body below the fold. */
+  .mail-content.reading > .section-heading,
+  .mail-content.reading > .advanced-search { display: none; }
   .compose, .auto-reply { padding: 18px 16px; border-radius: var(--radius-md); }
   .compose .section-heading { margin-bottom: 14px; }
   /* Schedule + save on top, a full-width primary send below. */
