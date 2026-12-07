@@ -10,6 +10,11 @@ on:
 jobs:
   deploy:
     name: Deploy to Cloudflare
+    # Cloudflare の API Token / Account ID が無い環境 (Forgejo 側に
+    # CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID の secrets が未登録)
+    # では wrangler が必ず失敗するため実行しない。secrets を登録すれば
+    # 自動で有効になる。手動 D1 操作は d1-maintenance.yml を使う。
+    if: secrets.CLOUDFLARE_API_TOKEN != ''
     runs-on: ubuntu-latest
     environment: ${{ github.event_name == 'workflow_dispatch' && 'production' || 'staging' }}
     permissions:
