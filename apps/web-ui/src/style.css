@@ -1244,6 +1244,10 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   .advanced-search > label:not(.inline-check) { flex: 1 1 45%; min-width: 0; }
   .advanced-search input[type="date"] { width: 100%; min-width: 0; }
   .mail-content:has(.advanced-search) .message-list { max-height: 38vh; }
+  /* The rule form's match text shares its row with the field selector instead
+     of taking a full row of its own. */
+  .filter-form-rule > input { flex: 1 1 140px; min-width: 0; }
+  .filter-form-rule > span.muted { align-self: center; }
   .message-list { max-height: none; }
   .row-check { margin-left: 10px; }
   .list-toolbar { padding: 8px 12px; gap: 8px 10px; }
@@ -1260,8 +1264,11 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   /* Date on the left, next/previous on the right, as one row. */
   .reader-pager { order: 4; margin: 0 0 0 auto; }
   .reader-pager button { width: 40px; height: 40px; }
-  .reader-recipients { margin-bottom: 10px; }
-  .body-toolbar { padding: 6px 8px; margin-bottom: 8px; }
+  .reader-recipients { margin-bottom: 8px; gap: 2px; }
+  /* The HTML toggle is a single button; drop the bar chrome on phones so the
+     body starts sooner. */
+  .body-toolbar { background: transparent; border: 0; padding: 0; margin-bottom: 8px; }
+  .body-toolbar button { min-height: 36px; }
   .compose { padding: 20px 18px; border-radius: var(--radius-md); }
   .field-row { grid-template-columns: 1fr; }
   .detail-back { padding: 9px 14px; }
@@ -1300,7 +1307,7 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
      body instead of pushing it below the fold. Attachments stay with the body. */
   .reader { display: flex; flex-direction: column; }
   /* The sender block keeps its own divider once the actions move away. */
-  .reader-meta { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+  .reader-meta { padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--border); }
   .reader-actions {
     order: 1;
     width: auto;
