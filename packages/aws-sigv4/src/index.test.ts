@@ -1,6 +1,6 @@
 import { createHash, createHmac } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
-import { signV4 } from './sigv4.js';
+import { signV4 } from './index.js';
 
 afterEach(() => vi.useRealTimers());
 

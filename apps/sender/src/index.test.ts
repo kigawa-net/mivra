@@ -203,7 +203,12 @@ describe('hourly send-health report', () => {
   async function settle() {
     while (pending.length > 0) await Promise.all(pending.splice(0));
   }
-  afterEach(async () => { await settle(); pending.length = 0; });
+  afterEach(async () => {
+    await settle();
+    pending.length = 0;
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   const onTheHour = Date.parse('2026-12-07T00:00:00.000Z');
   const fivePast = Date.parse('2026-12-07T00:05:00.000Z');

@@ -5,6 +5,7 @@
   "type": "module",
   "main": "./src/index.ts",
   "dependencies": {
+    "@mivra/aws-sigv4": "workspace:*",
     "@mivra/database": "workspace:*",
     "@mivra/domain": "workspace:*",
     "@mivra/storage": "workspace:*",

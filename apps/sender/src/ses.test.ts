@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { extractRawEnvelope, sendViaSesApiV2, utf8ToBase64 } from './ses.js';
-import { sha256Hex } from './sigv4.js';
+import { sha256Hex } from '@mivra/aws-sigv4';
 
 afterEach(() => vi.unstubAllGlobals());
 

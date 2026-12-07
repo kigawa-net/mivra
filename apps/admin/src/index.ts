@@ -8,6 +8,7 @@ import { generateUuidV7, type ReceiveQueueMessage } from '@mivra/domain';
 import { StorageKeys, putR2Object } from '@mivra/storage';
 import type { DomainRow, MailboxRow, TenantRow, UserRow } from '@mivra/database';
 import { sweepOrphanObjects } from './r2-sweep.js';
+import { fetchS3Object, parseSesIngest } from './ses-ingest.js';
 
 /** Default mailbox quota, matching the schema default (10 GiB). */
 const DEFAULT_MAILBOX_QUOTA_BYTES = 10 * 1024 * 1024 * 1024;
@@ -19,6 +20,18 @@ export interface Env {
   RECEIVE_QUEUE: Queue<ReceiveQueueMessage>;
   /** Shared secret for the bulk import endpoint; the endpoint answers 503 when unset. */
   IMPORT_TOKEN?: string;
+  /**
+   * SES receipt-rule ingest (`POST /import/ses`). SNS cannot set request
+   * headers, so the token travels in the subscription URL as `?token=`.
+   */
+  SES_INGEST_TOKEN?: string;
+  /** Region of the SES receipt rule and of the bucket it writes to. */
+  SES_INGEST_REGION?: string;
+  /** The only bucket the ingest endpoint will read from. */
+  SES_INGEST_BUCKET?: string;
+  /** Read-only S3 credentials used to fetch the stored message. */
+  AWS_ACCESS_KEY_ID?: string;
+  AWS_SECRET_ACCESS_KEY?: string;
   /** GitHub Actions OIDC: repository allowed to import (e.g. project-fusha/infra). */
   GITHUB_OIDC_REPOSITORY?: string;
   /** GitHub Actions OIDC: required ref (e.g. refs/heads/main). */
@@ -249,6 +262,88 @@ function parseFlag(value: string | null): 0 | 1 | null {
   return value === '1' ? 1 : value === '0' ? 0 : null;
 }
 
+/**
+ * Turn an SES receipt notification into one import per envelope recipient.
+ *
+ * The raw message lives in S3: an SNS action only carries messages up to 150 KB
+ * and bounces anything larger, which a mailbox cannot accept. The bytes are
+ * fetched here and fed to the same handler the external-domain relay uses, so
+ * quota, dedup, R2 and the parser all behave identically. Everything is keyed on
+ * the SES message id, so an SNS redelivery is a no-op rather than a duplicate.
+ */
+async function handleSesIngest(request: Request, env: Env, url: URL): Promise<Response> {
+  if (!env.SES_INGEST_TOKEN) return jsonResponse({ error: 'SES ingest is not configured' }, 503);
+  const header = request.headers.get('Authorization') ?? '';
+  const presented = url.searchParams.get('token')
+    ?? (header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : null);
+  if (!presented || !timingSafeEqual(presented, env.SES_INGEST_TOKEN)) {
+    return jsonResponse({ error: 'Unauthorized' }, 401);
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: 'Invalid JSON body' }, 400);
+  }
+
+  const parsed = parseSesIngest(body);
+  if (parsed.kind === 'invalid') return jsonResponse({ error: parsed.message }, 400);
+
+  if (parsed.kind === 'confirm') {
+    try {
+      const response = await fetch(parsed.subscribeUrl);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    } catch (error) {
+      log('ses_ingest_confirm_failed', { error: error instanceof Error ? error.message : String(error) });
+      return jsonResponse({ error: 'Subscription confirmation failed' }, 502);
+    }
+    return jsonResponse({ status: 'subscription_confirmed' });
+  }
+
+  if (!env.SES_INGEST_REGION || !env.SES_INGEST_BUCKET || !env.AWS_ACCESS_KEY_ID || !env.AWS_SECRET_ACCESS_KEY) {
+    return jsonResponse({ error: 'SES ingest is not configured' }, 503);
+  }
+  if (parsed.bucket !== env.SES_INGEST_BUCKET) return jsonResponse({ error: 'Unexpected bucket' }, 400);
+
+  let raw: Uint8Array;
+  try {
+    raw = await fetchS3Object({
+      bucket: parsed.bucket,
+      key: parsed.key,
+      region: env.SES_INGEST_REGION,
+      accessKeyId: env.AWS_ACCESS_KEY_ID,
+      secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
+    });
+  } catch (error) {
+    // 5xx so SNS redelivers instead of losing the message.
+    log('ses_ingest_s3_failed', { error: error instanceof Error ? error.message : String(error) });
+    return jsonResponse({ error: 'Could not read the stored message' }, 502);
+  }
+
+  const results: { recipient: string; status: number }[] = [];
+  for (const recipient of parsed.recipients) {
+    const importUrl = new URL('/import/messages', url.origin);
+    importUrl.searchParams.set('address', recipient);
+    importUrl.searchParams.set('dedupKey', `ses:${parsed.messageId}:${recipient}`);
+    importUrl.searchParams.set('folder', 'inbox');
+    importUrl.searchParams.set('isRead', '0');
+    importUrl.searchParams.set('isStarred', '0');
+    importUrl.searchParams.set('receivedAt', parsed.receivedAt);
+    const synthetic = new Request(importUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'message/rfc822' },
+      body: raw,
+    });
+    results.push({ recipient, status: (await handleImportMessage(synthetic, env, importUrl)).status });
+  }
+
+  log('ses_ingest', { messageId: parsed.messageId, results });
+  // A 5xx means at least one recipient needs a retry; the rest are deduplicated.
+  if (results.some((item) => item.status >= 500)) return jsonResponse({ status: 'error', results }, 500);
+  return jsonResponse({ status: 'ok', results });
+}
+
 async function handleImportMessage(request: Request, env: Env, url: URL): Promise<Response> {
   const params = url.searchParams;
 
@@ -430,6 +525,10 @@ export default {
         headers: { Location: `${LOGIN_PATH}?prompt=login`, 'Set-Cookie': serializeSessionCookie(env.COOKIE_NAME, '', 0) },
       });
     }
+
+    // SES receipt rules end here (SNS POSTs the notification). Own auth, because
+    // SNS cannot set headers and no admin session exists.
+    if (request.method === 'POST' && pathname === '/import/ses') return handleSesIngest(request, env, url);
 
     // Static UI files (JS/CSS/...) need no session; API-shaped paths never reach the asset binding.
     if (env.ASSETS && (request.method === 'GET' || request.method === 'HEAD') && pathname !== '/' && !API_PATH.test(pathname)) {
