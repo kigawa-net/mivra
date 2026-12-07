@@ -192,3 +192,100 @@ describe('mivra-sender Worker', () => {
     vi.restoreAllMocks();
   });
 });
+
+describe('hourly send-health report', () => {
+  // `waitUntil` is how the report reaches the webhook; collect it so tests can await it.
+  const pending: Promise<unknown>[] = [];
+  const ctx = {
+    waitUntil: (promise: Promise<unknown>) => { pending.push(promise); },
+    passThroughOnException: () => {},
+  } as unknown as ExecutionContext;
+  async function settle() {
+    while (pending.length > 0) await Promise.all(pending.splice(0));
+  }
+  afterEach(async () => { await settle(); pending.length = 0; });
+
+  const onTheHour = Date.parse('2026-12-07T00:00:00.000Z');
+  const fivePast = Date.parse('2026-12-07T00:05:00.000Z');
+
+  function setup(failed: unknown[], stuck: unknown[], webhook = 'https://discord.example/api/webhooks/abc') {
+    const all = vi.fn()
+      .mockResolvedValueOnce({ results: failed })
+      .mockResolvedValueOnce({ results: stuck });
+    const prepare = vi.fn().mockReturnValue({ bind: vi.fn().mockReturnValue({ all }) });
+    const env = {
+      DB: { prepare } as unknown as D1Database,
+      SEND_QUEUE: { send: vi.fn() } as never,
+      ENVIRONMENT: 'test',
+      NOTIFY_WEBHOOK: webhook,
+    } as unknown as Env;
+    vi.spyOn(queries, 'listDueScheduledSendJobs').mockResolvedValue([]);
+    const fetchMock = vi.fn().mockResolvedValue(new Response('ok', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    return { env, fetchMock };
+  }
+
+  async function run(scheduledTime: number, env: Env) {
+    await sender.scheduled({ scheduledTime, cron: '* * * * *' } as ScheduledController, env, ctx);
+    await settle();
+  }
+
+  it('reports a failure once, in the hour it happened', async () => {
+    const { env, fetchMock } = setup([{
+      id: 'job-1', error_message: 'SES API error 403: not authorized to perform SendRawEmail',
+      updated_at: '2026-12-07T00:10:00.000Z',
+    }], []);
+
+    await run(onTheHour, env);
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body)) as { content: string };
+    expect(body.content).toContain('1 件失敗');
+    expect(body.content).toContain('SendRawEmail');
+    expect(body.content).toContain('Recovering from a send failure');
+  });
+
+  it('reports a job stuck in queued/sending', async () => {
+    const { env, fetchMock } = setup([], [{ id: 'job-2', status: 'sending', updated_at: '2026-12-06T23:00:00.000Z' }]);
+
+    await run(onTheHour, env);
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect((JSON.parse(String(init.body)) as { content: string }).content).toContain('30 分以上');
+  });
+
+  it('stays quiet when nothing failed', async () => {
+    const { env, fetchMock } = setup([], []);
+
+    await run(onTheHour, env);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not run outside the top of the hour', async () => {
+    const { env, fetchMock } = setup([{ id: 'job-1', error_message: 'boom', updated_at: '' }], []);
+
+    await run(fivePast, env);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    // The every-minute enqueue still ran.
+    expect(queries.listDueScheduledSendJobs).toHaveBeenCalled();
+  });
+
+  it('does nothing without a configured webhook', async () => {
+    const { env, fetchMock } = setup([{ id: 'job-1', error_message: 'boom', updated_at: '' }], [], '');
+
+    await run(onTheHour, env);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('never lets an unreachable webhook fail the cron', async () => {
+    const { env } = setup([{ id: 'job-1', error_message: 'boom', updated_at: '' }], []);
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ECONNREFUSED')));
+
+    await expect(run(onTheHour, env)).resolves.toBeUndefined();
+  });
+});

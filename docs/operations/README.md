@@ -329,6 +329,18 @@ thing to check.
   pnpm --filter mivra-parser exec wrangler tail
   pnpm --filter mivra-sender exec wrangler tail
   ```
+- **Send health**: on the top of every hour `mivra-sender` posts to the
+  `NOTIFY_WEBHOOK` Discord webhook (the same one the backup uses) when a send
+  failed in the last hour, or a job has sat in `queued`/`sending` for over 30
+  minutes. A failure alerts once — in the hour it happened — while a stuck job
+  keeps alerting until it moves. Unset `NOTIFY_WEBHOOK` disables it, and an
+  unreachable webhook is logged, never fatal:
+  ```bash
+  pnpm --filter mivra-sender exec wrangler secret put NOTIFY_WEBHOOK --env production
+  ```
+  This is the only thing that would have caught the `403` outage described in
+  [Recovering from a send failure](#recovering-from-a-send-failure): a failed send
+  is otherwise silent, because `message.sent` is only emitted on success.
 
 ## Vacation auto-replies
 
