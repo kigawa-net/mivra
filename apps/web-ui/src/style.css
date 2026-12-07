@@ -1248,6 +1248,11 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
      of taking a full row of its own. */
   .filter-form-rule > input { flex: 1 1 140px; min-width: 0; }
   .filter-form-rule > span.muted { align-self: center; }
+  /* These labels inherit the global 16px bottom margin on top of the form's
+     own gap, doubling every row's spacing. */
+  .filter-form label, .workflow-events label { margin-bottom: 0; }
+  /* The token form is a single short input plus its submit. */
+  .workflow-settings > form.filter-form:not(.workflow-form) > input { flex: 1 1 140px; min-width: 0; }
   .message-list { max-height: none; }
   .row-check { margin-left: 10px; }
   .list-toolbar { padding: 8px 12px; gap: 8px 10px; }
