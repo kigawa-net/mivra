@@ -1237,6 +1237,13 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
      "select a message" placeholder below the list only adds page scroll. */
   .mail-panels:not(.reading) { grid-template-rows: minmax(0, 1fr); }
   .mail-panels:not(.reading) .message-detail { display: none; }
+  /* Advanced search on phones: the date range shares one row instead of two,
+     and while it is open the results scroll inside the list (which already
+     contains overscroll) so the form isn't pushed off-screen. */
+  .advanced-search { gap: 8px; padding: 10px 12px; margin-bottom: 10px; }
+  .advanced-search > label:not(.inline-check) { flex: 1 1 45%; min-width: 0; }
+  .advanced-search input[type="date"] { width: 100%; min-width: 0; }
+  .mail-content:has(.advanced-search) .message-list { max-height: 38vh; }
   .message-list { max-height: none; }
   .row-check { margin-left: 10px; }
   .list-toolbar { padding: 8px 12px; gap: 8px 10px; }
