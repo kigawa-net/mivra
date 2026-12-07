@@ -651,7 +651,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
         <div className="quota-row"><span>{formatBytes(mailbox.used_bytes)} 使用</span><span>{formatBytes(mailbox.quota_bytes)}</span></div>
       </div>
     </aside>
-    <main className={`mail-content${(composing || reply || draft) || autoReplyOpen ? ' composing' : ''}`} id="mail-content" tabIndex={-1}>
+    <main className={`mail-content${(composing || reply || draft) || autoReplyOpen ? ' composing' : ''}${messageId ? ' reading' : ''}`} id="mail-content" tabIndex={-1}>
       <div className="section-heading">
         <div>
           <p className="eyebrow">YOUR MAIL</p>
