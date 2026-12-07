@@ -819,7 +819,10 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
           {pagingError && <p className="error" role="alert">{pagingError}</p>}
         </section>
         <section className="message-detail" aria-label="メール本文" ref={detailRef} tabIndex={-1}>
-          {messageId && <Link className="detail-back" to={`/mailboxes/${encodeURIComponent(mailbox.id)}?folder=${folder}`}><Icon name="back" size={15} />一覧へ戻る</Link>}
+          {messageId && <Link className={`detail-back${selected?.subject ? ' with-subject' : ''}`} to={`/mailboxes/${encodeURIComponent(mailbox.id)}?folder=${folder}`}><Icon name="back" size={15} /><span className="detail-back-label">一覧へ戻る</span>{selected && <>
+            <span className={`read-state ${selected.is_read ? 'is-read' : 'is-unread'}`}>{selected.is_read ? '既読' : '未読'}</span>
+            <span className="detail-subject">{selected.subject || '（件名なし）'}</span>
+          </>}</Link>}
           {messageId ? <MessageView
             key={messageId}
             id={messageId}
