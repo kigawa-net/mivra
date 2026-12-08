@@ -263,6 +263,17 @@ SESv2 `SendEmail` with `Content.Raw` — which is exactly what `mivra-sender`
 sends — authorizes against **`ses:SendRawEmail`**. A policy with only
 `ses:SendEmail` therefore passes review and fails on the first message.
 
+Managed by Terraform (no account ID or user name written down — this
+repository is public, and Terraform reads both from the caller):
+
+```bash
+cd infrastructure/terraform
+terraform init
+terraform apply        # creates the mivra-ses-send policy on the mivra-sender user
+```
+
+Console fallback, if Terraform is unavailable:
+
 ```bash
 aws sts get-caller-identity                      # account id
 aws iam list-users --query 'Users[].UserName'    # the sender user is named in the 403
@@ -285,8 +296,7 @@ aws iam put-user-policy --user-name USER_NAME \
   --policy-document file:///tmp/sender-send.json
 ```
 
-Substitute the account id and user name printed by the two commands above. This
-repository is public, so they are deliberately not written down here.
+Substitute the account id and user name printed by the two commands above.
 
 ### 2. Confirm the identity exists in the sending region
 

@@ -196,51 +196,23 @@ If the customer already sends through Mivra, only the **MX** row is new.
 
 ## AWS resources (once, for all customer domains)
 
+Managed by Terraform in [`infrastructure/terraform/`](../../infrastructure/terraform/)
+(see its README for the full procedure). The short version, after `aws login`:
+
 ```bash
-REGION=ap-northeast-1
-BUCKET=mivra-ses-ingest
-
-# 1. The bucket the receipt rule writes to (no public access, no website).
-aws s3api create-bucket --bucket "$BUCKET" --region "$REGION" \
-  --create-bucket-configuration LocationConstraint="$REGION"   # omit in us-east-1
-
-# 2. A read-only IAM user for the Worker. Its keys become Worker secrets.
-aws iam create-user --user-name mivra-ingest
-cat > /tmp/ingest-policy.json <<'JSON'
-{ "Version": "2012-10-17", "Statement": [
-  { "Effect": "Allow", "Action": "s3:GetObject",
-    "Resource": "arn:aws:s3:::mivra-ses-ingest/*" } ] }
-JSON
-aws iam put-user-policy --user-name mivra-ingest \
-  --policy-name mivra-ses-ingest --policy-document file:///tmp/ingest-policy.json
-aws iam create-access-key --user-name mivra-ingest   # -> the two Worker secrets
-
-# 3. One SNS topic for every domain; the subscription is the admin endpoint.
-TOPIC=$(aws sns create-topic --name mivra-ses-ingest --region "$REGION" \
-        --query TopicArn --output text)
-aws sns subscribe --topic-arn "$TOPIC" --protocol https --region "$REGION" \
-  --notification-endpoint "https://mivra-admin.kigawa.net/import/ses?token=$SES_INGEST_TOKEN"
-# The Worker confirms the subscription itself; if it did not, confirm manually:
-#   aws sns confirm-subscription --topic-arn "$TOPIC" --token <Token> --region "$REGION"
-
-# 4. The rule set, then activate it (an account has exactly one active set).
-aws ses create-receipt-rule-set --rule-set-name mivra-ingest --region "$REGION"
-cat > /tmp/receipt-rule.json <<JSON
-{ "Name": "mivra-ingest", "Enabled": true, "ScanEnabled": true,
-  "Recipients": ["example.com"],
-  "Actions": [ { "S3Action": {
-      "BucketName": "$BUCKET", "ObjectKeyPrefix": "example.com/", "TopicArn": "$TOPIC" } } ] }
-JSON
-aws ses create-receipt-rule --rule-set-name mivra-ingest --region "$REGION" \
-  --rule file:///tmp/receipt-rule.json
-aws ses set-active-receipt-rule-set --rule-set-name mivra-ingest --region "$REGION"
+cd infrastructure/terraform
+terraform init
+terraform apply -var 'ses_receive_domains=["example.com"]'
 ```
 
-Repeat step 4's rule with a new `Recipients` entry and `ObjectKeyPrefix` for each
-customer domain (a rule set holds up to 200 rules and 500 recipients).
+This creates the bucket, the SNS topic, the rule set, one rule per domain, the
+active rule set, the sender's `mivra-ses-send` policy, and the read-only
+`mivra-ingest` user. Adding a customer later is `terraform apply` with the
+longer domain list (a rule set holds up to 200 rules and 500 recipients).
 
 If the rule stores the object but no notification arrives, the topic policy is
-missing `sns:Publish` for `ses.amazonaws.com` — add it to the topic.
+missing `sns:Publish` for `ses.amazonaws.com` — check the Terraform-managed
+`aws_sns_topic_policy` before touching the console.
 
 ## Worker configuration (`mivra-admin`)
 
