@@ -315,12 +315,38 @@ region that already has it (changing the region alone does not create one).
 ### 3. Confirm the account may send to anyone
 
 ```bash
-aws sesv2 get-account --query ProductionAccessStatus
+aws sesv2 get-account --region ap-northeast-1 --query ProductionAccessEnabled
 ```
 
-`SUCCESS` means production access. In the sandbox SES accepts the API call but
+`true` means production access. In the sandbox SES accepts the API call but
 only delivers to verified addresses, so a test to an external address produces
 nothing and no `delivery_events` row.
+
+If it is `false`, request it from the CLI (no support plan needed; this opens
+the same review case as the console's "Request production access"):
+
+```bash
+aws service-quotas request-service-quota-increase \
+  --service-code ses --quota-code L-804C8AE8 --desired-value 1000 \
+  --region ap-northeast-1   # Sending quota: 200/day -> 1000/day
+aws service-quotas request-service-quota-increase \
+  --service-code ses --quota-code L-CDEF9B6B --desired-value 5 \
+  --region ap-northeast-1   # Sending rate: 1/sec -> 5/sec
+```
+
+Then watch for the verdict (typically within 24 hours, up to 96):
+
+```bash
+aws service-quotas list-requested-service-quota-change-history \
+  --service-code ses --region ap-northeast-1 \
+  --query 'RequestedQuotas[*].{Quota:QuotaName,Status:Status,Created:Created}'
+```
+
+A past denial stays visible as `CASE_CLOSED`. If AWS asks for use-case details
+(by mail to the additional contact address), answer with: what is sent
+(personal correspondence + opted-in notifications, no marketing or lists),
+how bounces/complaints are handled (SNS feedback recorded per send job,
+account-level suppression list on), and the expected volume.
 
 ### 4. Retry and verify
 
