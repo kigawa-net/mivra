@@ -4,6 +4,7 @@ import { api, type User, type Mailbox as MailboxInfo } from './api/client';
 import { Mailbox } from './components/Mailbox';
 import { Icon } from './components/Icon';
 import { ContactBook } from './components/ContactBook';
+import { Landing } from './components/Landing';
 import { ThemeToggle } from './components/ThemeToggle';
 import { initialOf } from './format';
 import { useResource } from './hooks/useResource';
@@ -72,14 +73,6 @@ export default function App() {
       <ContactBook />
     </section>}
     {error && <p className="error" role="alert">{error}</p>}
-    {loading ? <main className="welcome" role="status">セッションを確認中…</main> : user ? <div className="workspace"><Workspace user={user} /></div> :
-      <main className="welcome">
-        <span className="welcome-badge"><Icon name="mail" size={28} /></span>
-        <p className="eyebrow">WELCOME TO MIVRA</p>
-        <h1>メールを、ひとつの場所に。</h1>
-        <p>メールボックスの閲覧・送信には、有効なセッションが必要です。</p>
-        <p className="muted">組織の認証手順でログインしてから、セッションを再確認してください。</p>
-        <button className="primary" onClick={() => void refresh()}>セッションを再確認</button>
-      </main>}
+    {loading ? <main className="welcome" role="status">セッションを確認中…</main> : user ? <div className="workspace"><Workspace user={user} /></div> : <Landing />}
   </div>;
 }

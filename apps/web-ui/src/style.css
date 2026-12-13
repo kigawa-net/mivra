@@ -1048,6 +1048,42 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   color: var(--accent);
 }
 
+/* Public landing page (root path without a session). Static by design. */
+.landing { max-width: 760px; margin: 6vh auto 10vh; }
+.landing-lead { margin: 0 auto; max-width: 560px; font-size: 14.5px; line-height: 1.85; color: var(--body-text); }
+.landing-lead code { font-size: .92em; padding: 1px 5px; border-radius: 5px; background: var(--surface-2); }
+.landing-shot {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 26px 0 22px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+}
+.landing-points {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 26px;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+.landing-points li {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.landing-points strong { display: block; font-size: 13.5px; color: var(--text); }
+.landing-points span { font-size: 13px; color: var(--muted); }
+.landing-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: center; }
+.landing-actions a.primary { display: inline-block; padding: 10px 26px; border: 1px solid var(--accent); border-radius: var(--radius-md); text-decoration: none; font-size: 13.5px; }
+.landing-actions a.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.landing-link { font-size: 13px; color: var(--muted); }
+.landing .muted { margin-top: 22px; }
+
 /* ---------------------------------------------------------------------------
    Feedback states
 --------------------------------------------------------------------------- */
