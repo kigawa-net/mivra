@@ -7,6 +7,15 @@ function redirectToLogin(options?: { forceLogin?: boolean }) {
   window.location.assign(loginRedirectUrl(window.location, options));
 }
 
+/**
+ * "/" is a public landing page: a visitor without a session sees it instead of
+ * being bounced straight to the identity provider. Every other path still
+ * redirects, so deep links and expired sessions keep working as before.
+ */
+export function showsPublicLanding(pathname: string): boolean {
+  return pathname === '/' || pathname === '';
+}
+
 export function useSession() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -17,8 +26,12 @@ export function useSession() {
     try { setUser(await api.me()); }
     catch (err) {
       setUser(null);
-      if (err instanceof ApiError && err.status === 401) { redirectToLogin(); return; }
-      setError('セッションを確認できません。通信状態を確認してください。');
+      const unauthorized = err instanceof ApiError && err.status === 401;
+      if (unauthorized && !showsPublicLanding(window.location.pathname)) {
+        redirectToLogin();
+        return;
+      }
+      if (!unauthorized) setError('セッションを確認できません。通信状態を確認してください。');
     }
     setLoading(false);
   }, []);
