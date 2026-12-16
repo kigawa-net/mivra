@@ -322,6 +322,12 @@ aws sesv2 get-account --region ap-northeast-1 --query ProductionAccessEnabled
 only delivers to verified addresses, so a test to an external address produces
 nothing and no `delivery_events` row.
 
+**Status (2026-12-16): production access is granted for ap-northeast-1.**
+Quota 50,000 messages/day at 14 messages/second. A message to an external
+address that leaves `send_jobs` as `sent` and shows a `delivery_events` row is
+the end-to-end proof; the sandbox behaviour above is only what you will see if
+access is ever lost again.
+
 If it is `false`, request it from the CLI (no support plan needed; this opens
 the same review case as the console's "Request production access"):
 
