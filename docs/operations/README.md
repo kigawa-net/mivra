@@ -253,7 +253,8 @@ exactly what to fix. The three ways this breaks:
 
 | `error_message` contains | Cause | Fix |
 | --- | --- | --- |
-| `not authorized to perform 'ses:SendRawEmail'` | the policy grants `ses:SendEmail` only | 1. below |
+| `not authorized to perform 'ses:SendRawEmail'` on `...:identity/...` | the policy grants `ses:SendEmail` only | 1. below |
+| `not authorized to perform 'ses:SendRawEmail'` on `...:configuration-set/...` | the policy grants only `identity/*`; SES also authorizes the configuration set named in the request | 1. below |
 | `Email identity ... does not exist` | `AWS_REGION` in `apps/sender/wrangler.toml` has no identity for the From domain | 2. below |
 | the API call succeeds but external mail never arrives | the account is still in the SES sandbox | 3. below |
 
@@ -262,6 +263,11 @@ exactly what to fix. The three ways this breaks:
 SESv2 `SendEmail` with `Content.Raw` — which is exactly what `mivra-sender`
 sends — authorizes against **`ses:SendRawEmail`**. A policy with only
 `ses:SendEmail` therefore passes review and fails on the first message.
+
+The same call is authorized against **two** resources: the From identity and
+the configuration set (`mivra-sender` always sends `ConfigurationSetName`). A
+policy that names only `identity/*` is rejected on the configuration set, and
+SES rejects the message before accepting it, so nothing is delivered.
 
 Managed by Terraform (no account ID or user name written down — this
 repository is public, and Terraform reads both from the caller):
