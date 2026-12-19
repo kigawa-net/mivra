@@ -1,10 +1,13 @@
-import type { SendJobRow } from '@mivra/database';
+import { queries, type SendJobRow } from '@mivra/database';
 import { generateUuidV7, type DeliveryEventType } from '@mivra/domain';
+import { notifySendEvent, type SendEventName } from '@mivra/workflow';
 import type { JsonObject } from './types.js';
 
 export interface Env {
   DB: D1Database;
   ENVIRONMENT: string;
+  /** Origin used to build `links` in webhook payloads. */
+  PUBLIC_BASE_URL?: string;
   /** When set, /api/v1/ses/events requires it as a Bearer token or a `token` query parameter. */
   SES_EVENTS_TOKEN?: string;
 }
@@ -35,7 +38,7 @@ function isAuthorized(request: Request, env: Env): boolean {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/health' || url.pathname === '/api/v1/health') {
       return Response.json({ status: 'healthy', service: 'mivra-ses-events' });
@@ -44,7 +47,7 @@ export default {
       if (!isAuthorized(request, env)) {
         return Response.json({ error: 'Unauthorized' }, { status: 401 });
       }
-      return handleSesEvents(request, env);
+      return handleSesEvents(request, env, ctx);
     }
     return new Response('Not Found', { status: 404 });
   },
@@ -94,7 +97,7 @@ function mapEventType(eventType: string): DeliveryEventType | null {
   }
 }
 
-async function handleSesEvents(request: Request, env: Env): Promise<Response> {
+async function handleSesEvents(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   let body: unknown;
   try {
     body = await request.json();
@@ -128,7 +131,7 @@ async function handleSesEvents(request: Request, env: Env): Promise<Response> {
   }
 
   try {
-    return await processSesEvent(body, env);
+    return await processSesEvent(body, env, ctx);
   } catch (error) {
     console.error(JSON.stringify({
       event: 'ses_event_processing_error',
@@ -138,7 +141,7 @@ async function handleSesEvents(request: Request, env: Env): Promise<Response> {
   }
 }
 
-async function processSesEvent(event: JsonObject, env: Env): Promise<Response> {
+async function processSesEvent(event: JsonObject, env: Env, ctx: ExecutionContext): Promise<Response> {
   const eventType = String(event.eventType);
   const type = mapEventType(eventType);
   if (!type) {
@@ -165,12 +168,12 @@ async function processSesEvent(event: JsonObject, env: Env): Promise<Response> {
   }
 
   const now = new Date().toISOString();
+  const reason = isObject(detail) && typeof detail.reason === 'string' ? detail.reason : `SES ${eventType}`;
   const statements = [env.DB.prepare(
     'INSERT INTO delivery_events (id, send_job_id, type, payload_json, occurred_at, created_at) VALUES (?, ?, ?, ?, ?, ?)'
   ).bind(generateUuidV7(), job.id, type, JSON.stringify(event), timestamp, now)];
 
   if (type === 'bounced' || type === 'complained' || type === 'reject') {
-    const reason = isObject(detail) && typeof detail.reason === 'string' ? detail.reason : `SES ${eventType}`;
     statements.push(env.DB.prepare(
       "UPDATE send_jobs SET status = 'failed', error_message = ?, updated_at = ? WHERE id = ?"
     ).bind(reason, now, job.id));
@@ -182,6 +185,57 @@ async function processSesEvent(event: JsonObject, env: Env): Promise<Response> {
   }
   // Keep the event and status update atomic if either statement fails.
   await env.DB.batch(statements);
+
+  if (type === 'bounced' || type === 'complained') {
+    // SNS expects a fast 2xx and retries the notification otherwise, which would
+    // insert a second delivery_events row. Deliver the webhook in the background
+    // so a slow endpoint cannot cause that duplicate.
+    const webhookEvent: SendEventName = type === 'bounced' ? 'message.bounced' : 'message.complained';
+    ctx.waitUntil(notifyDeliveryFailure(env, job, webhookEvent, reason));
+  }
+
   console.log(JSON.stringify({ event: 'ses_event_processed', sendJobId: job.id, sesMessageId, type }));
   return Response.json({ status: 'processed' });
+}
+
+/**
+ * Fire `message.bounced` / `message.complained` for a send SES reported on.
+ *
+ * Runs under `waitUntil` and resolves even on failure: the SNS response has
+ * already been sent, and a broken webhook must not be mistaken for a failed
+ * notification.
+ */
+async function notifyDeliveryFailure(
+  env: Env,
+  job: SendJobRow,
+  webhookEvent: SendEventName,
+  reason: string
+): Promise<void> {
+  try {
+    const mailbox = await queries.findMailboxById(env.DB, job.mailbox_id);
+    if (!mailbox) return;
+    const context = await queries.getSendJobMessageContext(env.DB, job.sent_message_id ?? null);
+    await notifySendEvent({
+      db: env.DB,
+      event: webhookEvent,
+      tenantId: job.tenant_id,
+      mailbox: { id: mailbox.id, address: mailbox.address },
+      send: { id: job.id, status: 'failed', sesMessageId: job.ses_message_id, error: reason },
+      message: {
+        id: job.sent_message_id ?? null,
+        subject: context.subject,
+        to: context.to,
+        queuedAt: job.created_at,
+      },
+      baseUrl: env.PUBLIC_BASE_URL ?? '',
+      allowInsecure: env.ENVIRONMENT !== 'production',
+    });
+  } catch (error) {
+    console.error(JSON.stringify({
+      event: 'workflow_send_notify_failed',
+      sendJobId: job.id,
+      webhookEvent,
+      error: error instanceof Error ? error.message : String(error),
+    }));
+  }
 }

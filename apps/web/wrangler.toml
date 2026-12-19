@@ -35,9 +35,10 @@ KEYCLOAK_ISSUER_URL = "http://localhost:8080/realms/kigawa-net"
 KEYCLOAK_CLIENT_ID = "mivra-web"
 COOKIE_NAME = "mivra_session"
 SESSION_SECRET = "dev-session-secret-change-me"
-# DEV-ONLY VAPID public key for Web Push (matches the parser dev private key).
+# VAPID public key for Web Push. Generate a pair with tools/generate-vapid and keep
+# this in sync with apps/parser/wrangler.toml. Never commit a real key pair.
 # Staging/production must set their own VAPID_PUBLIC_KEY var.
-VAPID_PUBLIC_KEY = "BKcjPagYEAB7thD0IQqHCL7KzEBIVil8eOGpFiV79rn2ANQqefFOkvXkYyN1JEepw3cusg5Tx1RB8i7TbqOaIHQ"
+# VAPID_PUBLIC_KEY = "<paste the generated public key>"
 
 # Staging Environment
 [env.staging]

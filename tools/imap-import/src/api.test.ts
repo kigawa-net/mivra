@@ -14,6 +14,18 @@ describe('postMessage', () => {
     expect(init.headers['X-Import-Token']).toBe('t');
   });
 
+  it('targets a mailbox by address when no UUID is given', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(json({ status: 'imported', messageId: 'm1' }, 201));
+    await postMessage(new Uint8Array([1]), { ...params, mailboxId: undefined, address: 'me@example.com' }, { apiUrl: 'https://a.example', token: 't', fetchImpl });
+    const [url] = fetchImpl.mock.calls[0];
+    expect(String(url)).toContain('address=me%40example.com');
+    expect(String(url)).not.toContain('mailboxId=');
+  });
+
+  it('requires a target', async () => {
+    await expect(postMessage(new Uint8Array(), { ...params, mailboxId: undefined }, { apiUrl: 'https://a.example', token: 't' })).rejects.toThrow(/address/);
+  });
+
   it('retries 429/5xx/network errors with exponential backoff', async () => {
     const fetchImpl = vi.fn()
       .mockResolvedValueOnce(json({}, 429))

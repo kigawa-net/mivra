@@ -47,6 +47,18 @@ describe('outbound MIME construction', () => {
     expect(Buffer.from(parts[2].split('\r\n\r\n')[1].trim(), 'base64').toString()).toBe('<p>HTML</p>');
   });
 
+  it('sanitizes HTML and derives a plain-text alternative', () => {
+    const mime = buildOutboundMime({
+      to: ['user@example.com'], subject: 'rich',
+      html: '<p onclick="alert(1)">Hi</p><script>alert(2)</script>',
+    }, 'sender@example.com');
+    const boundary = mime.match(/boundary="([^"]+)"/)?.[1];
+    const parts = mime.split(`--${boundary}`);
+    const decode = (part: string) => Buffer.from(part.split('\r\n\r\n')[1].trim().replace(/\s+/g, ''), 'base64').toString();
+    expect(decode(parts[2])).toBe('<p>Hi</p>');
+    expect(decode(parts[1])).toBe('Hi');
+  });
+
   it('accepts the legacy compose fields', () => {
     const mime = buildOutboundMime({ recipients: { to: ['user@example.com'], subject: 'Legacy', text: 'Plain' },
       content: '<p>HTML</p>' }, 'sender@example.com');

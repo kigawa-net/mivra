@@ -40,6 +40,15 @@ export default function Users() {
   const [error, setError] = useState('');
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  const clearFilters = () => {
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete('q');
+      next.delete('status');
+      return next;
+    });
+    setChecked(new Set());
+  };
   const [membershipUser, setMembershipUser] = useState<User | null>(null);
   const [memberships, setMemberships] = useState<UserMailbox[]>([]);
   const [membershipBusy, setMembershipBusy] = useState(false);
@@ -183,7 +192,7 @@ export default function Users() {
         <button type="button" onClick={() => setChecked(new Set())} disabled={bulkBusy}>解除</button>
       </BulkBar>}
       <TableWrap>
-        <table>
+        <table className="stack-table has-check">
           <thead><tr>
             <th className="check-col"><input type="checkbox" checked={list.items.length > 0 && list.items.every((u) => checked.has(u.id))} onChange={toggleCheckAll} disabled={list.loading || list.items.length === 0} aria-label="表示中のユーザーをすべて選択" /></th>
             <th>メール</th><th>名前</th><th>テナント</th><th>ロール</th><th>状態</th><th /></tr></thead>
@@ -191,21 +200,24 @@ export default function Users() {
             {list.items.map((u) => (editing === u.id ? (
               <tr key={u.id}>
                 <td className="check-col"><input type="checkbox" checked={checked.has(u.id)} onChange={() => toggleCheck(u.id)} aria-label={`${u.email}を選択`} /></td>
-                <td>{u.email}</td>
-                <td><input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></td>
-                <td>
+                <td data-label="メール">{u.email}</td>
+                <td data-label="名前"><input autoFocus value={draft.name} title="Enter で保存、Esc でキャンセル" onChange={(e) => setDraft({ ...draft, name: e.target.value })} onKeyDown={(e) => {
+                  if (e.key === 'Enter') { e.preventDefault(); saveEdit(); }
+                  else if (e.key === 'Escape') setEditing(null);
+                }} /></td>
+                <td data-label="テナント">
                   <select value={draft.tenant_id} onChange={(e) => setDraft({ ...draft, tenant_id: e.target.value })}>
                     <option value="">（なし）</option>
                     {tenants.items.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                   </select>
                 </td>
-                <td>
+                <td data-label="ロール">
                   <select value={draft.role} onChange={(e) => setDraft({ ...draft, role: e.target.value })}>
                     {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
                   </select>
                 </td>
-                <td>{u.status}</td>
-                <td>
+                <td data-label="状態">{u.status}</td>
+                <td className="actions-col">
                   <div className="row-actions">
                     <button className="primary" onClick={saveEdit}>保存</button>
                     <button onClick={() => setEditing(null)}>キャンセル</button>
@@ -215,10 +227,10 @@ export default function Users() {
             ) : (
               <tr key={u.id}>
                 <td className="check-col"><input type="checkbox" checked={checked.has(u.id)} onChange={() => toggleCheck(u.id)} aria-label={`${u.email}を選択`} /></td>
-                <td>{u.email}</td><td>{u.name ?? ''}</td>
-                <td title={u.tenant_id ?? undefined}>{u.tenant_id ? (tenantName(u.tenant_id) ?? u.tenant_id.slice(0, 8)) : '—'}</td><td>{u.role}</td>
-                <td><StatusSelect value={u.status} options={STATUSES} onChange={(next) => void run(() => api('PATCH', `/users/${u.id}`, { status: next }), 'ユーザーの状態を変更しました')} /></td>
-                <td>
+                <td data-label="メール">{u.email}</td><td data-label="名前">{u.name ?? ''}</td>
+                <td data-label="テナント" title={u.tenant_id ?? undefined}>{u.tenant_id ? (tenantName(u.tenant_id) ?? u.tenant_id.slice(0, 8)) : '—'}</td><td data-label="ロール">{u.role}</td>
+                <td data-label="状態"><StatusSelect label={`${u.email} の状態`} value={u.status} options={STATUSES} onChange={(next) => void run(() => api('PATCH', `/users/${u.id}`, { status: next }), 'ユーザーの状態を変更しました')} /></td>
+                <td className="actions-col">
                   <div className="row-actions">
                     <button onClick={() => startEdit(u)}>編集</button>
                     <button onClick={() => void openMemberships(u)} disabled={membershipBusy}>{membershipUser?.id === u.id ? '閉じる' : '所属'}</button>
@@ -231,7 +243,7 @@ export default function Users() {
         </table>
       </TableWrap>
       {!list.loading && list.items.length === 0 && (search || statusFilter
-        ? <EmptyState icon="users" title="該当するユーザーがいません。" />
+        ? <EmptyState icon="users" title="該当するユーザーがいません。"><button type="button" onClick={clearFilters}>絞り込みを解除</button></EmptyState>
         : <EmptyState icon="users" title="ユーザーがありません。"><button type="button" className="primary" onClick={() => setShowCreate(true)}>＋ 新規作成</button></EmptyState>)}
       <LoadMore hasMore={list.hasMore} loading={list.loading} onClick={() => void list.more()} />
 
@@ -243,14 +255,14 @@ export default function Users() {
           </div>
           {memberships.length > 0 ? (
             <TableWrap>
-              <table>
+              <table className="stack-table">
                 <thead><tr><th>アドレス</th><th>ロール</th><th>状態</th></tr></thead>
                 <tbody>
                   {memberships.map((item) => (
                     <tr key={item.id}>
-                      <td>{item.address}</td>
-                      <td>{item.role}</td>
-                      <td><span className={`status ${item.mailbox_status}`}>{item.mailbox_status}</span></td>
+                      <td data-label="アドレス">{item.address}</td>
+                      <td data-label="ロール">{item.role}</td>
+                      <td data-label="状態"><span className={`status ${item.mailbox_status}`}>{item.mailbox_status}</span></td>
                     </tr>
                   ))}
                 </tbody>

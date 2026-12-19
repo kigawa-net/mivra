@@ -9,6 +9,7 @@
     "@mivra/domain": "workspace:*",
     "@mivra/mail": "workspace:*",
     "@mivra/push": "workspace:*",
+    "@mivra/workflow": "workspace:*",
     "@mivra/storage": "workspace:*"
   },
   "scripts": {

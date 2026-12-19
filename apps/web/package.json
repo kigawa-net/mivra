@@ -10,7 +10,8 @@
     "@mivra/database": "workspace:*",
     "@mivra/domain": "workspace:*",
     "@mivra/mail": "workspace:*",
-    "@mivra/storage": "workspace:*"
+    "@mivra/storage": "workspace:*",
+    "@mivra/workflow": "workspace:*"
   },
   "scripts": {
     "dev": "wrangler dev",

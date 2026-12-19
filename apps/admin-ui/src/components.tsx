@@ -26,9 +26,9 @@ export function TenantSelect({ tenants, value, onChange, placeholder = '選択�
   );
 }
 
-export function StatusSelect<S extends string>({ value, options, onChange }: { value: S; options: readonly S[]; onChange: (status: S) => void }) {
+export function StatusSelect<S extends string>({ value, options, onChange, label }: { value: S; options: readonly S[]; onChange: (status: S) => void; label?: string }) {
   return (
-    <select className={`status ${value}`} value={value} onChange={(e) => onChange(e.target.value as S)} aria-label="状態">
+    <select className={`status ${value}`} value={value} onChange={(e) => onChange(e.target.value as S)} aria-label={label ?? '状態'}>
       {options.map((o) => <option key={o} value={o}>{o}</option>)}
     </select>
   );

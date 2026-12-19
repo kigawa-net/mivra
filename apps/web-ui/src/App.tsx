@@ -1,9 +1,11 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, Route, Routes, useParams, useSearchParams } from 'react-router-dom';
 import { api, type User, type Mailbox as MailboxInfo } from './api/client';
 import { Mailbox } from './components/Mailbox';
 import { Icon } from './components/Icon';
 import { ContactBook } from './components/ContactBook';
+import { Landing } from './components/Landing';
+import { ThemeToggle } from './components/ThemeToggle';
 import { initialOf } from './format';
 import { useResource } from './hooks/useResource';
 import { useSession } from './hooks/useSession';
@@ -34,16 +36,30 @@ export default function App() {
   const { user, loading, error, refresh, logout } = useSession();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const displayName = user?.name || user?.email || '';
+  // Escape closes the panel; Mailbox's own Escape handler does not cover it.
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSettingsOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [settingsOpen]);
   return <div className="app">
+    {user && <a className="skip-link" href="#mail-content">メール本文へスキップ</a>}
     <header className="app-header">
       <Link to="/" className="brand"><span className="brand-mark">m</span>mivra<span className="brand-caption">MAIL WORKSPACE</span></Link>
-      {user && <div className="account">
-        <span className="account-name"><strong>{displayName}</strong>{user.name && <small>{user.email}</small>}</span>
-        <button type="button" className="icon-button" onClick={() => setSettingsOpen((open) => !open)} aria-expanded={settingsOpen} title="設定" aria-label="設定"><Icon name="settings" size={15} /></button>
-        <span className="avatar" aria-hidden="true">{initialOf(displayName)}</span>
-        <button onClick={() => void logout()} title="ログアウト"><Icon name="logout" size={15} /><span className="sr-only">ログアウト</span></button>
-      </div>}
+      <div className="header-actions">
+        <ThemeToggle />
+        {user && <div className="account">
+          <span className="account-name"><strong>{displayName}</strong>{user.name && <small>{user.email}</small>}</span>
+          <button type="button" className="icon-button" onClick={() => setSettingsOpen((open) => !open)} aria-expanded={settingsOpen} title="設定" aria-label="設定"><Icon name="settings" size={15} /></button>
+          <span className="avatar" aria-hidden="true">{initialOf(displayName)}</span>
+          <button onClick={() => void logout()} title="ログアウト"><Icon name="logout" size={15} /><span className="sr-only">ログアウト</span></button>
+        </div>}
+      </div>
     </header>
+
     {settingsOpen && user && <section className="settings-panel" aria-label="設定">
       <div className="settings-head"><h2>設定</h2><button type="button" onClick={() => setSettingsOpen(false)} aria-label="閉じる"><Icon name="close" size={15} /></button></div>
       <form onSubmit={(event) => {
@@ -57,14 +73,6 @@ export default function App() {
       <ContactBook />
     </section>}
     {error && <p className="error" role="alert">{error}</p>}
-    {loading ? <main className="welcome" role="status">セッションを確認中…</main> : user ? <div className="workspace"><Workspace user={user} /></div> :
-      <main className="welcome">
-        <span className="welcome-badge"><Icon name="mail" size={28} /></span>
-        <p className="eyebrow">WELCOME TO MIVRA</p>
-        <h1>メールを、ひとつの場所に。</h1>
-        <p>メールボックスの閲覧・送信には、有効なセッションが必要です。</p>
-        <p className="muted">組織の認証手順でログインしてから、セッションを再確認してください。</p>
-        <button className="primary" onClick={() => void refresh()}>セッションを再確認</button>
-      </main>}
+    {loading ? <main className="welcome" role="status">セッションを確認中…</main> : user ? <div className="workspace"><Workspace user={user} /></div> : <Landing />}
   </div>;
 }

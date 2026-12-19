@@ -1,3 +1,13 @@
+# デプロイの入口。手順本体は deploy-env.yml（workflow_call）にあり、
+# ここでは「どのコミットを、どの順番で、どの環境へ」だけを決める。
+#
+#   push main     → staging → 本番（本番は staging のスモークテストが通ってから）
+#   push develop  → staging のみ
+#   手動実行      → staging → 本番
+#
+# 本番への自動化 (2026-12-19): これまで本番は workflow_dispatch の手動実行だった。
+# staging の smoke test が本番のゲートになる(2026-11-30 の巻き戻し事故の対策)。
+
 name: Deploy
 
 on:
@@ -8,96 +18,19 @@ on:
   workflow_dispatch:
 
 jobs:
-  deploy:
-    name: Deploy to Cloudflare
-    # Cloudflare の API Token / Account ID が無い環境 (Forgejo 側に
-    # CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID の secrets が未登録)
-    # では wrangler が必ず失敗するため実行しない。secrets を登録すれば
-    # 自動で有効になる。手動 D1 操作は d1-maintenance.yml を使う。
-    if: secrets.CLOUDFLARE_API_TOKEN != ''
-    runs-on: ubuntu-latest
-    environment: ${{ github.event_name == 'workflow_dispatch' && 'production' || 'staging' }}
-    permissions:
-      contents: read
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+  staging:
+    name: Deploy staging
+    uses: ./.github/workflows/deploy-env.yml
+    with:
+      target: staging
+    secrets: inherit
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v3
-        with:
-          version: 10.15.0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: 'pnpm'
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Set environment target
-        id: env
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "target=production" >> $GITHUB_OUTPUT
-            echo "db_name=mivra-db-production" >> $GITHUB_OUTPUT
-          else
-            echo "target=staging" >> $GITHUB_OUTPUT
-            echo "db_name=mivra-db-staging" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Apply D1 database migrations
-        run: |
-          pnpm wrangler d1 migrations apply DB --remote --config apps/web/wrangler.toml --env ${{ steps.env.outputs.target }}
-
-      - name: Deploy Workers (${{ steps.env.outputs.target }})
-        run: |
-          ENV_FLAG="--env ${{ steps.env.outputs.target }}"
-          pnpm --filter mivra-web exec wrangler deploy $ENV_FLAG
-          pnpm --filter mivra-admin exec wrangler deploy $ENV_FLAG
-          pnpm --filter mivra-receiver exec wrangler deploy $ENV_FLAG
-          pnpm --filter mivra-parser exec wrangler deploy $ENV_FLAG
-          pnpm --filter mivra-sender exec wrangler deploy $ENV_FLAG
-          pnpm --filter mivra-ses-events exec wrangler deploy $ENV_FLAG
-
-      # デプロイ後に公開エンドポイントを叩いて、404/5xx を検知する(2026-11-30 の巻き戻し事故の再発防止)。
-      # Cloudflare の反映直後は数秒かかることがあるので、数回リトライする。
-      - name: Smoke test (${{ steps.env.outputs.target }})
-        run: |
-          set -euo pipefail
-          if [ "${{ steps.env.outputs.target }}" = "production" ]; then
-            WEB="mivra.kigawa.net"
-            ADMIN="mivra-admin.kigawa.net"
-          else
-            WEB="mivra-staging.kigawa.net"
-            ADMIN="mivra-admin-staging.kigawa.net"
-          fi
-          check() {
-            local url="$1" expect="$2"
-            for i in $(seq 1 10); do
-              body=$(curl -sS -H 'Accept: application/json' --max-time 10 "$url" || true)
-              if printf '%s' "$body" | grep -q "$expect"; then
-                echo "OK $url -> $body"
-                return 0
-              fi
-              echo "retry $i: $url -> ${body:0:120}"
-              sleep 3
-            done
-            echo "FAIL $url did not return '$expect'" >&2
-            return 1
-          }
-          check "https://$WEB/api/v1/health" '"status":"healthy"'
-          check "https://$ADMIN/health" '"status":"healthy"'
-          # 未認証のブラウザ遷移はログインへ 302 する(SPA が配信されていることの確認)
-          code=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Accept: text/html' --max-time 10 "https://$ADMIN/users")
-          if [ "$code" != "302" ]; then
-            echo "FAIL https://$ADMIN/users expected 302, got $code" >&2
-            exit 1
-          fi
-          echo "OK https://$ADMIN/users -> $code"
+  production:
+    name: Deploy production
+    needs: staging
+    # staging が失敗したら本番へ行かない。dispatch でも同じ順番を通す。
+    if: always() && (github.event_name == 'workflow_dispatch' || github.ref_name == 'main')
+    uses: ./.github/workflows/deploy-env.yml
+    with:
+      target: production
+    secrets: inherit

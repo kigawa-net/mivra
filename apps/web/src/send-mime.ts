@@ -1,5 +1,5 @@
 import { ValidationError } from '@mivra/domain';
-import { generateMessageId } from '@mivra/mail';
+import { generateMessageId, htmlToPlainText, sanitizeEmailHtml } from '@mivra/mail';
 
 function optionalString(value: unknown, field: string): string | undefined {
   if (value === undefined) return undefined;
@@ -134,7 +134,9 @@ export function buildOutboundMime(body: Record<string, unknown>, from: string, f
     throw new ValidationError('inReplyTo', 'inReplyTo must be a Message-ID like <id@example.com>');
   }
   const text = optionalString(body.text ?? recipients.text, 'text');
-  const html = optionalString(body.html ?? body.content, 'html');
+  const rawHtml = optionalString(body.html ?? body.content, 'html');
+  const sanitizedHtml = rawHtml === undefined ? undefined : sanitizeEmailHtml(rawHtml);
+  const html = sanitizedHtml && sanitizedHtml.trim() ? sanitizedHtml : undefined;
   const headers = [
     fromHeader(from, fromName),
     `To: ${to.join(', ')}`,
@@ -171,7 +173,7 @@ export function buildOutboundMime(body: Record<string, unknown>, from: string, f
     if (html !== undefined) {
       const alt = `mivra_alt_${crypto.randomUUID()}`;
       bodyEntity = `Content-Type: multipart/alternative; boundary="${alt}"\r\n\r\n` +
-        `--${alt}\r\n${mimePart('plain', text ?? html.replace(/<[^>]*>/g, ''))}` +
+        `--${alt}\r\n${mimePart('plain', text ?? htmlToPlainText(html))}` +
         `--${alt}\r\n${mimePart('html', html)}--${alt}--\r\n`;
     } else {
       bodyEntity = mimePart('plain', text ?? '');
@@ -183,7 +185,7 @@ export function buildOutboundMime(body: Record<string, unknown>, from: string, f
   if (html !== undefined) {
     const boundary = `mivra_${crypto.randomUUID()}`;
     headers.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
-    const plain = text ?? html.replace(/<[^>]*>/g, '');
+    const plain = text ?? htmlToPlainText(html);
     return `${headers.join('\r\n')}\r\n\r\n--${boundary}\r\n${mimePart('plain', plain)}` +
       `--${boundary}\r\n${mimePart('html', html)}--${boundary}--\r\n`;
   }

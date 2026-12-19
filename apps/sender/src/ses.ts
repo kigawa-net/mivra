@@ -2,7 +2,7 @@
  * Amazon SES API v2 raw delivery (POST /v2/email/outbound-emails) with SigV4 signing
  */
 
-import { sha256Hex, signV4 } from './sigv4.js';
+import { sha256Hex, signV4 } from '@mivra/aws-sigv4';
 
 export interface RawEnvelope {
   from: string;

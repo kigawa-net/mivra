@@ -978,3 +978,140 @@ describe('POST /import/messages', () => {
     expect(del).toHaveBeenCalledOnce();
   });
 });
+
+describe('POST /import/ses', () => {
+  const eml = 'From: a@example.com\r\nSubject: hi\r\n\r\nbody';
+  const mailbox = { id: 'mb-1', tenant_id: 'tenant-1', status: 'active', quota_bytes: 1000, used_bytes: 0 };
+
+  function notification(overrides: Record<string, unknown> = {}) {
+    return {
+      Type: 'Notification',
+      Message: JSON.stringify({
+        notificationType: 'Received',
+        mail: { timestamp: '2026-12-07T02:00:00.000Z', messageId: 'ses-msg-1' },
+        receipt: {
+          action: { type: 'S3', bucketName: 'mivra-ses-ingest', objectKey: 'example.com/ses-msg-1' },
+          recipients: ['user@example.com'],
+        },
+        ...overrides,
+      }),
+    };
+  }
+
+  function ingestSetup() {
+    const base = setup();
+    const prepare = vi.fn((sql: string) => ({
+      bind: (...args: unknown[]) => ({
+        args, sql,
+        first: async () => (sql.includes('FROM mailboxes') ? { ...mailbox } : null),
+      }),
+    }));
+    (base.env.DB as unknown as { prepare: unknown }).prepare = prepare;
+    Object.assign(base.env, {
+      SES_INGEST_TOKEN: 'ingest-secret',
+      SES_INGEST_REGION: 'ap-northeast-1',
+      SES_INGEST_BUCKET: 'mivra-ses-ingest',
+      AWS_ACCESS_KEY_ID: 'AKIAEXAMPLE',
+      AWS_SECRET_ACCESS_KEY: 'secret',
+    });
+    return base;
+  }
+
+  function post(env: Env, body: unknown, token: string | null = 'ingest-secret') {
+    const query = token === null ? '' : `?token=${token}`;
+    return worker.fetch(new Request(`https://admin.example.com/import/ses${query}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }), env);
+  }
+
+  function stubS3(status = 200) {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(eml, { status }));
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('answers 503 until it is configured', async () => {
+    const { env } = ingestSetup();
+    delete env.SES_INGEST_TOKEN;
+    expect((await post(env, notification())).status).toBe(503);
+  });
+
+  it('rejects a missing or wrong token', async () => {
+    const { env, put } = ingestSetup();
+    expect((await post(env, notification(), null)).status).toBe(401);
+    expect((await post(env, notification(), 'nope')).status).toBe(401);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('confirms an SNS subscription on Amazon only', async () => {
+    const { env } = ingestSetup();
+    const fetchMock = stubS3();
+    const response = await post(env, {
+      Type: 'SubscriptionConfirmation',
+      SubscribeURL: 'https://sns.ap-northeast-1.amazonaws.com/?Action=ConfirmSubscription&Token=x',
+    });
+    expect(response.status).toBe(200);
+    expect(String(fetchMock.mock.calls[0][0])).toContain('sns.ap-northeast-1.amazonaws.com');
+
+    const evil = await post(env, { Type: 'SubscriptionConfirmation', SubscribeURL: 'https://evil.example/x' });
+    expect(evil.status).toBe(400);
+  });
+
+  it('fetches the stored message and imports it for the recipient', async () => {
+    const { env, put, send } = ingestSetup();
+    const fetchMock = stubS3();
+
+    const response = await post(env, notification());
+
+    expect(response.status).toBe(200);
+    const body = await response.json() as { status: string; results: { recipient: string; status: number }[] };
+    expect(body.results).toEqual([{ recipient: 'user@example.com', status: 201 }]);
+    expect(String(fetchMock.mock.calls[0][0]))
+      .toBe('https://s3.ap-northeast-1.amazonaws.com/mivra-ses-ingest/example.com/ses-msg-1');
+    expect(put).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it('refuses a bucket it was not configured for', async () => {
+    const { env, put } = ingestSetup();
+    stubS3();
+    const response = await post(env, notification({
+      receipt: { action: { type: 'S3', bucketName: 'someone-elses-bucket', objectKey: 'k' }, recipients: ['u@example.com'] },
+    }));
+    expect(response.status).toBe(400);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('answers 502 when the message cannot be read, so SNS retries', async () => {
+    const { env, put } = ingestSetup();
+    stubS3(404);
+    expect((await post(env, notification())).status).toBe(502);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('ignores recipients with no mailbox instead of failing the delivery', async () => {
+    const base = ingestSetup();
+    const prepare = vi.fn((sql: string) => ({
+      bind: (...args: unknown[]) => ({ args, sql, first: async () => null }),
+    }));
+    (base.env.DB as unknown as { prepare: unknown }).prepare = prepare;
+    stubS3();
+    const response = await post(base.env, notification());
+    expect(response.status).toBe(200);
+    const body = await response.json() as { status: string; results: { status: number }[] };
+    expect(body.status).toBe('ok');
+    expect(body.results[0].status).toBe(404);
+  });
+
+  it('rejects a notification whose action is not S3', async () => {
+    const { env, put } = ingestSetup();
+    expect((await post(env, notification({
+      receipt: { action: { type: 'SNS', topicArn: 'arn:aws:sns:ap-northeast-1:1:t' }, recipients: ['u@example.com'] },
+    }))).status).toBe(400);
+    expect(put).not.toHaveBeenCalled();
+  });
+});

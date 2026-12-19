@@ -1,5 +1,12 @@
 # Mivra Operations & Runbook
 
+Related docs:
+
+- [Backup & restore runbook](./backup-restore.md) — D1 Time Travel/export, R2 mirror, restore and drill.
+- [Backup CLI](../../tools/backup/README.md) — the checked-in daily backup script.
+- [External-domain ingest](./external-domain-ingest.md) — relaying mail from another Cloudflare account.
+- [Sakura migration](./sakura-migration.md) / [cutover](./sakura-cutover.md) — a concrete migration.
+
 ## GitHub Actions deployment credentials
 
 The deploy workflow sends every push to `main` and `develop` to the `staging` GitHub environment. A manual `workflow_dispatch` run deploys the selected ref to `production`. Both environments rely on two GitHub Actions **Secrets**:
@@ -7,7 +14,7 @@ The deploy workflow sends every push to `main` and `develop` to the `staging` Gi
 | Secret | Meaning |
 | --- | --- |
 | `CLOUDFLARE_API_TOKEN` | Least-privilege Cloudflare API token (Workers Scripts:Edit, D1:Edit, and read access to the account) |
-| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID used by Wrangler (`e9f30fd43ef4cc3d46050e34dad5c811`) |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID used by Wrangler (from the Cloudflare dashboard) |
 
 ```bash
 # Rotate the token without echoing it into shell history
@@ -22,7 +29,7 @@ To deploy manually without GitHub Actions:
 
 ```bash
 export CLOUDFLARE_API_TOKEN=...
-export CLOUDFLARE_ACCOUNT_ID=e9f30fd43ef4cc3d46050e34dad5c811
+export CLOUDFLARE_ACCOUNT_ID=<your-account-id>
 pnpm --filter mivra-web exec wrangler deploy --env production
 pnpm --filter mivra-admin exec wrangler deploy --env production
 ```
@@ -39,6 +46,19 @@ pnpm wrangler d1 migrations apply mivra-db --local
 pnpm wrangler d1 migrations apply mivra-db-staging --remote
 pnpm wrangler d1 migrations apply mivra-db-production --remote
 ```
+
+## Scheduled send
+
+`POST /api/v1/messages/send` accepts `scheduledAt`. The job is stored with
+`scheduled_at` and `enqueued_at = NULL`, and the **sender Worker's per-minute
+cron** enqueues it when due. This requires:
+
+- migrations `012_snooze.sql` and `013_scheduled_send.sql` applied
+- the `SEND_QUEUE` producer binding on `mivra-sender` (present in `wrangler.toml`)
+- the `[triggers] crons = ["* * * * *"]` entry on each environment
+
+A scheduled send can be cancelled with the normal cancel endpoint until the
+sender picks it up. The Sent-folder copy is created at scheduling time.
 
 ## Secret Management
 
@@ -57,7 +77,20 @@ pnpm --filter mivra-sender exec wrangler secret put AWS_SECRET_ACCESS_KEY --env 
 
 # Token that SNS must present when calling the SES events endpoint
 pnpm --filter mivra-ses-events exec wrangler secret put SES_EVENTS_TOKEN --env production
+
+# SES receipt-rule ingest (receiving for a domain whose DNS is not on Cloudflare)
+pnpm --filter mivra-admin exec wrangler secret put SES_INGEST_TOKEN --env production
+pnpm --filter mivra-admin exec wrangler secret put AWS_ACCESS_KEY_ID --env production
+pnpm --filter mivra-admin exec wrangler secret put AWS_SECRET_ACCESS_KEY --env production
 ```
+
+`SES_INGEST_TOKEN` guards `POST /import/ses` the same way `SES_EVENTS_TOKEN`
+guards the events endpoint: SNS can only carry credentials in the subscription
+URL, so subscribe with
+`https://mivra-admin.kigawa.net/import/ses?token=<token>`. The two
+`AWS_*` secrets on `mivra-admin` are a **separate, read-only** IAM user
+(`s3:GetObject` on the ingest bucket only) — not the sender's credentials.
+Without them the endpoint answers 503 and imports nothing.
 
 When `SES_EVENTS_TOKEN` is set, `POST /api/v1/ses/events` accepts it either as
 `Authorization: Bearer <token>` or as a `?token=<token>` query parameter. Because
@@ -132,7 +165,29 @@ managed by this repository yet. Order of operations:
    The sending region is configured in `apps/sender/wrangler.toml`; the same region
    must be used for SES and SNS.
    The sender posts raw MIME to the SES API v2 `outbound-emails` endpoint
-   (`/v2/email/outbound-emails`), so the IAM user needs only `ses:SendEmail`.
+   (`/v2/email/outbound-emails`) with `Content.Raw`. **SESv2 raw content
+   authorizes against `ses:SendRawEmail`, not `ses:SendEmail`**, so the policy
+   must grant both:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": ["ses:SendEmail", "ses:SendRawEmail"],
+         "Resource": "arn:aws:ses:*:ACCOUNT_ID:identity/*"
+       }
+     ]
+   }
+   ```
+
+   `arn:aws:ses:*:` (region wildcard) is deliberate: the sending region has
+   moved before, and a region-scoped resource brings the same outage back.
+   Granting only `ses:SendEmail` does not fail at setup time — it fails on the
+   first send with `403 ... not authorized to perform 'ses:SendRawEmail'`, and
+   the job is left in `send_jobs` as `failed`. See
+   [Recovering from a send failure](#recovering-from-a-send-failure).
 4. **Subscribe the events Worker to the SNS topic** with the token in the URL:
    ```bash
    aws sns subscribe \
@@ -183,11 +238,147 @@ Decisions that keep the bill near zero:
 Expected cost at 10,000 emails/month: about **$1.00** for sending, $0 for SNS (inside
 the free tier), and $0 for inbound.
 
+## Recovering from a send failure
+
+Symptom: the message never leaves, the UI shows it failed, and `send_jobs` holds
+a `failed` row whose `error_message` is the verbatim AWS response:
+
+```bash
+pnpm exec wrangler d1 execute mivra-db-production --remote \
+  --command "SELECT id, status, error_message, created_at FROM send_jobs WHERE status='failed' ORDER BY created_at DESC LIMIT 5"
+```
+
+That message names both the IAM principal and the identity ARN, so it tells you
+exactly what to fix. The three ways this breaks:
+
+| `error_message` contains | Cause | Fix |
+| --- | --- | --- |
+| `not authorized to perform 'ses:SendRawEmail'` on `...:identity/...` | the policy grants `ses:SendEmail` only | 1. below |
+| `not authorized to perform 'ses:SendRawEmail'` on `...:configuration-set/...` | the policy grants only `identity/*`; SES also authorizes the configuration set named in the request | 1. below |
+| `Email identity ... does not exist` | `AWS_REGION` in `apps/sender/wrangler.toml` has no identity for the From domain | 2. below |
+| the API call succeeds but external mail never arrives | the account is still in the SES sandbox | 3. below |
+
+### 1. Grant the send permissions
+
+SESv2 `SendEmail` with `Content.Raw` — which is exactly what `mivra-sender`
+sends — authorizes against **`ses:SendRawEmail`**. A policy with only
+`ses:SendEmail` therefore passes review and fails on the first message.
+
+The same call is authorized against **two** resources: the From identity and
+the configuration set (`mivra-sender` always sends `ConfigurationSetName`). A
+policy that names only `identity/*` is rejected on the configuration set, and
+SES rejects the message before accepting it, so nothing is delivered.
+
+Managed by Terraform (no account ID or user name written down — this
+repository is public, and Terraform reads both from the caller):
+
+```bash
+cd infrastructure/terraform
+terraform init
+terraform apply        # creates the mivra-ses-send policy on the mivra-sender user
+```
+
+Console fallback, if Terraform is unavailable:
+
+```bash
+aws sts get-caller-identity                      # account id
+aws iam list-users --query 'Users[].UserName'    # the sender user is named in the 403
+
+cat > /tmp/sender-send.json <<'JSON'
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["ses:SendEmail", "ses:SendRawEmail"],
+      "Resource": "arn:aws:ses:*:ACCOUNT_ID:identity/*"
+    }
+  ]
+}
+JSON
+
+aws iam put-user-policy --user-name USER_NAME \
+  --policy-name mivra-sender-send \
+  --policy-document file:///tmp/sender-send.json
+```
+
+Substitute the account id and user name printed by the two commands above.
+
+### 2. Confirm the identity exists in the sending region
+
+```bash
+aws sesv2 get-email-identity --email-identity example.com --region ap-northeast-1 \
+  --query VerificationStatus
+```
+
+`Verified` means the three Easy DKIM CNAMEs
+(`<token>._domainkey.<domain>` → `<token>.dkim.amazonses.com`) resolve. With Easy
+DKIM those CNAMEs *are* the domain verification — there is no `_amazonses` TXT in
+the current flow, so its absence is not a fault. All three must resolve; if the
+region has no identity at all, either verify it there or point `AWS_REGION` at a
+region that already has it (changing the region alone does not create one).
+
+### 3. Confirm the account may send to anyone
+
+```bash
+aws sesv2 get-account --region ap-northeast-1 --query ProductionAccessEnabled
+```
+
+`true` means production access. In the sandbox SES accepts the API call but
+only delivers to verified addresses, so a test to an external address produces
+nothing and no `delivery_events` row.
+
+**Status (2026-12-16): production access is granted for ap-northeast-1.**
+Quota 50,000 messages/day at 14 messages/second. A message to an external
+address that leaves `send_jobs` as `sent` and shows a `delivery_events` row is
+the end-to-end proof; the sandbox behaviour above is only what you will see if
+access is ever lost again.
+
+If it is `false`, request it from the CLI (no support plan needed; this opens
+the same review case as the console's "Request production access"):
+
+```bash
+aws service-quotas request-service-quota-increase \
+  --service-code ses --quota-code L-804C8AE8 --desired-value 1000 \
+  --region ap-northeast-1   # Sending quota: 200/day -> 1000/day
+aws service-quotas request-service-quota-increase \
+  --service-code ses --quota-code L-CDEF9B6B --desired-value 5 \
+  --region ap-northeast-1   # Sending rate: 1/sec -> 5/sec
+```
+
+Then watch for the verdict (typically within 24 hours, up to 96):
+
+```bash
+aws service-quotas list-requested-service-quota-change-history \
+  --service-code ses --region ap-northeast-1 \
+  --query 'RequestedQuotas[*].{Quota:QuotaName,Status:Status,Created:Created}'
+```
+
+A past denial stays visible as `CASE_CLOSED`. If AWS asks for use-case details
+(by mail to the additional contact address), answer with: what is sent
+(personal correspondence + opted-in notifications, no marketing or lists),
+how bounces/complaints are handled (SNS feedback recorded per send job,
+account-level suppression list on), and the expected volume.
+
+### 4. Retry and verify
+
+Send a fresh test message from the web UI (or requeue the failed job), then:
+
+```bash
+pnpm exec wrangler d1 execute mivra-db-production --remote \
+  --command "SELECT type, occurred_at FROM delivery_events ORDER BY created_at DESC LIMIT 5"
+```
+
+A `delivered` row means the whole round trip — IAM, identity, SES, SNS, the events
+Worker — works. No row with `send_jobs` back at `accepted_by_ses` means the
+configuration set and its SNS destination (step 2 of the setup above) are the next
+thing to check.
+
 ## Migration runbooks
 
 - [`sakura-migration.md`](./sakura-migration.md): importing existing mail from a Sakura mailbox over IMAP.
 - [`sakura-cutover.md`](./sakura-cutover.md): switching MX to Cloudflare Email Routing and outbound to SES.
-- [`external-domain-ingest.md`](./external-domain-ingest.md): receiving mail for a domain whose Cloudflare zone is in another account (relay Worker).
+- [`external-domain-ingest.md`](./external-domain-ingest.md): receiving mail for a domain that is not hosted in Mivra's Cloudflare account — either a relay Worker on a zone in another Cloudflare account, or Amazon SES receipt rules when the customer's DNS is not on Cloudflare at all.
 
 ## Monitoring & Observability
 
@@ -199,6 +390,18 @@ the free tier), and $0 for inbound.
   pnpm --filter mivra-parser exec wrangler tail
   pnpm --filter mivra-sender exec wrangler tail
   ```
+- **Send health**: on the top of every hour `mivra-sender` posts to the
+  `NOTIFY_WEBHOOK` Discord webhook (the same one the backup uses) when a send
+  failed in the last hour, or a job has sat in `queued`/`sending` for over 30
+  minutes. A failure alerts once — in the hour it happened — while a stuck job
+  keeps alerting until it moves. Unset `NOTIFY_WEBHOOK` disables it, and an
+  unreachable webhook is logged, never fatal:
+  ```bash
+  pnpm --filter mivra-sender exec wrangler secret put NOTIFY_WEBHOOK --env production
+  ```
+  This is the only thing that would have caught the `403` outage described in
+  [Recovering from a send failure](#recovering-from-a-send-failure): a failed send
+  is otherwise silent, because `message.sent` is only emitted on success.
 
 ## Vacation auto-replies
 

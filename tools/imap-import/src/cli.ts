@@ -5,12 +5,19 @@ import { buildDedupKey, mapFolder } from './mapping.js';
 import { loadState, saveState, statePath } from './state.js';
 
 const USAGE = `Usage: pnpm --filter mivra-imap-import start -- \\
-  --host xxx.sakura.ne.jp --user me@example.com --mailbox-id <uuid> \\
+  --host imap.example.com --user me@example.com \\
+  (--mailbox-id <uuid> | --address me@example.com) \\
   --api-url https://mivra-admin.kigawa.net --token <token> \\
-  [--port 993] [--folder <imap path>] [--limit <n>] [--since YYYY-MM-DD] [--dry-run]
+  [--port <n>] [--starttls] [--folder <imap path>] [--limit <n>] [--since YYYY-MM-DD] [--dry-run]
 
-The IMAP password is read from the MIVRA_IMAP_PASSWORD environment variable.
-The token may also be given via MIVRA_IMPORT_TOKEN.`;
+Connection:
+  --port defaults to 993 (implicit TLS). Use --starttls for a cleartext port that
+  upgrades with STARTTLS (port then defaults to 143).
+
+Credentials (environment only, never accepted as arguments):
+  MIVRA_IMAP_PASSWORD       password authentication
+  MIVRA_IMAP_ACCESS_TOKEN   OAuth2 access token instead (Gmail, Microsoft 365)
+  MIVRA_IMPORT_TOKEN        same as --token`;
 
 function fail(message: string): never {
   console.error(`${message}\n\n${USAGE}`);
@@ -24,9 +31,11 @@ async function main(): Promise<void> {
     args: argv,
     options: {
       host: { type: 'string' },
-      port: { type: 'string', default: '993' },
+      port: { type: 'string' },
+      starttls: { type: 'boolean', default: false },
       user: { type: 'string' },
       'mailbox-id': { type: 'string' },
+      address: { type: 'string' },
       'api-url': { type: 'string' },
       token: { type: 'string' },
       folder: { type: 'string' },
@@ -42,21 +51,36 @@ async function main(): Promise<void> {
   }
 
   const password = process.env.MIVRA_IMAP_PASSWORD;
+  const accessToken = process.env.MIVRA_IMAP_ACCESS_TOKEN;
   const token = values.token ?? process.env.MIVRA_IMPORT_TOKEN;
-  if (!values.host || !values.user) fail('--host and --user are required');
-  if (!password) fail('MIVRA_IMAP_PASSWORD is not set');
   const dryRun = values['dry-run'] === true;
-  if (!dryRun && (!values['mailbox-id'] || !values['api-url'] || !token)) fail('--mailbox-id, --api-url and --token are required');
+
+  if (!values.host || !values.user) fail('--host and --user are required');
+  if (!password && !accessToken) fail('Set MIVRA_IMAP_PASSWORD or MIVRA_IMAP_ACCESS_TOKEN');
+  if (values['mailbox-id'] && values.address) fail('Use either --mailbox-id or --address, not both');
+  if (!dryRun && (!values['mailbox-id'] && !values.address)) fail('--mailbox-id or --address is required');
+  if (!dryRun && (!values['api-url'] || !token)) fail('--api-url and --token are required');
+
   const limit = values.limit === undefined ? Infinity : Number.parseInt(values.limit, 10);
   if (!(limit > 0)) fail('--limit must be a positive integer');
   const since = values.since === undefined ? undefined : new Date(values.since);
   if (since && Number.isNaN(since.getTime())) fail('--since must be an ISO date such as 2020-01-01');
-  const port = Number.parseInt(values.port ?? '993', 10);
+  const port = values.port === undefined
+    ? (values.starttls ? 143 : 993)
+    : Number.parseInt(values.port, 10);
+  if (!(port > 0 && port <= 65535)) fail('--port must be between 1 and 65535');
 
   const stateFile = statePath(values.user);
   const state = await loadState(stateFile);
   const client = new ImapFlow({
-    host: values.host, port, secure: true, auth: { user: values.user, pass: password }, logger: false,
+    host: values.host,
+    port,
+    secure: !values.starttls,
+    doSTARTTLS: values.starttls || undefined,
+    auth: accessToken
+      ? { user: values.user, accessToken }
+      : { user: values.user, pass: password as string },
+    logger: false,
   });
   const counts = { imported: 0, duplicate: 0, skipped: 0, failed: 0, wouldImport: 0 };
   let processed = 0;
@@ -76,7 +100,14 @@ async function main(): Promise<void> {
 
     for (const box of targets) {
       if (processed >= limit) break;
-      const folder = mapFolder(box.path, box.delimiter);
+      const mapped = mapFolder(box.path, box.delimiter, box.specialUse);
+      if (mapped === null && values.folder === undefined) {
+        // Aggregate view (e.g. Gmail's "Starred"): the messages are imported from the
+        // folders they actually live in, so importing it again would only duplicate them.
+        console.log(`${box.path}: aggregate view, skipped`);
+        continue;
+      }
+      const folder = mapped ?? 'archive';
       const lock = await client.getMailboxLock(box.path, { readOnly: true });
       try {
         const info = client.mailbox;
@@ -100,7 +131,8 @@ async function main(): Promise<void> {
           }
           const received = message.internalDate instanceof Date ? message.internalDate : new Date(message.internalDate ?? Date.now());
           const outcome = await postMessage(message.source, {
-            mailboxId: values['mailbox-id'] as string,
+            mailboxId: values['mailbox-id'],
+            address: values.address,
             dedupKey,
             folder,
             isRead: message.flags?.has('\\Seen') ?? false,

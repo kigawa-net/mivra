@@ -48,7 +48,8 @@ Follow `sakura-migration.md` (dry run → 5-message trial → full import). Saku
    pnpm --filter mivra-cutover start -- update-dmarc --domain kigawa.net --policy none --rua mailto:postmaster@kigawa.net --apply
    ```
 5. Request **production access** (leave the sandbox). In the sandbox only verified recipients work.
-6. IAM: a dedicated user with only `ses:SendEmail` (the sender uses `/v2/email/outbound-emails`), then
+6. IAM: a dedicated user with `ses:SendEmail` **and** `ses:SendRawEmail` (SESv2 raw
+   content authorizes against the latter — see `README.md`, "Amazon SES & SNS setup"), then
    ```bash
    pnpm --filter mivra-sender exec wrangler secret put AWS_ACCESS_KEY_ID --env production
    pnpm --filter mivra-sender exec wrangler secret put AWS_SECRET_ACCESS_KEY --env production

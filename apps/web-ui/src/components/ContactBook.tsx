@@ -39,6 +39,9 @@ export function ContactBook() {
   }
 
   function remove(id: string) {
+    const target = items.find((contact) => contact.id === id);
+    if (!target) return;
+    if (!window.confirm(`連絡先「${target.name ?? target.email}」を削除しますか？`)) return;
     setError('');
     api.deleteContact(id)
       .then(() => load())

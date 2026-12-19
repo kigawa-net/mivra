@@ -27,7 +27,8 @@
       "@mivra/storage": ["./packages/storage/src/index.ts"],
       "@mivra/api": ["./packages/api/src/index.ts"],
       "@mivra/mail": ["./packages/mail/src/index.ts"],
-      "@mivra/ui": ["./packages/ui/src/index.ts"]
+      "@mivra/ui": ["./packages/ui/src/index.ts"],
+      "@mivra/workflow": ["./packages/workflow/src/index.ts"]
     }
   },
   "exclude": ["node_modules", "dist", ".wrangler", "coverage"]

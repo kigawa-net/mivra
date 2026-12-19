@@ -1,0 +1,93 @@
+# 1 環境分のデプロイ（ステージング or 本番）。deploy.yml から workflow_call で呼ばれる。
+#
+# 本番を main push で自動化するため、手順は環境ごとにこの1ファイルへ寄せた。
+# 環境ごとに環境名・DB・公開ホストが違うだけで、手順は同じ。
+
+name: Deploy environment
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        description: 'デプロイ先の環境名（staging / production）。wrangler の --env と GitHub environment に同じ値を使う'
+        required: true
+        type: string
+
+jobs:
+  deploy:
+    name: Deploy to Cloudflare (${{ inputs.target }})
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target }}
+    permissions:
+      contents: read
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v3
+        with:
+          version: 10.15.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Apply D1 database migrations
+        run: |
+          pnpm wrangler d1 migrations apply DB --remote --config apps/web/wrangler.toml --env ${{ inputs.target }}
+
+      - name: Deploy Workers (${{ inputs.target }})
+        run: |
+          ENV_FLAG="--env ${{ inputs.target }}"
+          pnpm --filter mivra-web exec wrangler deploy $ENV_FLAG
+          pnpm --filter mivra-admin exec wrangler deploy $ENV_FLAG
+          pnpm --filter mivra-receiver exec wrangler deploy $ENV_FLAG
+          pnpm --filter mivra-parser exec wrangler deploy $ENV_FLAG
+          pnpm --filter mivra-sender exec wrangler deploy $ENV_FLAG
+          pnpm --filter mivra-ses-events exec wrangler deploy $ENV_FLAG
+
+      # デプロイ後に公開エンドポイントを叩いて、404/5xx を検知する(2026-11-30 の巻き戻し事故の再発防止)。
+      # Cloudflare の反映直後は数秒かかることがあるので、数回リトライする。
+      - name: Smoke test (${{ inputs.target }})
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.target }}" = "production" ]; then
+            WEB="mivra.kigawa.net"
+            ADMIN="mivra-admin.kigawa.net"
+          else
+            WEB="mivra-staging.kigawa.net"
+            ADMIN="mivra-admin-staging.kigawa.net"
+          fi
+          check() {
+            local url="$1" expect="$2"
+            for i in $(seq 1 10); do
+              body=$(curl -sS -H 'Accept: application/json' --max-time 10 "$url" || true)
+              if printf '%s' "$body" | grep -q "$expect"; then
+                echo "OK $url -> $body"
+                return 0
+              fi
+              echo "retry $i: $url -> ${body:0:120}"
+              sleep 3
+            done
+            echo "FAIL $url did not return '$expect'" >&2
+            return 1
+          }
+          check "https://$WEB/api/v1/health" '"status":"healthy"'
+          check "https://$ADMIN/health" '"status":"healthy"'
+          # 未認証のブラウザ遷移はログインへ 302 する(SPA が配信されていることの確認)
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Accept: text/html' --max-time 10 "https://$ADMIN/users")
+          if [ "$code" != "302" ]; then
+            echo "FAIL https://$ADMIN/users expected 302, got $code" >&2
+            exit 1
+          fi
+          echo "OK https://$ADMIN/users -> $code"
