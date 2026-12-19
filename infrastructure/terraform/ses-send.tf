@@ -35,9 +35,10 @@ resource "aws_iam_user_policy" "sender_ses_send" {
       {
         Effect = "Allow"
         Action = ["ses:SendEmail", "ses:SendRawEmail"]
-        Resource = (
-          "arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/*"
-        )
+        Resource = [
+          "arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/*",
+          "arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:configuration-set/*",
+        ]
       },
     ]
   })
