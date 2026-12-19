@@ -23,10 +23,12 @@
   --on-accent: #ffffff;
   --brand-bg: #153d36;
   --brand-fg: #f1f5e9;
-  --gold: #b7801d;
+  /* Gold / warn / placeholder carry small text, so they are held to WCAG AA
+     (4.5:1) against every surface they land on: 5.4 / 5.6 / 5.2 on white. */
+  --gold: #8f6110;
 
   --danger: #a2402d;
-  --warn: #b45309;
+  --warn: #a94d08;
   --danger-soft: #fbece7;
 
   --header-bg: rgba(255, 255, 255, .86);
@@ -39,7 +41,7 @@
   --row-selected: #eef5eb;
   --row-selected-hover: #e9f2e5;
   --mark-bg: #fde68a;
-  --placeholder: #64766c;
+  --placeholder: #5f7167;
   --danger-border: #f0d3ca;
   --skeleton-sheen: rgba(255, 255, 255, .7);
   --settings-bg: #ffffff;
@@ -1704,6 +1706,133 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
 .shortcuts-list div { display: flex; align-items: center; gap: 14px; }
 .shortcuts-list dt { min-width: 150px; }
 .shortcuts-list dd { margin: 0; color: var(--muted); font-size: 13px; }
+
+/* ---------------------------------------------------------------------------
+   Phones: touch targets & readability (≤760px)
+
+   One cross-cutting pass over every screen. Two rules:
+   - Tap targets reach 44px (WCAG 2.5.5 / Apple HIG). Where a control sits in a
+     deliberately dense row (list toolbar, format bar) the box keeps its compact
+     size and an overlay grows the hit area instead, so the density tuning above
+     is not undone. An overlay is only allowed to grow into free padding — it
+     must never reach into a neighbouring target, or taps would land on the
+     wrong control.
+   - Nothing you have to read drops below 11.5px (counts and badges: 11px), and
+     no focused field is below 16px — iOS Safari zooms the whole page when a
+     field is smaller than that.
+   Declared last so it wins on source order over every block above.
+--------------------------------------------------------------------------- */
+@media (max-width: 760px) {
+  /* --- No focus zoom: iOS zooms any focused field under 16px ------------ */
+  /* The class rules above (filter form, schedule select, mailbox filter, …)
+     beat the blanket `input` rule on specificity, so they are restated here. */
+  input, textarea, select,
+  .filter-form input, .filter-form select,
+  .workflow-secret-row input,
+  .schedule-select,
+  .mailbox-filter input,
+  .palette-input,
+  .advanced-search input[type="date"],
+  .editor-surface { font-size: 16px; }
+
+  /* --- 44px targets that cost nothing: their row is already taller ------ */
+  .icon-button, .account button, .sidebar-close,
+  .search-form button, .toolbar-actions button, .actions-toggle,
+  .advanced-search button, .filter-form button,
+  .reader-actions button, .reader-actions a,
+  .compose-actions .primary, .compose-actions > button:not(.primary),
+  .empty-clear, .load-more,
+  .settings-panel button, .contact-form button, .contact-list button,
+  .label-manage-list button, .filter-list button,
+  .workflow-list button, .scheduled-item button,
+  .auto-reply-button, .mailbox-link, .folders button, .labels-nav button,
+  .mailbox-filter button,
+  .detail-back, .palette-list button,
+  .landing-actions a, .welcome a:not(.primary) { min-height: 44px; }
+
+  /* Text links need a box before min-height applies to them. */
+  .landing-actions a, .welcome a:not(.primary) { display: inline-flex; align-items: center; }
+  .icon-button, .account button, .sidebar-close { min-width: 44px; }
+  .mailbox-filter button { min-width: 44px; }
+
+  /* --- Rows sized by their tallest control: grow the control ------------ */
+  .message-actions button, .move-control { height: 44px; }
+  .row-check, .inline-check input { width: 24px; height: 24px; }
+  .row-check { margin-left: 10px; }
+  .body-toolbar button { min-height: 44px; }
+  .body-toolbar { margin-bottom: 4px; } /* the taller button pays for itself */
+  .compose .section-heading > button { min-height: 40px; }
+  .contact-list button, .contact-actions button { min-width: 44px; }
+  /* The disclosure target (raw headers) and the Cc / Bcc toggle are text
+     controls with no padding of their own: give them a real 44px box. */
+  .raw-headers summary { min-height: 44px; padding: 12px 0; }
+  .cc-toggle { min-height: 44px; display: inline-flex; align-items: center; margin: -6px 0 0; }
+  /* The sender block gives back what the bigger "連絡先に追加" button takes,
+     so the body still starts in the same place. */
+  .reader-meta-main button { min-height: 36px; margin-top: 0; font-size: 11.5px; }
+  .reader-meta { padding-bottom: 6px; margin-bottom: 6px; }
+  /* Paid for by the taller sender block above: the body keeps its place. */
+  .reader { padding-top: 10px; }
+
+  /* --- Dense rows: the box keeps its size, the hit area grows ----------- */
+  .list-toolbar button, .list-toolbar .bulk-move, .list-toolbar .inline-check,
+  .attachment-chip button, .attachments li button,
+  .attachment-preview-head button, .toast button,
+  .editor-toolbar button { position: relative; }
+
+  .list-toolbar button::after, .list-toolbar .bulk-move::after,
+  .list-toolbar .inline-check::after,
+  .attachments li button::after, .attachment-preview-head button::after,
+  .toast button::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+  }
+  /* The format bar's buttons are 2px apart: sideways growth would overlap the
+     neighbour's own box, so only the free padding above and below is used. */
+  .editor-toolbar button::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -8px;
+    bottom: -8px;
+  }
+  .editor-toolbar { padding: 8px 6px; } /* room for the hit area above */
+  /* The chip's own filename sits to the left of its remove button, so the hit
+     area grows 7px into the filename and 11px out into the gap instead of
+     centring (which would cover 11px of the name). */
+  .attachment-chip button::after {
+    content: '';
+    position: absolute;
+    left: -7px;
+    right: -11px;
+    top: -11px;
+    bottom: -11px;
+  }
+
+  /* --- Readability: 11.5px floor for text, 11px for counts ------------- */
+  .mobile-nav button { font-size: 11px; }
+  .badge { font-size: 11px; height: 20px; }
+  .read-state, .eyebrow, .filter-state, .workflow-deliveries th { font-size: 11px; }
+
+  .message-top time, .attachment-flag, .snooze-label,
+  .reader-meta-main .contact-added,
+  .reader-labels > span, .label-chip,
+  .raw-headers pre, .swipe-hint,
+  .attachments small, .attachments li button,
+  .attachment-chip small, .attach-picker small,
+  label small,
+  .workflow-meta, .workflow-prefix,
+  .contact-actions button, .attachment-preview-head button,
+  .quota-alert { font-size: 11.5px; }
+
+  .advanced-search label { font-size: 12px; }
+}
 
 /* Print: show only the message body, without the app chrome or list. */
 @media print {
