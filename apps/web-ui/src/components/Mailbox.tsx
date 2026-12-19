@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { api, type Label, type Mail, type Mailbox as MailboxInfo, type User } from '../api/client';
+import { api, type DraftMail, type Label, type Mail, type Mailbox as MailboxInfo, type User } from '../api/client';
+import { composeDraftFrom, draftFromMessage } from '../draft-copy';
 import { formatBytes, listDate, senderLabel } from '../format';
 import { formatSnooze } from '../snooze';
 import { useResource } from '../hooks/useResource';
@@ -68,6 +69,8 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
   const composeRef = useRef<HTMLDivElement>(null);
   const markedRef = useRef<string | null>(null);
   const lastTopIdRef = useRef<string | null>(null);
+  /** A duplicate takes a few round trips; ignore a second click while it runs. */
+  const duplicatingRef = useRef(false);
   const [toast, setToast] = useState<{ text: string; undo: { mailIds: string[]; folder: string } | null } | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
   function showToast(text: string, undo: { mailIds: string[]; folder: string } | null = null, duration = 6000) {
@@ -370,38 +373,59 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
       setRevision(value => value + 1);
     } catch (err) { setPagingError(err instanceof Error ? err.message : '削除に失敗しました。'); }
   }
+  /**
+   * Reads a stored message back into a draft payload: addresses, subject, bodies and
+   * the attachments re-uploaded as base64 for the composer's file picker.
+   * `keepThread` reopens a reply in its conversation; a copy of a sent message does not.
+   */
+  async function loadDraftPayload(messageId: string, keepThread: boolean) {
+    const [details, body, htmlBody] = await Promise.all([
+      api.details(messageId),
+      api.body(messageId, 'text'),
+      api.body(messageId, 'html'),
+    ]);
+    const attachments = await Promise.all(details.attachments
+      .filter((attachment) => !attachment.is_inline)
+      .map(async (attachment) => ({
+        filename: attachment.filename,
+        contentType: attachment.content_type || 'application/octet-stream',
+        data: await blobToBase64(await api.attachment(messageId, attachment.id)),
+      })));
+    const fields = draftFromMessage(
+      details,
+      { text: body.content, html: htmlBody.content || undefined },
+      { fallbackFrom: mailbox.address, inReplyTo: keepThread ? details.message.in_reply_to : null },
+    );
+    return { ...fields, attachments };
+  }
+  function openComposerWith(fields: DraftMail, mailboxMessageId: string) {
+    setComposing(false);
+    setReply(null);
+    setAutoReplyOpen(false);
+    setDraft({ mailboxMessageId, ...composeDraftFrom(fields) });
+  }
   async function openDraft(mail: Mail) {
     try {
-      const [details, body, htmlBody] = await Promise.all([
-        api.details(mail.message_id),
-        api.body(mail.message_id, 'text'),
-        api.body(mail.message_id, 'html'),
-      ]);
-      const addressesOf = (type: string) => details.addresses.filter(a => a.type === type).map(a => a.address).join(', ');
-      const fromAddress = details.addresses.find(a => a.type === 'from')?.address;
-      const attachments = await Promise.all(details.attachments
-        .filter((attachment) => !attachment.is_inline)
-        .map(async (attachment) => ({
-          filename: attachment.filename,
-          contentType: attachment.content_type || 'application/octet-stream',
-          data: await blobToBase64(await api.attachment(mail.message_id, attachment.id)),
-        })));
-      setComposing(false);
-      setReply(null);
-      setAutoReplyOpen(false);
-      setDraft({
-        mailboxMessageId: mail.id,
-        from: fromAddress ?? mailbox.address,
-        to: addressesOf('to'),
-        cc: addressesOf('cc'),
-        bcc: addressesOf('bcc'),
-        subject: details.message.subject ?? '',
-        text: body.content,
-        html: htmlBody.content || undefined,
-        attachments,
-        inReplyTo: details.message.in_reply_to ?? undefined,
-      });
+      const fields = await loadDraftPayload(mail.message_id, true);
+      openComposerWith(fields, mail.id);
     } catch (err) { setPagingError(err instanceof Error ? err.message : '下書きを開けませんでした。'); }
+  }
+  /** Sent message → a new draft with the same content, ready to edit and send again. */
+  async function duplicateToDraft() {
+    if (!messageId || duplicatingRef.current) return;
+    duplicatingRef.current = true;
+    setPagingError('');
+    try {
+      const fields = await loadDraftPayload(messageId, false);
+      const created = await api.createDraft(mailbox.id, fields);
+      openComposerWith(fields, created.mailboxMessageId);
+      setRevision(value => value + 1);
+      showToast('下書きを作成しました。宛先と本文を編集して送信できます。', null, 5000);
+    } catch (err) {
+      setPagingError(err instanceof Error ? err.message : '下書きの作成に失敗しました。');
+    } finally {
+      duplicatingRef.current = false;
+    }
   }
   // resetPaging=false for read/star updates: they don't change the list order, so keep
   // the pages already loaded instead of collapsing the list back to the first page.
@@ -839,6 +863,7 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
             onToggleRead={() => { if (selected) void act(selected, { is_read: selected.is_read ? 0 : 1 }, false); }}
             onToggleStar={() => { if (selected) void act(selected, { is_starred: selected.is_starred ? 0 : 1 }, false); }}
             onMove={(target) => void moveSelected(target)}
+            onDuplicate={folder === 'sent' && messageId && canSend ? () => void duplicateToDraft() : undefined}
             snoozedUntil={selected?.snoozed_until ?? null}
             onSnooze={(until) => {
               if (!selected) return;

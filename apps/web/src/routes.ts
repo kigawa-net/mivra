@@ -1671,6 +1671,16 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
           typeof body.text === 'string' ? body.text : '',
           { contentType: 'text/plain; charset=utf-8' }
         );
+        // The HTML part too, so the reader can show it and a draft copy keeps the formatting.
+        const sentHtml = typeof body.html === 'string' ? sanitizeEmailHtml(body.html) : '';
+        if (sentHtml.trim()) {
+          await putR2Object(
+            env.MAIL_STORAGE,
+            StorageKeys.messageBodyHtml(mailbox.tenant_id, messageId),
+            sentHtml,
+            { contentType: 'text/html; charset=utf-8' }
+          );
+        }
         // Keep the Message-ID of the sent copy so later threading can match replies.
         const sentMessageId = /^Message-ID:\s*(<[^>]+>)/mi.exec(rawMime)?.[1] ?? null;
         await queries.insertMessage(env.DB, {
