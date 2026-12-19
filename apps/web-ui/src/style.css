@@ -1730,6 +1730,7 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   .filter-form input, .filter-form select,
   .workflow-secret-row input,
   .schedule-select,
+  .list-toolbar .bulk-move, /* (0,2,0) beats a bare .bulk-move here */
   .mailbox-filter input,
   .palette-input,
   .advanced-search input[type="date"],
@@ -1832,6 +1833,15 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   .quota-alert { font-size: 11.5px; }
 
   .advanced-search label { font-size: 12px; }
+
+  /* The login button lands 125px below the fold on a 390×844 phone (969px),
+     so the call to action moves up under the pitch and the screenshot and the
+     three points follow it. Desktop order is untouched. */
+  .landing { display: flex; flex-direction: column; }
+  .landing-actions { order: 1; margin: 22px 0 26px; }
+  .landing-shot { order: 2; margin: 0 0 22px; }
+  .landing-points { order: 3; margin: 0; } /* flex margins do not collapse: drop the extra 26px */
+  .landing > .muted { order: 4; }
 }
 
 /* Print: show only the message body, without the app chrome or list. */
