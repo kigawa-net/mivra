@@ -32,7 +32,7 @@ export function resolveReplyFrom(
   return mailboxAddress;
 }
 
-export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses, isRead, isStarred, snoozedUntil, labels, assignedLabelIds, onToggleLabel, rawHref, onToggleRead, onToggleStar, onMove, onSnooze, onReply, onPrev, onNext }: {
+export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses, isRead, isStarred, snoozedUntil, labels, assignedLabelIds, onToggleLabel, rawHref, onToggleRead, onToggleStar, onMove, onDuplicate, onSnooze, onReply, onPrev, onNext }: {
   id: string;
   mailboxId: string;
   folder?: string;
@@ -49,6 +49,8 @@ export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses
   onToggleRead?: () => void;
   onToggleStar?: () => void;
   onMove?: (folder: string) => void;
+  /** Copies the message into a new draft, for editing and sending it again. */
+  onDuplicate?: () => void;
   onSnooze?: (until: string | null) => void;
   onReply: (draft: ComposeDraft) => void;
   /** Move through the loaded list without going back to it. */
@@ -203,6 +205,7 @@ export function MessageView({ id, mailboxId, folder, selfAddress, aliasAddresses
         {onToggleStar && <button type="button" onClick={onToggleStar} aria-pressed={Boolean(isStarred)} className={isStarred ? 'starred' : ''} title={isStarred ? 'スターを外す' : 'スターを付ける'}><Icon name={isStarred ? 'starFilled' : 'star'} size={14} />{isStarred ? 'スター解除' : 'スター'}</button>}
         {onMove && <span className="move-control" title="フォルダへ移動"><Icon name="move" size={14} /><select aria-label="フォルダへ移動" value="" onChange={(event) => { const target = event.target.value; if (target) onMove(target); }}><option value="">移動…</option>{FOLDERS.filter((item) => item.key !== folder && item.key !== 'drafts' && !item.virtual).map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></span>}
         {onSnooze && <span className="move-control" title="スヌーズ"><Icon name="clock" size={14} /><select aria-label="スヌーズ" value="" onChange={(event) => { const value = event.target.value; if (!value) return; onSnooze(value === 'clear' ? null : value); event.target.value = ''; }}><option value="">スヌーズ…</option><option value={inHours(1)}>1時間後</option><option value={inHours(3)}>3時間後</option><option value={tomorrowMorning()}>明日の朝</option><option value={nextMonday()}>来週の月曜</option>{snoozedUntil ? <option value="clear">スヌーズ解除</option> : null}</select></span>}
+        {onDuplicate && <button type="button" onClick={onDuplicate} title="このメールの内容で下書きを作成"><Icon name="copy" size={14} />下書きとして複製</button>}
         <button onClick={() => onReply(replyDraft(details, body.content, selfAddress, aliasAddresses ?? []))}><Icon name="reply" size={14} />返信</button>
         <button onClick={() => onReply(replyAllDraft(details, body.content, selfAddress, aliasAddresses ?? []))}><Icon name="replyAll" size={14} />全員に返信</button>
         <button onClick={() => onReply(forwardDraft(details, body.content, selfAddress, aliasAddresses ?? []))}><Icon name="forward" size={14} />転送</button>

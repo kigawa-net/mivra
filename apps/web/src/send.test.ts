@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { queries } from '@mivra/database';
+import { StorageKeys } from '@mivra/storage';
 import { handleApiRequest, type Env } from './routes.js';
 import { requireAuth } from './middleware/auth.js';
 
@@ -158,6 +159,19 @@ describe('sent folder copy', () => {
     insertMessage.mockRejectedValue(new Error('d1 down'));
     const response = await handleApiRequest(request(mail), env);
     expect(response.status).toBe(202);
+  });
+
+  it('stores the HTML body of the Sent copy so it can be read back', async () => {
+    const { env, request, insertMessage, put } = setup();
+    const response = await handleApiRequest(request({ ...mail, html: '<p>hi <strong>there</strong></p>' }), env);
+    expect(response.status).toBe(202);
+
+    const messageId = insertMessage.mock.calls[0][1].id;
+    expect(put).toHaveBeenCalledWith(
+      StorageKeys.messageBodyHtml('tenant', messageId),
+      '<p>hi <strong>there</strong></p>',
+      { httpMetadata: { contentType: 'text/html; charset=utf-8' }, customMetadata: undefined, sha256: undefined },
+    );
   });
 });
 
