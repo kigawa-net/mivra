@@ -109,7 +109,11 @@ in the composer, and sending it deletes the draft. The composer autosaves about 
 seconds after the last edit (manual 下書き保存 also works), and a draft keeps the
 `In-Reply-To` target so a reopened reply still threads. Drafts keep their
 attachments (up to 10 MB, counted toward the quota): reopening a draft restores
-them in the composer, and sending uploads them with the message. Files picked in the composer
+them in the composer, and sending uploads them with the message. In the Sent
+folder the reader offers 下書きとして複製, which copies the recipients, subject,
+body and attachments into a new draft ready to edit and send again; the copy
+drops the threading headers so it goes out as a new message, and Bcc is not
+carried over because the Sent copy never records it. Files picked in the composer
 are sent as `multipart/mixed` attachments (base64, up to 10 MB in total) and the
 sent copy keeps them downloadable. While the tab is visible and no editor is open
 the list refreshes every minute; the tab title shows the inbox unread count and a
