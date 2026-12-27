@@ -1649,7 +1649,7 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
 .contact-list button { padding: 2px 8px; font-size: 12px; }
 .contact-actions { display: inline-flex; gap: 4px; }
 .contact-actions button { padding: 2px 8px; font-size: 11px; }
-.contact-edit { display: grid; grid-template-columns: 1fr 1fr auto; gap: 4px; align-items: center; }
+.contact-list li.contact-edit { display: grid; grid-template-columns: 1fr 1fr auto; gap: 4px; align-items: center; }
 .contact-edit input { padding: 5px 7px; font-size: 12px; }
 
 /* Command palette and keyboard shortcuts */
@@ -1738,6 +1738,11 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   /* Phone-only layout. The reader's sender block and the landing page order
      are tuned for this width alone, so they stay here while the rules below
      run up to 1080px. */
+  /* Base `.contact-form` / `.contact-edit` are declared after the earlier
+     ≤760px block, so restate the phone grid here or the edit row overflows.
+     `.contact-list li` (display:flex) also beats `.contact-edit`, hence the
+     fuller selector. */
+  .contact-form, .contact-list li.contact-edit { grid-template-columns: 1fr auto; }
   /* The sender block gives back what the bigger "連絡先に追加" button takes,
      so the body still starts in the same place. */
   .reader-meta { padding-bottom: 2px; margin-bottom: 2px; }
@@ -1765,6 +1770,7 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   .mailbox-filter input,
   .palette-input,
   .advanced-search input[type="date"],
+  .contact-form input, .contact-edit input,
   .editor-surface { font-size: 16px; }
 
   /* --- 44px targets that cost nothing: their row is already taller ------ */
@@ -1787,7 +1793,7 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   /* Text links need a box before min-height applies to them. */
   .landing-actions a, .welcome a:not(.primary) { display: inline-flex; align-items: center; }
   .icon-button, .account button, .sidebar-close { min-width: 44px; }
-  .mailbox-filter button,
+  .mailbox-filter button, .list-toolbar button,
   .label-manage-list button, .filter-list button,
   .workflow-list button, .scheduled-item button { min-width: 44px; }
 
@@ -1811,7 +1817,8 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   .workflow-events input { width: 24px; height: 24px; }
   .filter-form input:not([type="checkbox"]):not([type="radio"]),
   .filter-form select, .workflow-secret-row input,
-  .contact-form input, .contact-edit input { min-height: 44px; }
+  .contact-form input, .contact-edit input,
+  .advanced-search input[type="date"] { min-height: 44px; }
   /* The sender block gives back what the bigger "連絡先に追加" button takes,
      so the body still starts in the same place. */
   .reader-meta-main button { min-height: 44px; margin-top: 0; font-size: 11.5px; }
@@ -1873,6 +1880,7 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   label small,
   .workflow-meta, .workflow-prefix,
   .contact-actions button, .attachment-preview-head button,
+  .compose-actions .compose-hint,
   .quota-alert { font-size: 11.5px; }
 
   .advanced-search label { font-size: 12px; }
