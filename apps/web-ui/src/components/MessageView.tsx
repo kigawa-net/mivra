@@ -5,6 +5,7 @@ import { api } from '../api/client';
 import type { Label } from '../api/client';
 import { FOLDERS } from '../folders';
 import { formatBytes, initialOf, senderLabel } from '../format';
+import { sandboxedHtml } from '../html';
 import { useResource } from '../hooks/useResource';
 import { inHours, nextMonday, tomorrowMorning } from '../snooze';
 import type { ComposeDraft } from './Compose';
@@ -439,13 +440,10 @@ function forwardDraft(
  * HTML mail is untrusted. Render it in a sandboxed iframe (no scripts, no same-origin)
  * and block every remote resource unless the reader opts into loading images.
  * Links are rewritten to open in a new tab (see externalizeAnchors) and the
- * sandbox allows popups so they can escape the frame.
+ * sandbox allows popups so they can escape the frame. The document itself —
+ * including the phone-width rules that keep fixed-width mail from scrolling
+ * sideways — lives in `sandboxedHtml`.
  */
-function sandboxedHtml(html: string, allowImages: boolean): string {
-  const images = allowImages ? 'https: data:' : 'data:';
-  const policy = `default-src 'none'; style-src 'unsafe-inline'; img-src ${images}; font-src data:`;
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"></head><body>${html}</body></html>`;
-}
 
 /**
  * Inline images are referenced as `cid:<content-id>` and cannot be fetched by a sandboxed

@@ -551,7 +551,10 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
 }
 .message-row.unread .unread-dot { visibility: visible; }
 
-.message-main { display: grid; gap: 3px; }
+/* An implicit `auto` track sizes to the longest subject, so the row's grid used
+   to overflow its own box: the subject never ellipsized and a long sender
+   painted over the row actions (both clipped by .swipe-row, hence invisible). */
+.message-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
 .message-top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
 .subject-line { display: flex; gap: 6px; align-items: center; min-width: 0; flex: 1 1 auto; }
 .subject-line > .subject { min-width: 0; }
@@ -1708,7 +1711,7 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
 .shortcuts-list dd { margin: 0; color: var(--muted); font-size: 13px; }
 
 /* ---------------------------------------------------------------------------
-   Phones: touch targets & readability (≤760px)
+   Touch targets & readability, up to the small-tablet breakpoint (≤1080px)
 
    One cross-cutting pass over every screen. Two rules:
    - Tap targets reach 44px (WCAG 2.5.5 / Apple HIG). Where a control sits in a
@@ -1720,9 +1723,30 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
    - Nothing you have to read drops below 11.5px (counts and badges: 11px), and
      no focused field is below 16px — iOS Safari zooms the whole page when a
      field is smaller than that.
+   761–1080px (landscape phones, small tablets) used to miss all of this and
+   keep the desktop sizes: 10px labels, 32px buttons, 12–15px inputs.
    Declared last so it wins on source order over every block above.
 --------------------------------------------------------------------------- */
 @media (max-width: 760px) {
+  /* Phone-only layout. The reader's sender block and the landing page order
+     are tuned for this width alone, so they stay here while the rules below
+     run up to 1080px. */
+  /* The sender block gives back what the bigger "連絡先に追加" button takes,
+     so the body still starts in the same place. */
+  .reader-meta { padding-bottom: 6px; margin-bottom: 6px; }
+  .reader { padding-top: 10px; }
+
+  /* The login button lands 125px below the fold on a 390×844 phone (969px),
+     so the call to action moves up under the pitch and the screenshot and the
+     three points follow it. Desktop order is untouched. */
+  .landing { display: flex; flex-direction: column; }
+  .landing-actions { order: 1; margin: 22px 0 26px; }
+  .landing-shot { order: 2; margin: 0 0 22px; }
+  .landing-points { order: 3; margin: 0; } /* flex margins do not collapse: drop the extra 26px */
+  .landing > .muted { order: 4; }
+}
+
+@media (max-width: 1080px) {
   /* --- No focus zoom: iOS zooms any focused field under 16px ------------ */
   /* The class rules above (filter form, schedule select, mailbox filter, …)
      beat the blanket `input` rule on specificity, so they are restated here. */
@@ -1758,6 +1782,7 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
 
   /* --- Rows sized by their tallest control: grow the control ------------ */
   .message-actions button, .move-control { height: 44px; }
+  .reader-pager button { min-width: 40px; min-height: 40px; } /* base is 30×30 above 760px */
   .row-check, .inline-check input { width: 24px; height: 24px; }
   .row-check { margin-left: 10px; }
   .body-toolbar button { min-height: 44px; }
@@ -1771,9 +1796,8 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   /* The sender block gives back what the bigger "連絡先に追加" button takes,
      so the body still starts in the same place. */
   .reader-meta-main button { min-height: 36px; margin-top: 0; font-size: 11.5px; }
-  .reader-meta { padding-bottom: 6px; margin-bottom: 6px; }
-  /* Paid for by the taller sender block above: the body keeps its place. */
-  .reader { padding-top: 10px; }
+  /* The matching `.reader-meta` / `.reader` padding trims live in the ≤760px
+     block above: they pay for this button against the phone layout only. */
 
   /* --- Dense rows: the box keeps its size, the hit area grows ----------- */
   .list-toolbar button, .list-toolbar .bulk-move, .list-toolbar .inline-check,
@@ -1833,15 +1857,6 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   .quota-alert { font-size: 11.5px; }
 
   .advanced-search label { font-size: 12px; }
-
-  /* The login button lands 125px below the fold on a 390×844 phone (969px),
-     so the call to action moves up under the pitch and the screenshot and the
-     three points follow it. Desktop order is untouched. */
-  .landing { display: flex; flex-direction: column; }
-  .landing-actions { order: 1; margin: 22px 0 26px; }
-  .landing-shot { order: 2; margin: 0 0 22px; }
-  .landing-points { order: 3; margin: 0; } /* flex margins do not collapse: drop the extra 26px */
-  .landing > .muted { order: 4; }
 }
 
 /* Print: show only the message body, without the app chrome or list. */
