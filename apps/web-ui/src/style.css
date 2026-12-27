@@ -1809,6 +1809,10 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   .body-toolbar { margin-bottom: 4px; } /* the taller button pays for itself */
   .compose .section-heading > button { min-height: 44px; }
   .contact-list button, .contact-actions button { min-width: 44px; }
+  /* Reader chips and links (label toggles, attachment downloads, thread items). */
+  .label-chip { min-height: 44px; }
+  .attachments li { padding: 0 11px; }
+  .attachments li a, .thread-list a { display: inline-flex; align-items: center; min-height: 44px; }
   /* The disclosure target (raw headers) and the Cc / Bcc toggle are text
      controls with no padding of their own: give them a real 44px box. */
   .raw-headers summary { min-height: 44px; padding: 12px 0; }
