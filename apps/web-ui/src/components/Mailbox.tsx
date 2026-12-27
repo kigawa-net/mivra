@@ -809,7 +809,9 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
               onSwipeRight={() => void act(mail, { is_starred: mail.is_starred ? 0 : 1 }, false)}
             >
               <div className={`message-row ${isSelected ? 'selected' : ''} ${mail.is_read ? '' : 'unread'}`}>
-              <input className="row-check" type="checkbox" checked={checked.has(mail.id)} onChange={() => toggleCheck(mail.id)} aria-label={`${mail.subject || '（件名なし）'}を選択`} />
+              <label className="row-check-hit">
+                <input className="row-check" type="checkbox" checked={checked.has(mail.id)} onChange={() => toggleCheck(mail.id)} aria-label={`${mail.subject || '（件名なし）'}を選択`} />
+              </label>
               <Link className="message-link" aria-label={`${mail.subject || '（件名なし）'}（${mail.is_read ? '既読' : '未読'}）`} to={`/mailboxes/${encodeURIComponent(mailbox.id)}/messages/${encodeURIComponent(mail.message_id)}?folder=${folder}`} aria-current={isSelected ? 'page' : undefined} onClick={(event) => { if (folder === 'drafts') { event.preventDefault(); void openDraft(mail); } }}>
                 <span className="unread-dot" aria-hidden="true" />
                 <span className="message-main">

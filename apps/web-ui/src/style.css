@@ -530,7 +530,14 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
 .message-row.selected { background: var(--row-selected); box-shadow: inset 3px 0 0 var(--accent); }
 .message-row.selected:hover { background: var(--row-selected-hover); }
 
-.row-check { width: 16px; height: 16px; margin: 0 0 0 14px; accent-color: var(--accent); flex-shrink: 0; }
+.row-check-hit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-left: 14px;
+}
+.row-check { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); flex-shrink: 0; }
 
 .message-link {
   display: grid;
@@ -1306,12 +1313,12 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   /* The token form is a single short input plus its submit. */
   .workflow-settings > form.filter-form:not(.workflow-form) > input { flex: 1 1 140px; min-width: 0; }
   .message-list { max-height: none; }
-  .row-check { margin-left: 10px; }
+  .row-check-hit { margin-left: 10px; }
   .list-toolbar { padding: 8px 12px; gap: 8px 10px; }
   .message-detail { min-height: 320px; }
   /* The subject and the read-state badge share one line. */
   .reader { padding: 14px 18px 24px; }
-  .reader-title { flex-direction: row; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .reader-title { flex-direction: row; align-items: center; gap: 8px; margin-bottom: 8px; }
   .reader-title h2 { flex: 1; min-width: 0; font-size: 19px; }
   .reader-kicker { flex-shrink: 0; }
   .reader-kicker .eyebrow { display: none; }
@@ -1320,7 +1327,7 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   .reader-actions { width: 100%; justify-content: flex-start; padding-left: 54px; }
   /* Date on the left, next/previous on the right, as one row. */
   .reader-pager { order: 4; margin: 0 0 0 auto; }
-  .reader-pager button { width: 40px; height: 40px; }
+  .reader-pager button { width: 44px; height: 44px; }
   .reader-recipients { margin-bottom: 8px; gap: 2px; }
   /* The HTML toggle is a single button; drop the bar chrome on phones so the
      body starts sooner. */
@@ -1733,7 +1740,7 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
      run up to 1080px. */
   /* The sender block gives back what the bigger "連絡先に追加" button takes,
      so the body still starts in the same place. */
-  .reader-meta { padding-bottom: 6px; margin-bottom: 6px; }
+  .reader-meta { padding-bottom: 2px; margin-bottom: 2px; }
   .reader { padding-top: 10px; }
 
   /* The login button lands 125px below the fold on a 390×844 phone (969px),
@@ -1762,11 +1769,13 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
 
   /* --- 44px targets that cost nothing: their row is already taller ------ */
   .icon-button, .account button, .sidebar-close,
-  .search-form button, .toolbar-actions button, .actions-toggle,
+  .search-form button, .toolbar > button, .toolbar-actions button, .actions-toggle,
+  .list-toolbar button, .list-toolbar .bulk-move,
   .advanced-search button, .filter-form button,
   .reader-actions button, .reader-actions a,
   .compose-actions .primary, .compose-actions > button:not(.primary),
-  .empty-clear, .load-more,
+  .empty-clear, .load-more, .brand, .attach-button, .schedule-select,
+  .shortcuts-head button,
   .settings-panel button, .contact-form button, .contact-list button,
   .label-manage-list button, .filter-list button,
   .workflow-list button, .scheduled-item button,
@@ -1778,24 +1787,34 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   /* Text links need a box before min-height applies to them. */
   .landing-actions a, .welcome a:not(.primary) { display: inline-flex; align-items: center; }
   .icon-button, .account button, .sidebar-close { min-width: 44px; }
-  .mailbox-filter button { min-width: 44px; }
+  .mailbox-filter button,
+  .label-manage-list button, .filter-list button,
+  .workflow-list button, .scheduled-item button { min-width: 44px; }
 
   /* --- Rows sized by their tallest control: grow the control ------------ */
-  .message-actions button, .move-control { height: 44px; }
-  .reader-pager button { min-width: 40px; min-height: 40px; } /* base is 30×30 above 760px */
+  .message-actions button, .move-control { width: 44px; height: 44px; }
+  .reader-pager button { min-width: 44px; min-height: 44px; } /* base is 30×30 above 1080px */
+  .row-check-hit { width: 44px; height: 44px; margin-left: 0; }
   .row-check, .inline-check input { width: 24px; height: 24px; }
-  .row-check { margin-left: 10px; }
+  .row-check { margin: 0; }
   .body-toolbar button { min-height: 44px; }
   .body-toolbar { margin-bottom: 4px; } /* the taller button pays for itself */
-  .compose .section-heading > button { min-height: 40px; }
+  .compose .section-heading > button { min-height: 44px; }
   .contact-list button, .contact-actions button { min-width: 44px; }
   /* The disclosure target (raw headers) and the Cc / Bcc toggle are text
      controls with no padding of their own: give them a real 44px box. */
   .raw-headers summary { min-height: 44px; padding: 12px 0; }
   .cc-toggle { min-height: 44px; display: inline-flex; align-items: center; margin: -6px 0 0; }
+  /* Checkbox rows and compact fields across the panels. */
+  .inline-check, .list-toolbar .inline-check,
+  .workflow-events label { min-height: 44px; }
+  .workflow-events input { width: 24px; height: 24px; }
+  .filter-form input:not([type="checkbox"]):not([type="radio"]),
+  .filter-form select, .workflow-secret-row input,
+  .contact-form input, .contact-edit input { min-height: 44px; }
   /* The sender block gives back what the bigger "連絡先に追加" button takes,
      so the body still starts in the same place. */
-  .reader-meta-main button { min-height: 36px; margin-top: 0; font-size: 11.5px; }
+  .reader-meta-main button { min-height: 44px; margin-top: 0; font-size: 11.5px; }
   /* The matching `.reader-meta` / `.reader` padding trims live in the ≤760px
      block above: they pay for this button against the phone layout only. */
 
@@ -1829,15 +1848,15 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   }
   .editor-toolbar { padding: 8px 6px; } /* room for the hit area above */
   /* The chip's own filename sits to the left of its remove button, so the hit
-     area grows 7px into the filename and 11px out into the gap instead of
-     centring (which would cover 11px of the name). */
+     area grows 7px into the filename and 16px into the free padding/gap instead
+     of centring (which would cover 11px of the name). */
   .attachment-chip button::after {
     content: '';
     position: absolute;
     left: -7px;
-    right: -11px;
-    top: -11px;
-    bottom: -11px;
+    right: -16px;
+    top: -12px;
+    bottom: -12px;
   }
 
   /* --- Readability: 11.5px floor for text, 11px for counts ------------- */
