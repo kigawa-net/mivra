@@ -1738,6 +1738,8 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   /* Phone-only layout. The reader's sender block and the landing page order
      are tuned for this width alone, so they stay here while the rules below
      run up to 1080px. */
+  /* The format bar needs 8×44px: 9px of bleed on each side reaches exactly it. */
+  .rich-editor { margin-inline: -9px; }
   /* Base `.contact-form` / `.contact-edit` are declared after the earlier
      ≤760px block, so restate the phone grid here or the edit row overflows.
      `.contact-list li` (display:flex) also beats `.contact-edit`, hence the
@@ -1828,8 +1830,19 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
   /* --- Dense rows: the box keeps its size, the hit area grows ----------- */
   .list-toolbar button, .list-toolbar .bulk-move, .list-toolbar .inline-check,
   .attachment-chip button, .attachments li button,
-  .attachment-preview-head button, .toast button,
-  .editor-toolbar button { position: relative; }
+  .attachment-preview-head button, .toast button { position: relative; }
+  /* Single row of 44px buttons: at 390px the bleed below gives exactly 8×44,
+     and narrower phones scroll the bar sideways instead of hiding controls. */
+  .editor-toolbar {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(44px, 1fr));
+    gap: 0;
+    padding: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .editor-toolbar::-webkit-scrollbar { display: none; }
+  .editor-toolbar button { width: 100%; min-width: 44px; height: 44px; min-height: 44px; }
 
   .list-toolbar button::after, .list-toolbar .bulk-move::after,
   .list-toolbar .inline-check::after,
@@ -1843,17 +1856,6 @@ input[type="file"] { padding: 8px; background: var(--surface-2); font-size: 12px
     width: max(100%, 44px);
     height: max(100%, 44px);
   }
-  /* The format bar's buttons are 2px apart: sideways growth would overlap the
-     neighbour's own box, so only the free padding above and below is used. */
-  .editor-toolbar button::after {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: -8px;
-    bottom: -8px;
-  }
-  .editor-toolbar { padding: 8px 6px; } /* room for the hit area above */
   /* The chip's own filename sits to the left of its remove button, so the hit
      area grows 7px into the filename and 16px into the free padding/gap instead
      of centring (which would cover 11px of the name). */
