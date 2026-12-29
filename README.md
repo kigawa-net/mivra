@@ -302,12 +302,18 @@ confirmation means the job was queued, not that delivery has completed.
 
 - [API specification](./docs/api/README.md)
 - [Workflow integrations (n8n / Zapier / Make)](./docs/api/workflows.md)
-- [Business plan (HTML)](./docs/business/plan.html) / [PDF](./docs/business/plan.pdf)
 - [Operations & runbook](./docs/operations/README.md)
 - [Backup & restore](./docs/operations/backup-restore.md)
 - [Backup CLI](./tools/backup/README.md)
 - [Mailbox export CLI](./tools/export/README.md)
-- [Hosting one-pager (customer-facing)](./docs/business/hosting-onepager.md)
+
+### Archived (not offered)
+
+Commercial hosting is **not offered**. The business and legal documents below are
+kept as a record of the evaluation and are not current terms of service:
+
+- [Business plan (HTML)](./docs/business/plan.html) / [PDF](./docs/business/plan.pdf)
+- [Hosting one-pager](./docs/business/hosting-onepager.md)
 - [Low-effort hosting plan](./docs/business/low-effort-plan.md)
 - [Legal drafts: terms of service, privacy policy, SLA](./docs/legal/README.md)
 - [Modern positioning & roadmap](./docs/business/modern-positioning.md)
