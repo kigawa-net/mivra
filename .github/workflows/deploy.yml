@@ -28,8 +28,9 @@ jobs:
   production:
     name: Deploy production
     needs: staging
-    # staging が失敗したら本番へ行かない。dispatch でも同じ順番を通す。
-    if: always() && (github.event_name == 'workflow_dispatch' || github.ref_name == 'main')
+    # staging が失敗したら本番へ行かない（`always()` を付けると失敗しても走る）。
+    # dispatch でも同じ順番を通す。
+    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'main'
     uses: ./.github/workflows/deploy-env.yml
     with:
       target: production
