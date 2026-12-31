@@ -402,6 +402,23 @@ export interface ListMailboxMessagesOptions {
   until?: string;
 }
 
+/**
+ * Unread and snoozed counts for one mailbox in a single pass.
+ *
+ * Parameters: (now, now, mailboxId). Exported so the SQL can be exercised against
+ * a real SQLite engine in tests.
+ *
+ * Why one statement: the UI polls this every minute, and each statement here scans
+ * the mailbox's rows. Two statements meant two scans per poll, and a browser tab
+ * left open read ~5M rows a day — all of D1's free-tier allowance (2027-01-01).
+ */
+export const FOLDER_COUNTS_SQL = `SELECT folder,
+       SUM(CASE WHEN is_read = 0 AND (snoozed_until IS NULL OR snoozed_until <= ?) THEN 1 ELSE 0 END) AS unread,
+       SUM(CASE WHEN folder != 'trash' AND snoozed_until IS NOT NULL AND snoozed_until > ? THEN 1 ELSE 0 END) AS snoozed
+     FROM mailbox_messages
+     WHERE mailbox_id = ? AND deleted_at IS NULL
+     GROUP BY folder`;
+
 export const queries: Queries = {
   // Tenant queries
   async ping(db: D1Database): Promise<void> {
@@ -1784,26 +1801,17 @@ export const queries: Queries = {
   async countUnreadByFolder(db: D1Database, mailboxId: string): Promise<{ folder: string; count: number }[]> {
     const now = new Date().toISOString();
     const res = await db
-      .prepare(
-        `SELECT folder, COUNT(*) as count
-         FROM mailbox_messages
-         WHERE mailbox_id = ? AND is_read = 0 AND deleted_at IS NULL
-           AND (snoozed_until IS NULL OR snoozed_until <= ?)
-         GROUP BY folder`
-      )
-      .bind(mailboxId, now)
-      .all<{ folder: string; count: number }>();
-    const snoozed = await db
-      .prepare(
-        `SELECT COUNT(*) as count
-         FROM mailbox_messages
-         WHERE mailbox_id = ? AND deleted_at IS NULL AND folder != 'trash'
-           AND snoozed_until IS NOT NULL AND snoozed_until > ?`
-      )
-      .bind(mailboxId, now)
-      .first<{ count: number }>();
-    const rows = res.results.slice();
-    if (snoozed?.count) rows.push({ folder: 'snoozed', count: snoozed.count });
+      .prepare(FOLDER_COUNTS_SQL)
+      .bind(now, now, mailboxId)
+      .all<{ folder: string; unread: number; snoozed: number }>();
+    const rows: { folder: string; count: number }[] = [];
+    let snoozed = 0;
+    for (const row of res.results) {
+      // Folders without unread mail are omitted, as the caller treats a missing key as 0.
+      if (row.unread > 0) rows.push({ folder: row.folder, count: row.unread });
+      snoozed += row.snoozed;
+    }
+    if (snoozed > 0) rows.push({ folder: 'snoozed', count: snoozed });
     return rows;
   },
 

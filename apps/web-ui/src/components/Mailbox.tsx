@@ -20,6 +20,10 @@ import { ShortcutsHelp } from './ShortcutsHelp';
 import { SwipeRow } from './SwipeRow';
 import { nextThemeMode, readThemeMode, setThemeMode } from '../theme';
 
+/** Refresh cadence. Visible tabs poll every minute; a hidden tab polls rarely. */
+const POLL_MS = 60_000;
+const HIDDEN_POLL_MS = 5 * 60_000;
+
 export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: User }) {
   const { mailboxId, messageId } = useParams();
   const navigate = useNavigate();
@@ -123,16 +127,34 @@ export function Mailbox({ mailboxes, user }: { mailboxes: MailboxInfo[]; user: U
     };
   }, [actionsOpen]);
 
-  // Refresh the list every minute (even when the tab is hidden so a background
-  // tab can fire an OS notification), pausing only while an editor is open so
-  // the reader doesn't lose unsaved work.
+  // Refresh the list every minute, and every five minutes while the tab is
+  // hidden (Web Push already covers notifications for a background tab). The
+  // interval is the dominant D1 read cost: each cycle re-scans the mailbox for
+  // folder counts, and a tab left open all day read ~5M rows a day, which is
+  // D1's entire free-tier allowance (2027-01-01). Polling pauses while an editor
+  // is open so the reader doesn't lose unsaved work.
   useEffect(() => {
-    const timer = window.setInterval(() => {
+    let timer = 0;
+    const tick = () => {
       if (!composing && !reply && !draft) {
         setRevision(value => value + 1);
       }
-    }, 60_000);
-    return () => window.clearInterval(timer);
+    };
+    const restart = () => {
+      window.clearInterval(timer);
+      timer = window.setInterval(tick, document.visibilityState === 'hidden' ? HIDDEN_POLL_MS : POLL_MS);
+    };
+    const onVisibilityChange = () => {
+      restart();
+      // Coming back to a tab that polled slowly should not show stale mail.
+      if (document.visibilityState === 'visible') tick();
+    };
+    restart();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
   }, [composing, reply, draft]);
 
 
