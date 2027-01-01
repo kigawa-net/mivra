@@ -54,6 +54,7 @@ pnpm --filter mivra-imap-import start -- \
 | `--api-url`, `MIVRA_IMPORT_TOKEN` | Admin API and import token (required unless `--dry-run`) |
 | `--folder <path>` | Only this IMAP folder (exact path as listed, e.g. `INBOX`) |
 | `--limit <n>` | Stop after n messages (counted across folders) |
+| `--delay <ms>` | Sleep n milliseconds between message uploads (rate limit; default 0) |
 | `--since <date>` | Only messages with INTERNALDATE on/after this ISO date (e.g. `2020-01-01`) |
 | `--dry-run` | Do not send or write state |
 
@@ -91,6 +92,22 @@ with its own CA or a self-signed certificate, point Node at it instead of disabl
 ```bash
 env NODE_EXTRA_CA_CERTS=/path/to/ca.pem pnpm --filter mivra-imap-import start -- ...
 ```
+
+## Rate limiting
+
+Every imported message spends D1 rows (dedup lookup, mailbox, parser writes), so a
+bulk import of a few thousand messages can exhaust the database's **daily free-tier
+quota** — after which every D1 read in the whole app fails until midnight UTC. Use
+`--delay` to spread the load out, and prefer small per-day batches for big mailboxes:
+
+```bash
+pnpm --filter mivra-imap-import start -- ... --delay 600   # 100 messages/minute
+```
+
+The state file and server-side dedup make it safe to stop and resume at any time,
+so a multi-day import loses nothing. Watch for `failed (HTTP 500)` lines: with the
+free tier they usually mean the daily D1 quota is spent and the rest of the run
+should wait for the reset (midnight UTC).
 
 ## Behaviour
 

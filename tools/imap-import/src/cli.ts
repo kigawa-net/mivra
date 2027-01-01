@@ -9,10 +9,18 @@ const USAGE = `Usage: pnpm --filter mivra-imap-import start -- \\
   (--mailbox-id <uuid> | --address me@example.com) \\
   --api-url https://mivra-admin.kigawa.net --token <token> \\
   [--port <n>] [--starttls] [--folder <imap path>] [--limit <n>] [--since YYYY-MM-DD] [--dry-run]
+  [--delay <ms>]
 
 Connection:
   --port defaults to 993 (implicit TLS). Use --starttls for a cleartext port that
   upgrades with STARTTLS (port then defaults to 143).
+
+Rate limiting:
+  --delay <ms> sleeps this many milliseconds between message uploads. The admin
+  import API spends D1 rows per message, so a bulk import can exhaust the
+  database's daily free-tier quota and take the whole app down with it. For a
+  mailbox in the thousands of messages, prefer something like --delay 600
+  (100 messages/minute) and let the run straddle multiple days.
 
 Credentials (environment only, never accepted as arguments):
   MIVRA_IMAP_PASSWORD       password authentication
@@ -41,6 +49,7 @@ async function main(): Promise<void> {
       folder: { type: 'string' },
       limit: { type: 'string' },
       since: { type: 'string' },
+      delay: { type: 'string', default: '0' },
       'dry-run': { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
     },
@@ -69,6 +78,8 @@ async function main(): Promise<void> {
     ? (values.starttls ? 143 : 993)
     : Number.parseInt(values.port, 10);
   if (!(port > 0 && port <= 65535)) fail('--port must be between 1 and 65535');
+  const delayMs = Number.parseInt(values.delay ?? '0', 10);
+  if (!(delayMs >= 0)) fail('--delay must be a non-negative number of milliseconds');
 
   const stateFile = statePath(values.user);
   const state = await loadState(stateFile);
@@ -89,6 +100,7 @@ async function main(): Promise<void> {
     if (!dryRun && unsaved > 0) { await saveState(stateFile, state); unsaved = 0; }
   };
   process.once('SIGINT', () => { void flush().finally(() => process.exit(130)); });
+  if (delayMs > 0) console.log(`Rate limit: ${delayMs} ms between message uploads.`);
 
   await client.connect();
   try {
@@ -143,11 +155,12 @@ async function main(): Promise<void> {
           if (outcome.kind === 'failed') {
             counts.failed++;
             console.error(`  uid ${uid}: failed (HTTP ${outcome.status}): ${outcome.message}`);
-            continue;
+          } else {
+            counts[outcome.kind]++;
+            state.done.add(dedupKey);
+            if (++unsaved >= 20) await flush();
           }
-          counts[outcome.kind]++;
-          state.done.add(dedupKey);
-          if (++unsaved >= 20) await flush();
+          if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
           if (processed % 50 === 0) console.log(`  ${processed} processed...`);
         }
       } finally {
