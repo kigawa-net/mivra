@@ -55,6 +55,7 @@ pnpm --filter mivra-imap-import start -- \
 | `--folder <path>` | Only this IMAP folder (exact path as listed, e.g. `INBOX`) |
 | `--limit <n>` | Stop after n messages (counted across folders) |
 | `--delay <ms>` | Sleep n milliseconds between message uploads (rate limit; default 0) |
+| `--max-consecutive-failures <n>` | Stop after n uploads fail in a row (daily quota spent; default 20) |
 | `--since <date>` | Only messages with INTERNALDATE on/after this ISO date (e.g. `2020-01-01`) |
 | `--dry-run` | Do not send or write state |
 
@@ -106,8 +107,14 @@ pnpm --filter mivra-imap-import start -- ... --delay 600   # 100 messages/minute
 
 The state file and server-side dedup make it safe to stop and resume at any time,
 so a multi-day import loses nothing. Watch for `failed (HTTP 500)` lines: with the
-free tier they usually mean the daily D1 quota is spent and the rest of the run
-should wait for the reset (midnight UTC).
+free tier they usually mean the daily D1 quota is spent. After 20 consecutive
+failures (`--max-consecutive-failures`) the run stops instead of burning retries
+on every remaining message; re-run after the reset at midnight UTC.
+
+On the free tier both the daily read quota (5M rows) and the daily write quota
+(100k rows) are easy to hit with a few thousand imports. A `--delay 600` run that
+imports ~3,000 messages and then stops is the expected shape; the next day's run
+picks up from the state file.
 
 ## Behaviour
 
