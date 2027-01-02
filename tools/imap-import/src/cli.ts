@@ -9,7 +9,7 @@ const USAGE = `Usage: pnpm --filter mivra-imap-import start -- \\
   (--mailbox-id <uuid> | --address me@example.com) \\
   --api-url https://mivra-admin.kigawa.net --token <token> \\
   [--port <n>] [--starttls] [--folder <imap path>] [--limit <n>] [--since YYYY-MM-DD] [--dry-run]
-  [--delay <ms>]
+  [--delay <ms>] [--max-consecutive-failures <n>]
 
 Connection:
   --port defaults to 993 (implicit TLS). Use --starttls for a cleartext port that
@@ -21,6 +21,13 @@ Rate limiting:
   database's daily free-tier quota and take the whole app down with it. For a
   mailbox in the thousands of messages, prefer something like --delay 600
   (100 messages/minute) and let the run straddle multiple days.
+
+Circuit breaker:
+  When the daily quota is spent, every remaining upload fails, and each failure
+  burns five retries. After --max-consecutive-failures uploads fail in a row
+  (default 20) the run stops early; the state file keeps every success, so the
+  next run (after the quota resets at midnight UTC) continues where this one
+  stopped.
 
 Credentials (environment only, never accepted as arguments):
   MIVRA_IMAP_PASSWORD       password authentication
@@ -50,6 +57,7 @@ async function main(): Promise<void> {
       limit: { type: 'string' },
       since: { type: 'string' },
       delay: { type: 'string', default: '0' },
+      'max-consecutive-failures': { type: 'string', default: '20' },
       'dry-run': { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
     },
@@ -80,6 +88,8 @@ async function main(): Promise<void> {
   if (!(port > 0 && port <= 65535)) fail('--port must be between 1 and 65535');
   const delayMs = Number.parseInt(values.delay ?? '0', 10);
   if (!(delayMs >= 0)) fail('--delay must be a non-negative number of milliseconds');
+  const maxConsecutiveFailures = Number.parseInt(values['max-consecutive-failures'] ?? '20', 10);
+  if (!(maxConsecutiveFailures > 0)) fail('--max-consecutive-failures must be a positive integer');
 
   const stateFile = statePath(values.user);
   const state = await loadState(stateFile);
@@ -96,6 +106,7 @@ async function main(): Promise<void> {
   const counts = { imported: 0, duplicate: 0, skipped: 0, failed: 0, wouldImport: 0 };
   let processed = 0;
   let unsaved = 0;
+  let consecutiveFailures = 0;
   const flush = async () => {
     if (!dryRun && unsaved > 0) { await saveState(stateFile, state); unsaved = 0; }
   };
@@ -110,10 +121,9 @@ async function main(): Promise<void> {
       .filter((box) => values.folder === undefined || box.path === values.folder);
     if (values.folder !== undefined && targets.length === 0) fail(`Folder not found: ${values.folder}`);
 
-    for (const box of targets) {
+    outer: for (const box of targets) {
       if (processed >= limit) break;
-      const mapped = mapFolder(box.path, box.delimiter, box.specialUse);
-      if (mapped === null && values.folder === undefined) {
+      const mapped = mapFolder(box.path, box.delimiter, box.specialUse);      if (mapped === null && values.folder === undefined) {
         // Aggregate view (e.g. Gmail's "Starred"): the messages are imported from the
         // folders they actually live in, so importing it again would only duplicate them.
         console.log(`${box.path}: aggregate view, skipped`);
@@ -154,8 +164,14 @@ async function main(): Promise<void> {
           processed++;
           if (outcome.kind === 'failed') {
             counts.failed++;
+            consecutiveFailures++;
             console.error(`  uid ${uid}: failed (HTTP ${outcome.status}): ${outcome.message}`);
+            if (consecutiveFailures >= maxConsecutiveFailures) {
+              console.error(`Aborting after ${consecutiveFailures} consecutive failures; the daily quota is probably spent. Re-run after midnight UTC.`);
+              break outer;
+            }
           } else {
+            consecutiveFailures = 0;
             counts[outcome.kind]++;
             state.done.add(dedupKey);
             if (++unsaved >= 20) await flush();
