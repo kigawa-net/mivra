@@ -29,6 +29,9 @@ function freshDb() {
   db.exec(`CREATE TABLE mailbox_messages (
     id TEXT PRIMARY KEY, mailbox_id TEXT NOT NULL, folder TEXT NOT NULL,
     is_read INTEGER NOT NULL DEFAULT 0, deleted_at TEXT, snoozed_until TEXT)`);
+  db.exec(`CREATE INDEX idx_mailbox_messages_counts
+    ON mailbox_messages (mailbox_id, folder, is_read, snoozed_until, deleted_at)
+    WHERE deleted_at IS NULL AND (is_read = 0 OR snoozed_until IS NOT NULL)`);
   return db;
 }
 
@@ -83,6 +86,14 @@ describe('FOLDER_COUNTS_SQL', () => {
     ]);
     expect(toMap(singlePass(db, 'm2'))).toEqual([['inbox', 1]]);
     expect(singlePass(db, 'missing')).toEqual([]);
+  });
+
+  it('is served by the partial cover index', () => {
+    const db = freshDb();
+    const plan = (db.prepare('EXPLAIN QUERY PLAN ' + FOLDER_COUNTS_SQL).all(NOW, NOW, 'm1') as { detail: string }[])
+      .map((row) => row.detail)
+      .join('\n');
+    expect(plan).toContain('idx_mailbox_messages_counts');
   });
 
   it('matches the two statements it replaced on randomised data', () => {

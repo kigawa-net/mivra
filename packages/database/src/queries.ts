@@ -411,12 +411,17 @@ export interface ListMailboxMessagesOptions {
  * Why one statement: the UI polls this every minute, and each statement here scans
  * the mailbox's rows. Two statements meant two scans per poll, and a browser tab
  * left open read ~5M rows a day — all of D1's free-tier allowance (2027-01-01).
+ *
+ * Only rows that can contribute (unread or snoozed) are selected so the partial
+ * index `idx_mailbox_messages_counts` covers the whole query. A mailbox with
+ * thousands of read messages otherwise scanned all of them on every poll.
  */
 export const FOLDER_COUNTS_SQL = `SELECT folder,
        SUM(CASE WHEN is_read = 0 AND (snoozed_until IS NULL OR snoozed_until <= ?) THEN 1 ELSE 0 END) AS unread,
        SUM(CASE WHEN folder != 'trash' AND snoozed_until IS NOT NULL AND snoozed_until > ? THEN 1 ELSE 0 END) AS snoozed
      FROM mailbox_messages
      WHERE mailbox_id = ? AND deleted_at IS NULL
+       AND (is_read = 0 OR snoozed_until IS NOT NULL)
      GROUP BY folder`;
 
 export const queries: Queries = {
